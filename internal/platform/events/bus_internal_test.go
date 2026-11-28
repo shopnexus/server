@@ -54,7 +54,8 @@ func TestResendAfterACrashDeliversOnce(t *testing.T) {
 }
 
 // A Restate that accepts the connection and never answers ends the round
-// after sendTimeout instead of holding the transaction open.
+// after sendTimeout. Meanwhile the round holds no row lock, and at its end
+// it frees the event for the next round.
 func TestSendTimesOut(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -82,6 +83,17 @@ func TestSendTimesOut(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() { _, err := bus.dispatch(ctx); done <- err }()
+	testenv.Eventually(t, sendTimeout, func() error {
+		var claimed bool
+		if err := db.QueryRow(ctx, `SELECT coalesce(next_attempt_at > now(), false) FROM events WHERE id = @id FOR UPDATE NOWAIT`,
+			pgx.StrictNamedArgs{"id": e.ID}).Scan(&claimed); err != nil {
+			t.Fatalf("the round holds a lock while it sends: %v", err)
+		}
+		if !claimed {
+			return errors.New("not claimed yet")
+		}
+		return nil
+	})
 	select {
 	case err := <-done:
 		if err == nil {
@@ -90,6 +102,48 @@ func TestSendTimesOut(t *testing.T) {
 	case <-time.After(sendTimeout + 5*time.Second):
 		t.Fatal("dispatch hangs on a silent Restate")
 	}
+	var free bool
+	if err := db.QueryRow(ctx, `SELECT next_attempt_at IS NULL FROM events WHERE id = @id`,
+		pgx.StrictNamedArgs{"id": e.ID}).Scan(&free); err != nil || !free {
+		t.Fatalf("the event stays claimed after the round: %v", err)
+	}
+}
+
+// Events a round claimed and never marked, as when its bus died, wait
+// holdFor; then another bus delivers them.
+func TestClaimOfADeadRoundExpires(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := pgtest.New(t)
+	p := restatetest.Prefix()
+	c := NewInbox(p, "Counter")
+	now := time.Now()
+	clock := &now
+	bus := NewBus(db, restatetest.Ingress(t), p, func() time.Time { return *clock }, slog.New(slog.DiscardHandler))
+	bus.Subscribe(AccountUpdated, c.ServiceName(), "Handle")
+	restatetest.Start(t, bus.Definition(), restate.Reflect(c))
+	e := Event{ID: uuid.NewV7(), Kind: AccountUpdated, SubjectID: uuid.NewV7(), OccurredAt: now}
+	if err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error { b := &pgx.Batch{}; Queue(b, e); return tx.SendBatch(ctx, b).Close() }); err != nil {
+		t.Fatal(err)
+	}
+	// The dead round's claim.
+	if _, err := db.Exec(ctx, claimPending, pgx.StrictNamedArgs{"now": now, "until": now.Add(holdFor), "limit": batchSize}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := bus.dispatch(ctx); err != nil || n != 0 {
+		t.Fatalf("took a claimed event: %d marked, %v", n, err)
+	}
+	later := now.Add(holdFor + time.Second)
+	clock = &later
+	if n, err := bus.dispatch(ctx); err != nil || n != 1 {
+		t.Fatalf("after the hold: %d marked, %v", n, err)
+	}
+	testenv.Eventually(t, 10*time.Second, func() error {
+		if c.Count(e.ID) != 1 {
+			return errors.New("not delivered")
+		}
+		return nil
+	})
 }
 
 // When the ingress refuses the event itself (4xx), the event waits before

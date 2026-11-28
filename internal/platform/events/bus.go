@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 	"uuid"
@@ -24,10 +25,13 @@ const (
 	batchSize = 100
 	pollEvery = time.Second
 	// sendTimeout bounds one send, so a Restate that stops answering ends
-	// the round instead of holding its transaction open.
+	// the round.
 	sendTimeout = 5 * time.Second
 	// sendsAtOnce bounds the sends of one round in flight.
 	sendsAtOnce = 16
+	// holdFor is how long a round holds the events it claimed: longer than
+	// its sends can take, so a bus that died mid-round frees them by then.
+	holdFor     = time.Minute
 	keepFor     = 7 * 24 * time.Hour
 	cleanEvery  = time.Hour
 	deleteBatch = 10_000
@@ -184,11 +188,17 @@ DELETE FROM events WHERE id IN (
 	}
 }
 
-const selectPending = `
-SELECT id, kind, subject_id, payload, occurred_at FROM events
-WHERE dispatched_at IS NULL AND (next_attempt_at IS NULL OR next_attempt_at <= @now)
-ORDER BY id LIMIT @limit
-FOR UPDATE SKIP LOCKED`
+// claimPending takes up to @limit pending events for one round by
+// pushing their next try to @until, so no other bus takes them while the
+// round sends them outside any transaction.
+const claimPending = `
+UPDATE events SET next_attempt_at = @until
+WHERE id IN (
+    SELECT id FROM events
+    WHERE dispatched_at IS NULL AND (next_attempt_at IS NULL OR next_attempt_at <= @now)
+    ORDER BY id LIMIT @limit
+    FOR UPDATE SKIP LOCKED)
+RETURNING id, kind, subject_id, payload, occurred_at`
 
 // backOff makes refused events wait 1 s, 2 s, 4 s and so on, up to an hour.
 const backOff = `
@@ -196,77 +206,84 @@ UPDATE events SET attempts = attempts + 1,
        next_attempt_at = @now::timestamptz + least(interval '1 second' * power(2, attempts), interval '1 hour')
 WHERE id = ANY(@ids)`
 
-// dispatch sends one batch to Events.Deliver, sendsAtOnce sends at a
-// time, and marks what Restate took, in one transaction, so two buses
-// never hold the same event; it returns how many it marked. Every event is
-// sent, subscribed or not: Deliver runs on the newest version, which alone
-// knows the subscribers, so a draining version drops no new kind. When the
-// ingress refuses an event (4xx), the event backs off. Any other failed send
-// (Restate unreachable, silent past sendTimeout, 5xx) leaves its event
-// unmarked, stops the sends not started yet, and is returned. Events not
-// marked are sent again later under the same key; subscribers do not
-// depend on the order.
+// dispatch claims one batch, sends it to Events.Deliver sendsAtOnce at a
+// time with no transaction open, then marks what Restate took; it returns
+// how many it marked. Every event is sent, subscribed or not: Deliver runs
+// on the newest version, which alone knows the subscribers, so a draining
+// version drops no new kind. When the ingress refuses an event (4xx), the
+// event backs off. Any other failed send (Restate unreachable, silent past
+// sendTimeout, 5xx) stops the sends not started yet and is returned; the
+// events not sent are freed for the next round. A bus that dies mid-round
+// frees nothing, and its events wait holdFor. An event sent again goes
+// under the same key; subscribers do not depend on the order.
 func (b *Bus) dispatch(ctx context.Context) (int, error) {
-	var (
-		marked  int
-		sendErr error
-	)
-	err := pgx.BeginFunc(ctx, b.db, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, selectPending, pgx.StrictNamedArgs{"now": b.now(), "limit": batchSize})
-		if err != nil {
-			return fmt.Errorf("select pending events: %w", err)
-		}
-		pending, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Event])
-		if err != nil {
-			return fmt.Errorf("read pending events: %w", err)
-		}
-		var (
-			mu            sync.Mutex
-			sent, refused []uuid.UUID
-		)
-		sends, sendsCtx := errgroup.WithContext(ctx)
-		sends.SetLimit(sendsAtOnce)
-		for _, e := range pending {
-			sends.Go(func() error {
-				sendCtx, cancel := context.WithTimeout(sendsCtx, sendTimeout)
-				_, callErr := ingress.ServiceSend[Event](b.ingress, b.service(), deliverHandler).
-					Send(sendCtx, e, restate.WithIdempotencyKey(e.ID.String()))
-				cancel()
-				mu.Lock()
-				defer mu.Unlock()
-				if ie, ok := errors.AsType[ingress.Error](callErr); ok && ie.Code() >= 400 && ie.Code() < 500 {
-					b.log.ErrorContext(ctx, "events: Restate refused an event", "event_id", e.ID, "kind", e.Kind, "err", callErr)
-					refused = append(refused, e.ID)
-					return nil
-				}
-				if callErr != nil {
-					return fmt.Errorf("send %s: %w", e.ID, callErr)
-				}
-				dispatched.Add(ctx, 1, metric.WithAttributes(attribute.String("kind", string(e.Kind))))
-				sent = append(sent, e.ID)
-				return nil
-			})
-		}
-		sendErr = sends.Wait()
-		marks := &pgx.Batch{}
-		if len(refused) > 0 {
-			marks.Queue(backOff, pgx.StrictNamedArgs{"now": b.now(), "ids": refused})
-		}
-		if len(sent) > 0 {
-			marks.Queue(`UPDATE events SET dispatched_at = @at WHERE id = ANY(@ids)`,
-				pgx.StrictNamedArgs{"at": b.now(), "ids": sent})
-		}
-		if err = tx.SendBatch(ctx, marks).Close(); err != nil {
-			return fmt.Errorf("mark events: %w", err)
-		}
-		marked = len(sent)
-		return nil
-	})
+	now := b.now()
+	rows, err := b.db.Query(ctx, claimPending,
+		pgx.StrictNamedArgs{"now": now, "until": now.Add(holdFor), "limit": batchSize})
 	if err != nil {
-		return 0, fmt.Errorf("dispatch events: %w", err)
+		return 0, fmt.Errorf("claim pending events: %w", err)
+	}
+	claimed, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Event])
+	if err != nil {
+		return 0, fmt.Errorf("read claimed events: %w", err)
+	}
+	if len(claimed) == 0 {
+		return 0, nil
+	}
+	var (
+		mu            sync.Mutex
+		sent, refused []uuid.UUID
+	)
+	sends, sendsCtx := errgroup.WithContext(ctx)
+	sends.SetLimit(sendsAtOnce)
+	for _, e := range claimed {
+		sends.Go(func() error {
+			sendCtx, cancel := context.WithTimeout(sendsCtx, sendTimeout)
+			_, callErr := ingress.ServiceSend[Event](b.ingress, b.service(), deliverHandler).
+				Send(sendCtx, e, restate.WithIdempotencyKey(e.ID.String()))
+			cancel()
+			mu.Lock()
+			defer mu.Unlock()
+			if ie, ok := errors.AsType[ingress.Error](callErr); ok && ie.Code() >= 400 && ie.Code() < 500 {
+				b.log.ErrorContext(ctx, "events: Restate refused an event", "event_id", e.ID, "kind", e.Kind, "err", callErr)
+				refused = append(refused, e.ID)
+				return nil
+			}
+			if callErr != nil {
+				return fmt.Errorf("send %s: %w", e.ID, callErr)
+			}
+			dispatched.Add(ctx, 1, metric.WithAttributes(attribute.String("kind", string(e.Kind))))
+			sent = append(sent, e.ID)
+			return nil
+		})
+	}
+	sendErr := sends.Wait()
+	free := make([]uuid.UUID, 0, len(claimed)-len(sent)-len(refused))
+	for _, e := range claimed {
+		if !slices.Contains(sent, e.ID) && !slices.Contains(refused, e.ID) {
+			free = append(free, e.ID)
+		}
+	}
+	// The marks outlive a stopping bus, so its claims do not wait holdFor.
+	markCtx := context.WithoutCancel(ctx)
+	at := b.now()
+	marks := &pgx.Batch{}
+	if len(sent) > 0 {
+		marks.Queue(`UPDATE events SET dispatched_at = @at WHERE id = ANY(@ids)`,
+			pgx.StrictNamedArgs{"at": at, "ids": sent})
+	}
+	if len(refused) > 0 {
+		marks.Queue(backOff, pgx.StrictNamedArgs{"now": at, "ids": refused})
+	}
+	if len(free) > 0 {
+		marks.Queue(`UPDATE events SET next_attempt_at = NULL WHERE id = ANY(@ids)`,
+			pgx.StrictNamedArgs{"ids": free})
+	}
+	if err = b.db.SendBatch(markCtx, marks).Close(); err != nil {
+		return 0, fmt.Errorf("mark events: %w", err)
 	}
 	if sendErr != nil {
-		return marked, fmt.Errorf("send event: %w", sendErr)
+		return len(sent), fmt.Errorf("send event: %w", sendErr)
 	}
-	return marked, nil
+	return len(sent), nil
 }
