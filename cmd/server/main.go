@@ -34,7 +34,7 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	shutdownTelemetry, err := telemetry.Setup(ctx, cfg, version())
+	stopMetrics, shutdownTelemetry, err := telemetry.Setup(ctx, cfg, version())
 	if err != nil {
 		return fmt.Errorf("telemetry: %w", err)
 	}
@@ -74,7 +74,7 @@ func run() error {
 	select {
 	case err = <-serveErr:
 		if !errors.Is(err, http.ErrServerClosed) {
-			return errors.Join(err, a.Close(context.Background()))
+			return errors.Join(err, stopMetrics(context.Background()), a.Close(context.Background()))
 		}
 	case <-ctx.Done():
 		log.Info("shutting down")
@@ -83,6 +83,10 @@ func run() error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	err = srv.Shutdown(shutdownCtx)
+	// The gauges' last reading needs the pool, which a.Close closes.
+	if merr := stopMetrics(shutdownCtx); merr != nil {
+		log.Warn("stop metrics", "err", merr)
+	}
 	if cerr := a.Close(shutdownCtx); err == nil {
 		err = cerr
 	}

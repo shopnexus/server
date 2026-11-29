@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sync"
 	"time"
 
 	"go.opentelemetry.io/contrib/instrumentation/runtime"
@@ -26,8 +27,10 @@ import (
 )
 
 // Setup installs the global tracer, meter and logger providers and the W3C
-// trace-context propagator. The returned function flushes and stops them.
-func Setup(ctx context.Context, cfg config.Config, version string) (shutdown func(context.Context) error, err error) {
+// trace-context propagator. stopMetrics takes the last reading and stops
+// the meters, so call it before closing what gauges read; shutdown flushes
+// and stops the rest, and the meters if stopMetrics was not called.
+func Setup(ctx context.Context, cfg config.Config, version string) (stopMetrics, shutdown func(context.Context) error, err error) {
 	otel.SetTextMapPropagator(propagation.TraceContext{})
 	// The instance id keeps each process its own series; without it two
 	// replicas' counters merge into one that seems to reset at every point.
@@ -43,20 +46,20 @@ func Setup(ctx context.Context, cfg config.Config, version string) (shutdown fun
 		// error bodies and the Trace-Id header stay correlated.
 		tp := sdktrace.NewTracerProvider(sdktrace.WithResource(res))
 		otel.SetTracerProvider(tp)
-		return tp.Shutdown, nil
+		return func(context.Context) error { return nil }, tp.Shutdown, nil
 	}
 
 	traceExp, err := otlptracehttp.New(ctx, otlptracehttp.WithEndpointURL(cfg.OTLPEndpoint+"/v1/traces"))
 	if err != nil {
-		return nil, fmt.Errorf("create trace exporter: %w", err)
+		return nil, nil, fmt.Errorf("create trace exporter: %w", err)
 	}
 	metricExp, err := otlpmetrichttp.New(ctx, otlpmetrichttp.WithEndpointURL(cfg.OTLPEndpoint+"/v1/metrics"))
 	if err != nil {
-		return nil, fmt.Errorf("create metric exporter: %w", err)
+		return nil, nil, fmt.Errorf("create metric exporter: %w", err)
 	}
 	logExp, err := otlploghttp.New(ctx, otlploghttp.WithEndpointURL(cfg.OTLPEndpoint+"/v1/logs"))
 	if err != nil {
-		return nil, fmt.Errorf("create log exporter: %w", err)
+		return nil, nil, fmt.Errorf("create log exporter: %w", err)
 	}
 
 	// Development samples every request; production sampling comes with deployment.
@@ -73,7 +76,7 @@ func Setup(ctx context.Context, cfg config.Config, version string) (shutdown fun
 	// Goroutines, heap, GOMAXPROCS and scheduler wait, plus CPU and memory
 	// against the container's limits: the dashboard's saturation row.
 	if err := runtime.Start(runtime.WithMeterProvider(mp)); err != nil {
-		return nil, fmt.Errorf("start runtime metrics: %w", err)
+		return nil, nil, fmt.Errorf("start runtime metrics: %w", err)
 	}
 	registerProcessMetrics(mp)
 	lp := sdklog.NewLoggerProvider(
@@ -85,9 +88,19 @@ func Setup(ctx context.Context, cfg config.Config, version string) (shutdown fun
 	otel.SetLoggerProvider(lp)
 	clientTracers = newClientTracers(traceExp, string(cfg.Env))
 
-	return func(ctx context.Context) error {
+	var once sync.Once
+	var metricsErr error
+	stopMetrics = func(ctx context.Context) error {
+		once.Do(func() {
+			if err := mp.Shutdown(ctx); err != nil {
+				metricsErr = fmt.Errorf("stop meters: %w", err)
+			}
+		})
+		return metricsErr
+	}
+	return stopMetrics, func(ctx context.Context) error {
 		errs := make([]error, 0, 3+len(clientTracers))
-		errs = append(errs, tp.Shutdown(ctx), mp.Shutdown(ctx), lp.Shutdown(ctx))
+		errs = append(errs, tp.Shutdown(ctx), stopMetrics(ctx), lp.Shutdown(ctx))
 		for _, ct := range clientTracers {
 			errs = append(errs, ct.Shutdown(ctx))
 		}
