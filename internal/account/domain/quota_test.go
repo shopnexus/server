@@ -63,3 +63,24 @@ func TestQuotaJSONRoundTrip(t *testing.T) {
 		t.Fatalf("got %+v, want %+v", back, q)
 	}
 }
+
+func TestQuotaLeft(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
+	rules := []domain.Rule{{Window: time.Hour, Max: 3}, {Window: 24 * time.Hour, Max: 10}}
+	q := domain.NewQuota("quick:ip:203.0.113.1")
+	if left, wait := q.Left(at, rules...); left != 3 || wait != 0 {
+		t.Fatalf("empty: %d %v", left, wait)
+	}
+	for i := range 3 {
+		if _, _, ok := q.Admit(at.Add(time.Duration(i)*time.Minute), rules...); !ok {
+			t.Fatal("admit")
+		}
+	}
+	if left, wait := q.Left(at.Add(10*time.Minute), rules...); left != 0 || wait != 50*time.Minute {
+		t.Fatalf("full: %d %v", left, wait)
+	}
+	if left, _ := q.Left(at.Add(time.Hour), rules...); left != 1 {
+		t.Fatalf("an hour on: %d", left)
+	}
+}

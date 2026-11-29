@@ -71,3 +71,25 @@ func (q *Quota) Admit(now time.Time, rules ...Rule) (Rule, time.Duration, bool) 
 	q.s.SentAt = append(q.s.SentAt, now)
 	return Rule{}, 0, true
 }
+
+// Left is how many sends every rule still allows at now, and with none
+// left how long until a slot frees.
+func (q *Quota) Left(now time.Time, rules ...Rule) (int, time.Duration) {
+	left, wait := -1, time.Duration(0)
+	for _, r := range rules {
+		var inWindow []time.Time
+		for _, t := range q.s.SentAt {
+			if t.After(now.Add(-r.Window)) {
+				inWindow = append(inWindow, t)
+			}
+		}
+		n := max(0, r.Max-len(inWindow))
+		if left < 0 || n < left {
+			left = n
+		}
+		if n == 0 {
+			wait = max(wait, inWindow[len(inWindow)-r.Max].Add(r.Window).Sub(now))
+		}
+	}
+	return max(0, left), wait
+}

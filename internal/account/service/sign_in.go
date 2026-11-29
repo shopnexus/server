@@ -41,7 +41,7 @@ func (s *Account) SignIn(ctx context.Context, in SignInInput) (SignedIn, error) 
 		}
 	}
 	// 4. Start the session of the device.
-	tokens, err := s.issueSession(ctx, uuid.NewV7(), res.AccountID, in.Key, in.DeviceName)
+	tokens, err := s.issueSession(ctx, uuid.NewV7(), res.AccountID, in.Key, in.DeviceName, res.Quick)
 	if err != nil {
 		return SignedIn{}, err
 	}

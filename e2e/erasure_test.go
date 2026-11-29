@@ -15,7 +15,7 @@ func TestDeleteMyAccount(t *testing.T) {
 	me, phone := newAccount(t)
 
 	p, _ := accountdomain.NewVerifier(keys).Verify(me.AccessToken, time.Now())
-	s, _ := accountdomain.NewSession(p.SessionID, p.AccountID, "", time.Now().Add(-20*time.Minute), time.Now())
+	s, _ := accountdomain.NewSession(p.SessionID, p.AccountID, "", false, time.Now().Add(-20*time.Minute), time.Now())
 	stale, _, _ := accountdomain.NewSigner(keys).Sign(s, time.Now())
 	check(t, "stale sign-in", call(t, "DELETE", "/v1/accounts/me", nil, bearer(stale)), 428, "reauth_required")
 	check(t, "signed out", call(t, "DELETE", "/v1/accounts/me", nil), 401, "unauthenticated")

@@ -37,17 +37,23 @@ VALUES (@id, NULLIF(@display_name, ''), @status, @write_id, @now, @now)
 ON CONFLICT (id) DO NOTHING`, pgx.StrictNamedArgs{
 		"id": a.ID(), "display_name": a.DisplayName(), "status": a.StoredStatus(), "write_id": a.WriteID(), "now": a.CreatedAt(),
 	}, nil)
+	// Only a quick account names the column, so the migration tests'
+	// older schemas still take every other insert.
+	if a.Quick() {
+		queue(b, "mark quick", `UPDATE accounts SET quick = true WHERE id = @id AND created_at = @now`,
+			pgx.StrictNamedArgs{"id": a.ID(), "now": a.CreatedAt()}, nil)
+	}
 }
 
 // accountColumns are the columns scanAccount reads.
 const accountColumns = `id, coalesce(display_name, ''), coalesce(bio, ''), coalesce(avatar_key, ''), status, suspended_until,
-       coalesce(suspend_reason, ''), write_id, created_at, updated_at, last_active_at, deleted_at, away_until`
+       coalesce(suspend_reason, ''), write_id, created_at, updated_at, last_active_at, deleted_at, away_until, quick`
 
 // scanAccount reads accountColumns.
 func scanAccount(row pgx.CollectableRow) (domain.Account, error) {
 	var st domain.AccountState
 	if err := row.Scan(&st.ID, &st.DisplayName, &st.Bio, &st.AvatarKey, &st.Status, &st.SuspendedUntil, &st.SuspendReason,
-		&st.WriteID, &st.CreatedAt, &st.UpdatedAt, &st.LastActiveAt, &st.DeletedAt, &st.AwayUntil); err != nil {
+		&st.WriteID, &st.CreatedAt, &st.UpdatedAt, &st.LastActiveAt, &st.DeletedAt, &st.AwayUntil, &st.Quick); err != nil {
 		return domain.Account{}, fmt.Errorf("scan account: %w", err)
 	}
 	return domain.RestoreAccount(st), nil

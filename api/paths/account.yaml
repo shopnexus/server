@@ -92,6 +92,7 @@ me:
 myIdentities:
   post:
     operationId: addMyIdentity
+    x-quick-account: refused
     x-uc: [UC-ACC-08]
     summary: Add the phone or email the caller's account lacks.
     description: |
@@ -127,7 +128,11 @@ myIdentities:
             schema:
               $ref: "../schemas/error.yaml#/Error"
       "403":
-        $ref: "../responses/common.yaml#/Forbidden"
+        description: "The account is suspended (account_suspended), or is a quick account (quick_account)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
       "409":
         description: The account has this kind already (identity_kind_taken), another account signs in with this value (identity_taken), or a race (try_again).
         content:
@@ -145,6 +150,7 @@ myIdentities:
 myEmailCodes:
   post:
     operationId: sendMyEmailCode
+    x-quick-account: refused
     x-uc: [UC-ACC-08]
     x-rate-limit: code
     summary: Mail a six-digit code that adds this email address to the caller's account.
@@ -176,7 +182,11 @@ myEmailCodes:
       "401":
         $ref: "../responses/common.yaml#/Unauthorized"
       "403":
-        $ref: "../responses/common.yaml#/Forbidden"
+        description: "The account is suspended (account_suspended), or is a quick account (quick_account)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
       "422":
         description: The address is not valid (invalid_email).
         content:

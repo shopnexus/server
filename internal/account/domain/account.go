@@ -4,12 +4,16 @@
 package domain
 
 import (
+	"crypto/sha256"
+	"encoding/binary"
+	"fmt"
 	"strings"
 	"time"
 	"unicode/utf8"
 	"uuid"
 
 	"github.com/shopnexus/server/internal/platform/apperr"
+	"github.com/shopnexus/server/internal/platform/contact"
 )
 
 // Status is whether an account may act.
@@ -63,6 +67,9 @@ type AccountState struct {
 	DeletedAt *time.Time
 	// AwayUntil ends away mode; nil when not set. A past time is not away.
 	AwayUntil *time.Time
+	// Quick is a dev stack's trial account: erased QuickLifetime after
+	// sign-up and refused the operations that cost money.
+	Quick bool
 }
 
 // New builds an active account with the caller's id. The display name may
@@ -74,6 +81,14 @@ func New(id uuid.UUID, displayName string, now time.Time) (Account, error) {
 		return Account{}, ErrInvalidAccount.WithField("display_name", apperr.TooLong, "at most 50 characters")
 	}
 	return Account{s: AccountState{ID: id, DisplayName: name, Status: StatusActive, WriteID: id, CreatedAt: now, UpdatedAt: now}}, nil
+}
+
+// QuickLifetime is how long a quick account lives after its sign-up.
+const QuickLifetime = 30 * 24 * time.Hour
+
+// NewQuick builds a quick account, nameless like any new one.
+func NewQuick(id uuid.UUID, now time.Time) Account {
+	return Account{s: AccountState{ID: id, Status: StatusActive, WriteID: id, CreatedAt: now, UpdatedAt: now, Quick: true}}
 }
 
 // RestoreAccount rebuilds a stored account. Stores only.
@@ -90,6 +105,7 @@ func (a *Account) UpdatedAt() time.Time       { return a.s.UpdatedAt }
 func (a *Account) LastActiveAt() *time.Time   { return a.s.LastActiveAt }
 func (a *Account) WriteID() uuid.UUID         { return a.s.WriteID }
 func (a *Account) DeletedAt() *time.Time      { return a.s.DeletedAt }
+func (a *Account) Quick() bool                { return a.s.Quick }
 
 // StoredAwayUntil is away mode's end as stored, past or not. Stores only.
 func (a *Account) StoredAwayUntil() *time.Time { return a.s.AwayUntil }
@@ -247,4 +263,17 @@ func (a *Account) Delete(now time.Time) (bool, error) {
 	a.s.DisplayName, a.s.Bio, a.s.AvatarKey, a.s.AwayUntil = "", "", "", nil
 	a.s.SuspendReason, a.s.SuspendedUntil = "", nil
 	return true, nil
+}
+
+// QuickPhone is the phone number of the quick account signed up with key,
+// +8479 and seven digits of the key's hash, so a retry of the key names
+// the same number.
+func QuickPhone(key uuid.UUID) contact.Address {
+	sum := sha256.Sum256(key[:])
+	n := binary.BigEndian.Uint64(sum[:8]) % 10_000_000
+	addr, err := contact.ParsePhone(fmt.Sprintf("+8479%07d", n))
+	if err != nil {
+		panic(err) // +8479 and seven digits is a Vietnamese mobile number
+	}
+	return addr
 }

@@ -33,7 +33,7 @@ func newRefreshEnv(t *testing.T) *refreshEnv {
 	t.Helper()
 	db := pgtest.New(t)
 	e := &refreshEnv{db: db, sessions: repository.NewSessions(db), accounts: repository.NewAccounts(db), acc: accounttest.New(t, db), sid: uuid.NewV7()}
-	tokens, err := service.IssueSession(at(nil, e.sessions, now), context.Background(), e.sid, e.acc, uuid.Nil(), "Pixel 9")
+	tokens, err := service.IssueSession(at(nil, e.sessions, now), context.Background(), e.sid, e.acc, uuid.Nil(), "Pixel 9", false)
 	if err != nil {
 		t.Fatal(err)
 	}

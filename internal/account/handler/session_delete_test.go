@@ -51,7 +51,7 @@ func TestFixedSessionRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	served := httpx.NewRouter()
-	handler.New(&deletes{}, discard).Register(served, func(h http.Handler) http.Handler { return h })
+	handler.New(&deletes{}, discard).Register(served, func(h http.Handler) http.Handler { return h }, false)
 	validate, err := httpx.ValidateRequests(doc, served.Routes(), discard)
 	if err != nil {
 		t.Fatal(err)
@@ -82,7 +82,7 @@ func TestFixedSessionRoutes(t *testing.T) {
 	} {
 		svc := &deletes{}
 		r := httpx.NewRouter()
-		handler.New(svc, discard).Register(r, signedIn)
+		handler.New(svc, discard).Register(r, signedIn, false)
 		req := httptest.NewRequestWithContext(t.Context(), c.method, c.path, http.NoBody)
 		rec := httptest.NewRecorder()
 		validate(r).ServeHTTP(rec, req)

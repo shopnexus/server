@@ -15,6 +15,7 @@ import (
 	"github.com/shopnexus/server/internal/account/domain"
 	"github.com/shopnexus/server/internal/account/repository"
 	"github.com/shopnexus/server/internal/account/service"
+	"github.com/shopnexus/server/internal/platform/events"
 	"github.com/shopnexus/server/internal/platform/postgres/pgtest"
 	"github.com/shopnexus/server/internal/platform/restatex/restatetest"
 )
@@ -34,7 +35,7 @@ func startSignIn(t *testing.T, changes ...func(*service.SignIn)) *signInEnv {
 	clock := restatetest.NewClock(now)
 	svc := service.SignIn{
 		Prefix: restatetest.Prefix(), Accounts: repository.NewAccounts(db), Credentials: repository.NewCredentials(db),
-		Challenges: repository.NewChallenges(db), Now: clock.Now,
+		Challenges: repository.NewChallenges(db), Quotas: repository.NewQuotas(db), Now: clock.Now,
 	}
 	for _, change := range changes {
 		change(&svc)
@@ -140,8 +141,8 @@ type credentialsCommitThenFail struct {
 	restatetest.CommitThenFail
 }
 
-func (c *credentialsCommitThenFail) SignUp(ctx context.Context, a domain.Account, cr domain.Credentials, key uuid.UUID) error {
-	return c.After(c.Credentials.SignUp(ctx, a, cr, key))
+func (c *credentialsCommitThenFail) SignUp(ctx context.Context, a domain.Account, cr domain.Credentials, key uuid.UUID, evs ...events.Event) error {
+	return c.After(c.Credentials.SignUp(ctx, a, cr, key, evs...))
 }
 
 // UC-ACC-01 A2 · NFR-DUR-01.
@@ -157,7 +158,7 @@ func TestSignInSurvivesCommitThenFail(t *testing.T) {
 // takenCredentials refuses every new identity.
 type takenCredentials struct{ repository.Credentials }
 
-func (takenCredentials) SignUp(context.Context, domain.Account, domain.Credentials, uuid.UUID) error {
+func (takenCredentials) SignUp(context.Context, domain.Account, domain.Credentials, uuid.UUID, ...events.Event) error {
 	return domain.ErrIdentityTaken
 }
 

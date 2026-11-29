@@ -60,7 +60,7 @@ func TestNoCarrier(t *testing.T) {
 	as := func(id uuid.UUID) [2]string {
 		t.Helper()
 		now := time.Now()
-		s, _ := accountdomain.NewSession(uuid.NewV7(), id, "e2e", now, now)
+		s, _ := accountdomain.NewSession(uuid.NewV7(), id, "e2e", false, now, now)
 		tok, _, signErr := accountdomain.NewSigner(serverConfig.Auth).Sign(s, now)
 		if signErr != nil {
 			t.Fatal(signErr)

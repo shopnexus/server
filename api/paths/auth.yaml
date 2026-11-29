@@ -39,7 +39,11 @@ signIn:
             schema:
               $ref: "../schemas/error.yaml#/Error"
       "409":
-        $ref: "../responses/common.yaml#/Conflict"
+        description: The request collided with another (try_again), or a dev stack's quick account holds the number (quick_account_number).
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
       "422":
         description: The verified number is not a Vietnamese mobile number (invalid_phone), or the code is wrong (invalid_code, details.attempts_left), expired or replaced (code_expired) or out of guesses (code_locked).
         content:
@@ -263,6 +267,72 @@ emailCodes:
               $ref: "../schemas/error.yaml#/Error"
       "429":
         description: Too soon after the last code to this address (otp_too_soon), or over a limit (otp_limit); details.retry_after gives seconds.
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
+quickAccounts:
+  get:
+    operationId: getQuickAccountQuota
+    summary: How many quick accounts the caller's address may still make.
+    description: |
+      Served outside APP_ENV=prod, so the dev and test stacks have it and
+      production does not; the website shows its quick sign-up only when it
+      answers. The least of the address's and the stack's quotas counts.
+    tags: [auth, internal]
+    responses:
+      "200":
+        description: What is left.
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/auth.yaml#/QuickQuota"
+  post:
+    operationId: createQuickAccount
+    x-rate-limit: auth
+    summary: Make a quick account and sign it in, with nothing to enter.
+    description: |
+      Served outside APP_ENV=prod. A quick account is a trial account of a
+      dev stack: it has a phone number no one receives texts on, so it can
+      post, buy and chat, and it is erased 30 days after it was made (later
+      while an order of it is open). It may not call what costs money: the
+      operations marked `x-quick-account: refused` (listing reads, price
+      guides, Chợ Tốt, boosts, adding an email) answer 403 quick_account.
+      No proof signs in to it again, so it lives in the session this makes.
+
+      One client address makes at most 3 an hour and 10 a day, and the
+      stack 200 a day (quick_account_limit). A repeated Idempotency-Key
+      returns the first account's session; a new key that draws a number
+      another account holds answers try_again.
+    tags: [auth, internal]
+    parameters:
+      - $ref: "../parameters/common.yaml#/IdempotencyKey"
+      - $ref: "../parameters/common.yaml#/AcceptLanguage"
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../schemas/auth.yaml#/QuickAccountRequest"
+    responses:
+      "200":
+        description: Signed in to the new account.
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/auth.yaml#/SignIn"
+      "400":
+        $ref: "../responses/common.yaml#/BadRequest"
+      "401":
+        description: A repeated Idempotency-Key's session was signed out since (session_revoked, session_expired).
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
+      "409":
+        $ref: "../responses/common.yaml#/Conflict"
+      "429":
+        description: Over the address's or the stack's quota (quick_account_limit); details.retry_after gives seconds.
         content:
           application/json:
             schema:

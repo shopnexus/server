@@ -28,7 +28,7 @@ func TestPGSessions(t *testing.T) {
 	ctx := context.Background()
 	create := func(t *testing.T, s repository.Sessions, acc uuid.UUID, at time.Time) (domain.Session, string) {
 		t.Helper()
-		sess, token := domain.NewSession(uuid.NewV7(), acc, "Pixel 9", at, at)
+		sess, token := domain.NewSession(uuid.NewV7(), acc, "Pixel 9", false, at, at)
 		if stored, err := s.Create(ctx, sess, uuid.NewV7()); err != nil || stored != sess.ID() {
 			t.Fatalf("create: %v %v", stored, err)
 		}

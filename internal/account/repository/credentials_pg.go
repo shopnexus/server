@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/shopnexus/server/internal/account/domain"
+	"github.com/shopnexus/server/internal/platform/events"
 )
 
 type pgCredentials struct{ db *pgxpool.Pool }
@@ -56,7 +57,7 @@ func queueUpsertIdentities(b *pgx.Batch, accountID uuid.UUID, ids []domain.Ident
 	}
 }
 
-func (s pgCredentials) SignUp(ctx context.Context, a domain.Account, c domain.Credentials, key uuid.UUID) error {
+func (s pgCredentials) SignUp(ctx context.Context, a domain.Account, c domain.Credentials, key uuid.UUID, evs ...events.Event) error {
 	var requestKey *uuid.UUID
 	if key != uuid.Nil() {
 		requestKey = &key
@@ -71,6 +72,7 @@ ON CONFLICT (account_id) DO NOTHING`,
 			"account_id": c.AccountID(), "write_id": c.WriteID(), "updated_at": c.UpdatedAt(), "request_key": requestKey,
 		}, nil)
 	queueUpsertIdentities(b, c.AccountID(), c.Identities())
+	events.Queue(b, evs...)
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		return tx.SendBatch(ctx, b).Close()
 	})

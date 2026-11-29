@@ -45,6 +45,13 @@ var (
 	// identity of another account or of none. Both get the same code, so
 	// the answer does not tell whether an address is registered.
 	ErrWrongAccount = apperr.New(apperr.KindForbidden, "wrong_account", "the proof is not of the signed-in account")
+	// ErrQuickLimit answers a quick account past its client address's or
+	// the stack's quota; ErrQuickRefused an operation that costs money,
+	// which a quick account may not call; ErrQuickNumber a sign-in with a
+	// number a quick account holds.
+	ErrQuickLimit   = apperr.New(apperr.KindRateLimited, "quick_account_limit", "too many quick accounts; try again later")
+	ErrQuickRefused = apperr.New(apperr.KindForbidden, "quick_account", "a quick account cannot do this; sign in with a phone number or email")
+	ErrQuickNumber  = apperr.New(apperr.KindConflict, "quick_account_number", "a quick account holds this number until it expires")
 	// ErrSessionNotFound also answers for another account's session: a
 	// resource the caller may not see is 404, never 403.
 	ErrSessionNotFound = apperr.New(apperr.KindNotFound, "session_not_found", "no such session")

@@ -17,9 +17,13 @@ type Handler struct {
 func New(svc service.Service, log *slog.Logger) *Handler { return &Handler{svc: svc, log: log} }
 
 // Register adds the account and sign-in endpoints; protect requires a
-// signed-in caller.
-func (h *Handler) Register(r *httpx.Router, protect func(http.Handler) http.Handler) {
+// signed-in caller. quick adds the quick accounts of a dev stack.
+func (h *Handler) Register(r *httpx.Router, protect func(http.Handler) http.Handler, quick bool) {
 	r.Handle("POST /v1/auth/sign-in", http.HandlerFunc(h.SignIn))
+	if quick {
+		r.Handle("GET /v1/dev/quick-accounts", http.HandlerFunc(h.QuickLeft))
+		r.Handle("POST /v1/dev/quick-accounts", http.HandlerFunc(h.SignUpQuick))
+	}
 	r.Handle("POST /v1/auth/email-codes", http.HandlerFunc(h.SendEmailCode))
 	r.Handle("POST /v1/auth/refresh", http.HandlerFunc(h.Refresh))
 	r.Handle("GET /v1/auth/sessions", protect(http.HandlerFunc(h.ListSessions)))

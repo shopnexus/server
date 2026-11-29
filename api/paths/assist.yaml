@@ -1,6 +1,7 @@
 listingReads:
   post:
     operationId: createListingRead
+    x-quick-account: refused
     x-rate-limit: costly
     x-uc: [UC-LST-01]
     summary: Read a video or a photo into a listing draft.
@@ -37,7 +38,7 @@ listingReads:
       "401":
         $ref: "../responses/common.yaml#/Unauthorized"
       "403":
-        description: "The account is suspended (account_suspended), or has no phone to sign in with (phone_required)."
+        description: "The account is suspended (account_suspended), has no phone to sign in with (phone_required), or is a quick account (quick_account)."
         content:
           application/json:
             schema:
@@ -134,6 +135,7 @@ listingReadEvents:
 priceGuides:
   post:
     operationId: createPriceGuide
+    x-quick-account: refused
     x-rate-limit: costly
     x-uc: [UC-LST-01]
     summary: Price a listing draft against similar listings and the buyers watching for it.
@@ -163,7 +165,7 @@ priceGuides:
       "401":
         $ref: "../responses/common.yaml#/Unauthorized"
       "403":
-        description: "The account is suspended (account_suspended)."
+        description: "The account is suspended (account_suspended), or is a quick account (quick_account)."
         content:
           application/json:
             schema:

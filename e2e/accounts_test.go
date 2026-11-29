@@ -42,7 +42,7 @@ func TestAccountMeNeedsAToken(t *testing.T) {
 // gets 404 on both methods.
 func TestAccountMeUnknownAccount(t *testing.T) {
 	t.Parallel()
-	s, _ := accountdomain.NewSession(uuid.NewV7(), uuid.NewV7(), "", time.Now(), time.Now())
+	s, _ := accountdomain.NewSession(uuid.NewV7(), uuid.NewV7(), "", false, time.Now(), time.Now())
 	token, _, _ := accountdomain.NewSigner(keys).Sign(s, time.Now())
 	if res := call(t, "GET", "/v1/accounts/me", nil, bearer(token)); res.Status != 404 || errorOf(t, res).Code != "account_not_found" {
 		t.Fatalf("get: %d %s", res.Status, res.Body)

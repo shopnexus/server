@@ -85,7 +85,7 @@ func TestDeleteOtherSessions(t *testing.T) {
 	putToken(t, first.AccessToken, firstPhone)
 	putToken(t, second.AccessToken, secondPhone)
 	p, _ := accountdomain.NewVerifier(keys).Verify(second.AccessToken, time.Now())
-	s, _ := accountdomain.NewSession(p.SessionID, p.AccountID, "", time.Now().Add(-20*time.Minute), time.Now())
+	s, _ := accountdomain.NewSession(p.SessionID, p.AccountID, "", false, time.Now().Add(-20*time.Minute), time.Now())
 	stale, _, _ := accountdomain.NewSigner(keys).Sign(s, time.Now())
 	if res := call(t, "DELETE", "/v1/auth/sessions/others", nil, bearer(stale)); res.Status != 428 || errorOf(t, res).Code != "reauth_required" {
 		t.Fatalf("stale sign-in: %d %s", res.Status, res.Body)

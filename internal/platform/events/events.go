@@ -16,6 +16,8 @@ import (
 type Kind string
 
 const (
+	// AccountCreated is a sign-up's new account.
+	AccountCreated     Kind = "account.created"
 	AccountUpdated     Kind = "account.updated"
 	AccountSuspended   Kind = "account.suspended"
 	AccountUnsuspended Kind = "account.unsuspended"

@@ -25,14 +25,20 @@ func TestSignThenVerify(t *testing.T) {
 	t.Parallel()
 	k := keys("current")
 	acc, sid, authTime := uuid.NewV7(), uuid.NewV7(), now.Add(-time.Hour)
-	s, _ := domain.NewSession(sid, acc, "", authTime, now)
+	s, _ := domain.NewSession(sid, acc, "", false, authTime, now)
 	token, exp, err := domain.NewSigner(k).Sign(s, now)
 	if err != nil || !exp.Equal(now.Add(domain.AccessTTL)) {
 		t.Fatalf("%v %v", exp, err)
 	}
 	p, err := domain.NewVerifier(k).Verify(token, now.Add(time.Minute))
-	if err != nil || p.AccountID != acc || p.SessionID != sid || !p.AuthTime.Equal(authTime) || !p.ExpiresAt.Equal(exp) {
+	if err != nil || p.AccountID != acc || p.SessionID != sid || !p.AuthTime.Equal(authTime) || !p.ExpiresAt.Equal(exp) || p.Quick {
 		t.Fatalf("%+v %v", p, err)
+	}
+	// A quick account's session signs tokens that say so.
+	q, _ := domain.NewSession(sid, acc, "", true, authTime, now)
+	token, _, _ = domain.NewSigner(k).Sign(q, now)
+	if p, err = domain.NewVerifier(k).Verify(token, now); err != nil || !p.Quick {
+		t.Fatalf("quick: %+v %v", p, err)
 	}
 }
 
@@ -140,6 +146,6 @@ func TestVerifyRejects(t *testing.T) {
 }
 
 func anySession() domain.Session {
-	s, _ := domain.NewSession(uuid.NewV7(), uuid.NewV7(), "", now, now)
+	s, _ := domain.NewSession(uuid.NewV7(), uuid.NewV7(), "", false, now, now)
 	return s
 }

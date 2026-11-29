@@ -23,7 +23,10 @@ type accounts struct {
 
 	erased *[]uuid.UUID
 	err    error
+	since  *time.Time // QuickSince's answer
 }
+
+func (a accounts) QuickSince(context.Context, uuid.UUID) (*time.Time, error) { return a.since, nil }
 
 func (a accounts) Erase(_ context.Context, id uuid.UUID) error {
 	*a.erased = append(*a.erased, id)

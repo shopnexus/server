@@ -38,6 +38,7 @@ chotot:
         $ref: "../responses/common.yaml#/Unauthorized"
   put:
     operationId: linkChotot
+    x-quick-account: refused
     x-uc: [UC-LST-04]
     x-rate-limit: costly
     summary: Link the Chợ Tốt profile whose bio holds the caller's code.
@@ -76,6 +77,12 @@ chotot:
         $ref: "../responses/common.yaml#/BadRequest"
       "401":
         $ref: "../responses/common.yaml#/Unauthorized"
+      "403":
+        description: "The account is a quick account (quick_account)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
       "404":
         description: "Chợ Tốt has no such profile (chotot_profile_not_found)."
         content:
@@ -140,6 +147,7 @@ chotot:
 chototAds:
   get:
     operationId: listChototAds
+    x-quick-account: refused
     x-uc: [UC-LST-04]
     x-rate-limit: costly
     summary: The linked profile's listings on sale on Chợ Tốt, each with what it is on ShopNexus.
@@ -159,6 +167,12 @@ chototAds:
               $ref: "../schemas/chotot.yaml#/ChototAdList"
       "401":
         $ref: "../responses/common.yaml#/Unauthorized"
+      "403":
+        description: "The account is a quick account (quick_account)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
       "404":
         description: "No profile is linked (chotot_not_linked)."
         content:
@@ -174,6 +188,7 @@ chototAds:
 chototImports:
   post:
     operationId: importChototAds
+    x-quick-account: refused
     x-uc: [UC-LST-04]
     x-rate-limit: costly
     summary: Bring the chosen Chợ Tốt listings over as listings.
@@ -207,6 +222,12 @@ chototImports:
         $ref: "../responses/common.yaml#/BadRequest"
       "401":
         $ref: "../responses/common.yaml#/Unauthorized"
+      "403":
+        description: "The account is a quick account (quick_account)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
       "404":
         description: "No profile is linked (chotot_not_linked)."
         content:

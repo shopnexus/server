@@ -293,7 +293,8 @@ func TestNoFakeCarrierServesNoDevEndpoint(t *testing.T) {
 			!slices.Contains(routes, httpx.Route{Method: "POST", Path: "/v1/orders/{order_id}/shipment"}) ||
 			!slices.Contains(routes, httpx.Route{Method: "PUT", Path: "/v1/carrier-accounts/{carrier}"}) ||
 			!slices.Contains(routes, httpx.Route{Method: "POST", Path: "/v1/carriers/{carrier}/webhook/{secret}"}) ||
-			!slices.Contains(routes, httpx.Route{Method: "POST", Path: "/v1/dev/updates"}) {
+			!slices.Contains(routes, httpx.Route{Method: "POST", Path: "/v1/dev/updates"}) ||
+			!slices.Contains(routes, httpx.Route{Method: "POST", Path: "/v1/dev/quick-accounts"}) {
 			t.Fatalf("%s: routes %v", name, routes)
 		}
 	}
@@ -316,6 +317,8 @@ func TestProdServesNoDevRoute(t *testing.T) {
 	if slices.Contains(routes, httpx.Route{Method: "POST", Path: "/v1/dev/updates"}) ||
 		slices.Contains(routes, httpx.Route{Method: "POST", Path: "/v1/dev/shipments/{code}/status"}) ||
 		slices.Contains(routes, httpx.Route{Method: "POST", Path: "/v1/dev/payments/{id}"}) ||
+		slices.Contains(routes, httpx.Route{Method: "POST", Path: "/v1/dev/quick-accounts"}) ||
+		slices.Contains(routes, httpx.Route{Method: "GET", Path: "/v1/dev/quick-accounts"}) ||
 		!slices.Contains(routes, httpx.Route{Method: "GET", Path: "/v1/updates"}) {
 		t.Fatalf("routes %v", routes)
 	}
@@ -330,7 +333,7 @@ func TestProdServesNoDevRoute(t *testing.T) {
 	if unknown.Code != http.StatusNotFound {
 		t.Fatalf("an unknown path: %d %s", unknown.Code, unknown.Body)
 	}
-	for _, path := range []string{"/v1/dev/updates", "/v1/dev/shipments/S1/status"} {
+	for _, path := range []string{"/v1/dev/updates", "/v1/dev/shipments/S1/status", "/v1/dev/quick-accounts"} {
 		for _, body := range []string{
 			``, `{`, `{}`, `{"kind":"typing"}`, `{"kind":"deal","deal_id":"01928c3e-7b5a-7c1e-8a2b-3c4d5e6f7a8b"}`,
 			`{"status":"delivered"}`, `{"status":"returned"}`,

@@ -89,10 +89,10 @@ func (s EmailCodeSend) Run(ctx restate.Context, in EmailCodeInput) (EmailCodeRes
 	// spend the quota of the mailboxes it names. A quota that admitted the
 	// send stays spent even when a later step fails, and a retry of the key
 	// that finds its own save spends nothing (K2).
-	if refused, admitErr := admit(ctx, s.Quotas, addressKey(in.IP), in.Key, at, addressRules); admitErr != nil || refused != nil {
+	if refused, admitErr := admit(ctx, s.Quotas, addressKey(in.IP), in.Key, at, addressRules, codeRefusal); admitErr != nil || refused != nil {
 		return EmailCodeResult{Refused: refused}, admitErr
 	}
-	if refused, admitErr := admit(ctx, s.Quotas, "dest:"+in.Email.Value(), in.Key, at, destinationRules); admitErr != nil || refused != nil {
+	if refused, admitErr := admit(ctx, s.Quotas, "dest:"+in.Email.Value(), in.Key, at, destinationRules, codeRefusal); admitErr != nil || refused != nil {
 		return EmailCodeResult{Refused: refused}, admitErr
 	}
 	// The code is derived from the challenge ID, so a retried send step
@@ -166,7 +166,9 @@ func (s EmailCodeSend) Run(ctx restate.Context, in EmailCodeInput) (EmailCodeRes
 // from it, so a racing retry of that key finds its own save and is admitted
 // again without spending. It retries a lost race three times, so parallel
 // sends behind one NAT do not get a spurious 429.
-func admit(ctx restate.Context, quotas repository.Quotas, key string, request uuid.UUID, at time.Time, rules []domain.Rule) (*apperr.Error, error) {
+func admit(ctx restate.Context, quotas repository.Quotas, key string, request uuid.UUID, at time.Time, rules []domain.Rule,
+	refusal func(domain.Rule) *apperr.Error,
+) (*apperr.Error, error) {
 	own := uuid.Nil()
 	if request != uuid.Nil() {
 		own = restatex.DerivedID("otp-quota", key, request.String())
@@ -187,11 +189,7 @@ func admit(ctx restate.Context, quotas repository.Quotas, key string, request uu
 		}
 		rule, wait, ok := q.Admit(at, rules...)
 		if !ok {
-			refused := domain.ErrOTPLimit
-			if rule == resend {
-				refused = domain.ErrOTPTooSoon
-			}
-			return refused.WithRetryAfter(wait), nil
+			return refusal(rule).WithRetryAfter(wait), nil
 		}
 		// NewID runs either way, so a replay draws the same IDs after it.
 		w := restatex.NewID(ctx, at)
@@ -210,7 +208,16 @@ func admit(ctx restate.Context, quotas repository.Quotas, key string, request uu
 		}
 	}
 	// The racing sends finish within a second.
-	return domain.ErrOTPLimit.WithRetryAfter(time.Second), nil
+	return refusal(domain.Rule{}).WithRetryAfter(time.Second), nil
+}
+
+// codeRefusal is a code's answer past a rule: too soon after the last one,
+// or over a limit.
+func codeRefusal(rule domain.Rule) *apperr.Error {
+	if rule == resend {
+		return domain.ErrOTPTooSoon
+	}
+	return domain.ErrOTPLimit
 }
 
 var (

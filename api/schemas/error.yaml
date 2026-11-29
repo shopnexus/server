@@ -43,7 +43,7 @@ Error:
             retry_after:
               type: integer
               minimum: 1
-              description: Seconds to wait before trying again, rounded up, sent with otp_too_soon, otp_limit and login_locked.
+              description: Seconds to wait before trying again, rounded up, sent with otp_too_soon, otp_limit, quick_account_limit and login_locked.
             attempts_left:
               type: integer
               minimum: 1

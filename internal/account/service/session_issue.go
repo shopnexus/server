@@ -14,13 +14,13 @@ import (
 // issueSession starts session id of the account and signs its first access
 // token. When the account has the session of key already, because the client
 // sent the sign-in again, it rotates that session's refresh token instead,
-// so the retry also gets working tokens. SignIn calls it after the SignIn
-// service.
+// so the retry also gets working tokens. SignIn and SignUpQuick call it
+// after the SignIn service; quick is the account's flag.
 //
 // issueSession is UC-ACC-01, step 4.
-func (s *Account) issueSession(ctx context.Context, id, accountID, key uuid.UUID, deviceName string) (domain.Tokens, error) {
+func (s *Account) issueSession(ctx context.Context, id, accountID, key uuid.UUID, deviceName string, quick bool) (domain.Tokens, error) {
 	now := s.d.Now()
-	sess, refresh := domain.NewSession(id, accountID, deviceName, now, now)
+	sess, refresh := domain.NewSession(id, accountID, deviceName, quick, now, now)
 	stored, err := s.d.Sessions.Create(ctx, sess, key)
 	if err != nil {
 		return domain.Tokens{}, fmt.Errorf("create session: %w", err)

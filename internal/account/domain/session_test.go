@@ -14,7 +14,7 @@ import (
 func TestNewSession(t *testing.T) {
 	t.Parallel()
 	id, acc := uuid.NewV7(), uuid.NewV7()
-	s, token := domain.NewSession(id, acc, "Pixel 9", now.Add(-time.Minute), now)
+	s, token := domain.NewSession(id, acc, "Pixel 9", false, now.Add(-time.Minute), now)
 	if !strings.HasPrefix(token, "rt_") || len(token) != 3+43 || !bytes.Equal(s.RefreshHash(), domain.HashRefresh(token)) {
 		t.Fatalf("token %q", token)
 	}
@@ -26,7 +26,7 @@ func TestNewSession(t *testing.T) {
 
 func TestRotateKeepsThePreviousHash(t *testing.T) {
 	t.Parallel()
-	s, first := domain.NewSession(uuid.NewV7(), uuid.NewV7(), "", now, now)
+	s, first := domain.NewSession(uuid.NewV7(), uuid.NewV7(), "", false, now, now)
 	second := s.Rotate(now.Add(time.Hour))
 	if second == first || !bytes.Equal(s.RefreshHash(), domain.HashRefresh(second)) ||
 		!bytes.Equal(s.PrevRefreshHash(), domain.HashRefresh(first)) || !s.LastUsedAt().Equal(now.Add(time.Hour)) {
@@ -36,7 +36,7 @@ func TestRotateKeepsThePreviousHash(t *testing.T) {
 
 func TestUsable(t *testing.T) {
 	t.Parallel()
-	s, _ := domain.NewSession(uuid.NewV7(), uuid.NewV7(), "", now, now)
+	s, _ := domain.NewSession(uuid.NewV7(), uuid.NewV7(), "", false, now, now)
 	if err := s.Usable(now); err != nil {
 		t.Fatal(err)
 	}

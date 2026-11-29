@@ -9,6 +9,7 @@ package service
 import (
 	"context"
 	"log/slog"
+	"net/netip"
 	"time"
 	"uuid"
 
@@ -36,6 +37,11 @@ type Service interface {
 	//
 	// UC-ACC-01 · NFR-IDEM-01
 	SignIn(ctx context.Context, in SignInInput) (SignedIn, error)
+	// SignUpQuick makes a dev stack's quick account and starts its session.
+	SignUpQuick(ctx context.Context, in QuickInput) (SignedIn, error)
+	// QuickLeft is how many quick accounts the client address may still
+	// make, and when the next one frees up when none.
+	QuickLeft(ctx context.Context, ip netip.Addr) (QuickQuota, error)
 	// Refresh rotates a refresh token.
 	//
 	// UC-ACC-02 · NFR-SEC-01
@@ -149,6 +155,9 @@ type Service interface {
 	// module that requires one answers domain.ErrPhoneRequired when it has
 	// not; a Restate step returns the bool, so the flow refuses as data.
 	HasPhone(ctx context.Context, id uuid.UUID) (bool, error)
+	// QuickSince is when a live quick account signed up; nil for any other
+	// account, or one gone or deleted.
+	QuickSince(ctx context.Context, id uuid.UUID) (*time.Time, error)
 	// Contacts returns each account's phone number, or its email address
 	// without one, for the console to tell unnamed accounts apart.
 	Contacts(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]string, error)
@@ -276,7 +285,9 @@ func New(d Deps) *Account {
 // Durable returns the Restate services Account calls, for Mount to bind.
 func (s *Account) Durable() []restate.ServiceDefinition {
 	return []restate.ServiceDefinition{
-		restate.Reflect(SignIn{Prefix: s.d.Prefix, Accounts: s.d.Accounts, Credentials: s.d.Credentials, Challenges: s.d.Challenges, Now: s.d.Now}),
+		restate.Reflect(SignIn{
+			Prefix: s.d.Prefix, Accounts: s.d.Accounts, Credentials: s.d.Credentials, Challenges: s.d.Challenges, Quotas: s.d.Quotas, Now: s.d.Now,
+		}),
 		restate.Reflect(EmailCodeSend{
 			Prefix: s.d.Prefix, Quotas: s.d.Quotas, Challenges: s.d.Challenges, Codes: s.d.Codes, Mail: s.d.Mail, Now: s.d.Now, Log: s.d.Log,
 		}),

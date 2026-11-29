@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 	"uuid"
@@ -13,6 +14,7 @@ import (
 	"github.com/shopnexus/server/internal/account/handler"
 	"github.com/shopnexus/server/internal/platform/authn"
 	"github.com/shopnexus/server/internal/platform/config"
+	"github.com/shopnexus/server/internal/platform/httpx"
 )
 
 var (
@@ -28,11 +30,11 @@ var (
 func TestProtect(t *testing.T) {
 	t.Parallel()
 	acc, sid := uuid.NewV7(), uuid.NewV7()
-	s, _ := domain.NewSession(sid, acc, "", now, now)
+	s, _ := domain.NewSession(sid, acc, "", false, now, now)
 	valid, _, _ := domain.NewSigner(testKeys).Sign(s, now)
 	expired, _, _ := domain.NewSigner(testKeys).Sign(s, now.Add(-20*time.Minute))
 	var seen authn.Principal
-	h := handler.Protect(domain.NewVerifier(testKeys), func() time.Time { return now }, discard)(
+	h := handler.Protect(domain.NewVerifier(testKeys), nil, func() time.Time { return now }, discard)(
 		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			seen, _ = authn.From(r.Context())
 			w.WriteHeader(http.StatusNoContent)
@@ -78,10 +80,10 @@ func TestProtect(t *testing.T) {
 func TestIdentify(t *testing.T) {
 	t.Parallel()
 	acc, sid := uuid.NewV7(), uuid.NewV7()
-	s, _ := domain.NewSession(sid, acc, "", now, now)
+	s, _ := domain.NewSession(sid, acc, "", false, now, now)
 	valid, _, _ := domain.NewSigner(testKeys).Sign(s, now)
 	var signedIn bool
-	h := handler.Identify(domain.NewVerifier(testKeys), func() time.Time { return now }, discard)(
+	h := handler.Identify(domain.NewVerifier(testKeys), nil, func() time.Time { return now }, discard)(
 		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			_, signedIn = authn.From(r.Context())
 			w.WriteHeader(http.StatusNoContent)
@@ -106,5 +108,46 @@ func TestIdentify(t *testing.T) {
 		if rec.Code != c.status || signedIn != c.signedIn {
 			t.Errorf("%q: %d signed in %v", c.header, rec.Code, signedIn)
 		}
+	}
+}
+
+// A quick account's token is refused the routes marked for it and passes
+// the rest; an ordinary token passes both.
+func TestProtectRefusesQuickAccounts(t *testing.T) {
+	t.Parallel()
+	sign := func(quick bool) string {
+		s, _ := domain.NewSession(uuid.NewV7(), uuid.NewV7(), "", quick, now, now)
+		tok, _, _ := domain.NewSigner(testKeys).Sign(s, now)
+		return tok
+	}
+	quick, plain := sign(true), sign(false)
+	refused := map[httpx.Route]bool{{Method: http.MethodPost, Path: "/v1/boosts"}: true}
+	var seen authn.Principal
+	mux := http.NewServeMux()
+	guard := handler.Protect(domain.NewVerifier(testKeys), refused, func() time.Time { return now }, discard)
+	ok := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen, _ = authn.From(r.Context())
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.Handle("POST /v1/boosts", guard(ok))
+	mux.Handle("POST /v1/listings", guard(ok))
+	for _, c := range []struct {
+		token, path string
+		status      int
+	}{
+		{quick, "/v1/boosts", 403},
+		{quick, "/v1/listings", 204},
+		{plain, "/v1/boosts", 204},
+	} {
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, c.path, http.NoBody)
+		r.Header.Set("Authorization", "Bearer "+c.token)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, r)
+		if rec.Code != c.status || (c.status == 403 && !strings.Contains(rec.Body.String(), `"quick_account"`)) {
+			t.Errorf("%s quick=%v: %d %s", c.path, c.token == quick, rec.Code, rec.Body)
+		}
+	}
+	if seen.Quick {
+		t.Fatal("the last pass was an ordinary token")
 	}
 }

@@ -25,6 +25,8 @@ type Principal struct {
 	// ExpiresAt is when the access token stops being valid; a WebSocket
 	// closes then unless the app sends a newer token.
 	ExpiresAt time.Time
+	// Quick is a dev stack's trial account, refused what costs money.
+	Quick bool
 }
 
 type key struct{}

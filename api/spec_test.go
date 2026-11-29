@@ -369,3 +369,33 @@ func TestSpecTags(t *testing.T) {
 		}
 	}
 }
+
+// x-quick-account: refused marks an operation a quick account may not
+// call, because it costs money; its 403 names quick_account.
+func TestSpecQuickAccountRefusals(t *testing.T) {
+	t.Parallel()
+	doc, err := api.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused := 0
+	for _, op := range httpx.Operations(doc) {
+		raw, ok := op.Extensions["x-quick-account"]
+		if !ok {
+			continue
+		}
+		forbidden := op.Responses.Status(http.StatusForbidden)
+		switch {
+		case raw != "refused":
+			t.Errorf("%s: x-quick-account %v is not refused", op.OperationID, raw)
+		case forbidden == nil || forbidden.Value == nil || forbidden.Value.Description == nil ||
+			!strings.Contains(*forbidden.Value.Description, "(quick_account)"):
+			t.Errorf("%s: x-quick-account without a 403 naming quick_account", op.OperationID)
+		default:
+			refused++
+		}
+	}
+	if refused == 0 {
+		t.Error("no operation refuses quick accounts")
+	}
+}

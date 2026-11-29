@@ -289,3 +289,23 @@ func TestDeleteEndsAway(t *testing.T) {
 		t.Fatalf("%v %v", err, a.StoredAwayUntil())
 	}
 }
+
+func TestQuickPhone(t *testing.T) {
+	t.Parallel()
+	key := uuid.NewV7()
+	a, b := domain.QuickPhone(key), domain.QuickPhone(key)
+	if a != b || !strings.HasPrefix(a.Value(), "+8479") || len(a.Value()) != 12 {
+		t.Fatalf("%v %v", a, b)
+	}
+	if domain.QuickPhone(uuid.NewV7()) == a {
+		t.Fatal("another key drew the same number")
+	}
+}
+
+func TestNewQuick(t *testing.T) {
+	t.Parallel()
+	a := domain.NewQuick(uuid.NewV7(), time.Now())
+	if !a.Quick() || a.Status(time.Now()) != domain.StatusActive || a.DisplayName() != "" {
+		t.Fatalf("%+v", a)
+	}
+}

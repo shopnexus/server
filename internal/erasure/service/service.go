@@ -1,11 +1,13 @@
-// Package service holds module erasure's one use case: a person deletes
-// their account. It sits above account and deal, since deal imports
-// account and account cannot ask deal about open orders.
+// Package service holds module erasure's use cases: a person deletes
+// their account, and a quick account expires. It sits above account and
+// deal, since deal imports account and account cannot ask deal about open
+// orders.
 package service
 
 import (
 	"context"
 	"time"
+	"uuid"
 
 	accountsvc "github.com/shopnexus/server/internal/account/service"
 	dealsvc "github.com/shopnexus/server/internal/deal/service"
@@ -19,6 +21,9 @@ type Service interface {
 	//
 	// UC-ACC-09 · BR-ACC-04
 	DeleteAccount(ctx context.Context, p authn.Principal) error
+	// ExpireQuick erases a quick account whose lifetime has passed and
+	// returns how long to wait before trying again; 0 is done.
+	ExpireQuick(ctx context.Context, id uuid.UUID) (time.Duration, error)
 }
 
 // Deps is what New builds Erasure from.

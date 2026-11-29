@@ -36,6 +36,9 @@ type accessClaims struct {
 
 	SessionID string `json:"sid"`
 	AuthTime  int64  `json:"auth_time"`
+	// Quick marks a quick account's token, which the guard refuses the
+	// operations that cost money.
+	Quick bool `json:"quick,omitempty"`
 }
 
 // Signer signs customer access tokens, EdDSA with the current key.
@@ -66,7 +69,7 @@ func (s Signer) Sign(x Session, now time.Time) (string, time.Time, error) {
 	t := jwt.NewWithClaims(jwt.SigningMethodEdDSA, accessClaims{
 		Issuer: s.issuer, Audience: jwt.ClaimStrings{s.audience}, Subject: x.st.AccountID.String(),
 		IssuedAt: jwt.NewNumericDate(now), ExpiresAt: jwt.NewNumericDate(exp),
-		SessionID: x.st.ID.String(), AuthTime: x.st.AuthTime.Unix(),
+		SessionID: x.st.ID.String(), AuthTime: x.st.AuthTime.Unix(), Quick: x.st.Quick,
 	})
 	t.Header["kid"] = s.kid
 	signed, err := t.SignedString(s.key)
@@ -131,6 +134,6 @@ func (v Verifier) Verify(tok string, now time.Time) (authn.Principal, error) {
 		return authn.Principal{}, ErrInvalidToken.WithCause(errors.New("auth_time missing"))
 	}
 	return authn.Principal{
-		AccountID: sub, SessionID: sid, AuthTime: time.Unix(c.AuthTime, 0).UTC(), ExpiresAt: c.ExpiresAt.UTC(),
+		AccountID: sub, SessionID: sid, AuthTime: time.Unix(c.AuthTime, 0).UTC(), ExpiresAt: c.ExpiresAt.UTC(), Quick: c.Quick,
 	}, nil
 }

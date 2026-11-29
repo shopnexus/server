@@ -67,7 +67,7 @@ func startReauthCase(t *testing.T, clock func() time.Time) *reauthCase {
 	if err = deps.Credentials.SignUp(context.Background(), a, domain.NewCredentials(a.ID(), domain.NewIdentity(uuid.NewV7(), addr, now), now), uuid.Nil()); err != nil {
 		t.Fatal(err)
 	}
-	sess, _ := domain.NewSession(uuid.NewV7(), a.ID(), "Pixel 9", now, now)
+	sess, _ := domain.NewSession(uuid.NewV7(), a.ID(), "Pixel 9", false, now, now)
 	if _, err = deps.Sessions.Create(context.Background(), sess, uuid.Nil()); err != nil {
 		t.Fatal(err)
 	}

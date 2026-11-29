@@ -47,15 +47,18 @@ type SessionState struct {
 	RevokedAt       *time.Time
 	RevokeReason    RevokeReason
 	WriteID         uuid.UUID
+	// Quick is the account's flag, which its access tokens carry.
+	Quick bool
 }
 
 // NewSession starts a session and returns it with its refresh token; only the
-// token's hash is kept. The first write ID is the session ID.
-func NewSession(id, accountID uuid.UUID, deviceName string, authTime, now time.Time) (s Session, refreshToken string) {
+// token's hash is kept. The first write ID is the session ID. quick is the
+// account's flag.
+func NewSession(id, accountID uuid.UUID, deviceName string, quick bool, authTime, now time.Time) (s Session, refreshToken string) {
 	refresh, hash := NewRefreshToken()
 	return Session{st: SessionState{
 		ID: id, AccountID: accountID, RefreshHash: hash, DeviceName: deviceName, AuthTime: authTime,
-		CreatedAt: now, LastUsedAt: now, ExpiresAt: now.Add(SessionMaxAge), WriteID: id,
+		CreatedAt: now, LastUsedAt: now, ExpiresAt: now.Add(SessionMaxAge), WriteID: id, Quick: quick,
 	}}, refresh
 }
 
@@ -70,6 +73,7 @@ func (s *Session) LastUsedAt() time.Time   { return s.st.LastUsedAt }
 func (s *Session) ExpiresAt() time.Time    { return s.st.ExpiresAt }
 func (s *Session) RevokedAt() *time.Time   { return s.st.RevokedAt }
 func (s *Session) WriteID() uuid.UUID      { return s.st.WriteID }
+func (s *Session) Quick() bool             { return s.st.Quick }
 
 // RevokeReason is why the session ended; empty while it lives and for a
 // session revoked before reasons were kept.

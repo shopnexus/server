@@ -76,7 +76,7 @@ func staleToken(t *testing.T, me signIn) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, _ := accountdomain.NewSession(p.SessionID, p.AccountID, "", time.Now().Add(-20*time.Minute), time.Now())
+	s, _ := accountdomain.NewSession(p.SessionID, p.AccountID, "", false, time.Now().Add(-20*time.Minute), time.Now())
 	token, _, err := accountdomain.NewSigner(keys).Sign(s, time.Now())
 	if err != nil {
 		t.Fatal(err)

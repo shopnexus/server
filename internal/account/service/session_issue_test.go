@@ -19,7 +19,7 @@ func TestIssueSessionCreatesThenRotates(t *testing.T) {
 	db := pgtest.New(t)
 	ctx, sessions := context.Background(), repository.NewSessions(db)
 	id, acc, key := uuid.NewV7(), accounttest.New(t, db), uuid.NewV7()
-	first, err := service.IssueSession(at(nil, sessions, now), ctx, id, acc, key, "Pixel 9")
+	first, err := service.IssueSession(at(nil, sessions, now), ctx, id, acc, key, "Pixel 9", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +28,7 @@ func TestIssueSessionCreatesThenRotates(t *testing.T) {
 		t.Fatalf("%+v %v", p, err)
 	}
 	// A retry of the key mints another ID and gets the first session.
-	again, err := service.IssueSession(at(nil, sessions, now), ctx, uuid.NewV7(), acc, key, "Pixel 9")
+	again, err := service.IssueSession(at(nil, sessions, now), ctx, uuid.NewV7(), acc, key, "Pixel 9", false)
 	if err != nil || again.RefreshToken == first.RefreshToken {
 		t.Fatalf("retry: %+v %v", again, err)
 	}
@@ -43,13 +43,13 @@ func TestIssueSessionRefusesASignedOutSession(t *testing.T) {
 	db := pgtest.New(t)
 	ctx, sessions := context.Background(), repository.NewSessions(db)
 	id, acc, key := uuid.NewV7(), accounttest.New(t, db), uuid.NewV7()
-	if _, err := service.IssueSession(at(nil, sessions, now), ctx, id, acc, key, ""); err != nil {
+	if _, err := service.IssueSession(at(nil, sessions, now), ctx, id, acc, key, "", false); err != nil {
 		t.Fatal(err)
 	}
 	s, _ := sessions.Get(ctx, id)
 	s.Revoke(domain.RevokedSignOut, now)
 	sessions.Save(ctx, &s, uuid.NewV7())
-	if _, err := service.IssueSession(at(nil, sessions, now), ctx, uuid.NewV7(), acc, key, ""); !errors.Is(err, domain.ErrSessionRevoked) {
+	if _, err := service.IssueSession(at(nil, sessions, now), ctx, uuid.NewV7(), acc, key, "", false); !errors.Is(err, domain.ErrSessionRevoked) {
 		t.Fatalf("retry after sign-out: %v", err)
 	}
 }

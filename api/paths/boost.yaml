@@ -19,6 +19,7 @@ boostPackages:
 boosts:
   post:
     operationId: createBoost
+    x-quick-account: refused
     x-uc: [UC-LST-03]
     summary: Buy a boost package for one of the caller's listings.
     description: |
@@ -66,7 +67,7 @@ boosts:
       "401":
         $ref: "../responses/common.yaml#/Unauthorized"
       "403":
-        description: "The account is suspended (account_suspended), or has no phone to sign in with (phone_required)."
+        description: "The account is suspended (account_suspended), has no phone to sign in with (phone_required), or is a quick account (quick_account)."
         content:
           application/json:
             schema:

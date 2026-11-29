@@ -18,13 +18,15 @@ type pgSessions struct{ db *pgxpool.Pool }
 
 func NewSessions(db *pgxpool.Pool) Sessions { return pgSessions{db} }
 
+// The account's quick flag comes along, for the tokens a refresh signs.
 const sessionColumns = `id, account_id, refresh_hash, prev_refresh_hash, coalesce(device_name, ''),
-       auth_time, created_at, last_used_at, expires_at, revoked_at, coalesce(revoke_reason, ''), write_id`
+       auth_time, created_at, last_used_at, expires_at, revoked_at, coalesce(revoke_reason, ''), write_id,
+       coalesce((SELECT quick FROM accounts WHERE accounts.id = sessions.account_id), false)`
 
 func scanSession(row pgx.Row) (domain.Session, error) {
 	var st domain.SessionState
 	err := row.Scan(&st.ID, &st.AccountID, &st.RefreshHash, &st.PrevRefreshHash, &st.DeviceName,
-		&st.AuthTime, &st.CreatedAt, &st.LastUsedAt, &st.ExpiresAt, &st.RevokedAt, &st.RevokeReason, &st.WriteID)
+		&st.AuthTime, &st.CreatedAt, &st.LastUsedAt, &st.ExpiresAt, &st.RevokedAt, &st.RevokeReason, &st.WriteID, &st.Quick)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Session{}, ErrNotFound
 	}

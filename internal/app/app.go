@@ -395,7 +395,10 @@ func mountModules(router *httpx.Router, doc *openapi3.T, pool *pgxpool.Pool, in 
 		Router: router, Pool: pool, Ingress: in, ServicePrefix: cfg.Restate.ServicePrefix,
 		Events: bus, Now: time.Now, Log: log,
 	}
-	d.Protect, d.Identify = account.Guards(d, cfg.Auth)
+	var err error
+	if d.Protect, d.Identify, err = account.Guards(d, cfg.Auth, doc); err != nil {
+		return nil, nil, fmt.Errorf("account guards: %w", err)
+	}
 	store, err := objectstore.New(cfg.ObjectStore)
 	if err != nil {
 		return nil, nil, fmt.Errorf("object store: %w", err)
@@ -412,6 +415,7 @@ func mountModules(router *httpx.Router, doc *openapi3.T, pool *pgxpool.Pool, in 
 		account.Settings{
 			Keys: cfg.Auth, Phones: firebase.NewPhoneVerifier(cfg.Firebase, time.Now, log),
 			Google: google.NewVerifier(cfg.Google, time.Now, log), Mail: mail,
+			Quick: cfg.Env != config.EnvProd,
 		}, mediam.Service)
 	accounts := accountm.Service
 	consoleKeys, err := consolesvc.NewKeys(cfg.Console, hasher)
@@ -468,7 +472,7 @@ func mountModules(router *httpx.Router, doc *openapi3.T, pool *pgxpool.Pool, in 
 	dealm := deal.Mount(d, deal.Settings{Shipping: shippingm.Service, PollEvery: cfg.Carrier.PollEvery},
 		accounts, catalogm.Service, chatm.Service)
 	deals.Service = dealm.Service
-	erasure.Mount(d, accounts, dealm.Service)
+	erasureServices := erasure.Mount(d, accounts, dealm.Service)
 	beacon.Mount(d)
 	supportm := support.Mount(d, accounts, chatm.Service, dealm.Service, catalogm.Service)
 	feedbackm := feedback.Mount(d, mediam.Service, accounts)
@@ -528,7 +532,7 @@ func mountModules(router *httpx.Router, doc *openapi3.T, pool *pgxpool.Pool, in 
 		return nil, nil, fmt.Errorf("agent: %w", agentErr)
 	}
 	monitoring.Mount(d, cfg.Monitoring, consolem.Admin)
-	return slices.Concat(accountm.Services, mediam.Services, catalogm.Services, shippingm.Services, dealm.Services, discoverym.Services,
+	return slices.Concat(accountm.Services, erasureServices, mediam.Services, catalogm.Services, shippingm.Services, dealm.Services, discoverym.Services,
 		chatm.Services, supportm.Services, feedbackm.Services, trustm.Services, notificationm.Services, assistm.Services, chototm.Services, aiServices,
 		paymentm.Services, boostm.Services,
 		agentm.Services), agentm, nil

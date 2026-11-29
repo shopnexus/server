@@ -182,3 +182,24 @@ EmailCode:
       type: string
       format: date-time
       description: The first moment another code to this address is allowed.
+QuickAccountRequest:
+  type: object
+  additionalProperties: false
+  properties:
+    device_name:
+      type: string
+      maxLength: 100
+      description: Shown in the list of signed-in devices.
+QuickQuota:
+  type: object
+  additionalProperties: false
+  required: [left]
+  properties:
+    left:
+      type: integer
+      minimum: 0
+      description: Quick accounts the caller's address may still make now.
+    retry_after:
+      type: integer
+      minimum: 1
+      description: With none left, seconds until the next one frees.
