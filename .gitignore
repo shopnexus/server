@@ -23,6 +23,7 @@
 !/docker-compose.test.yml
 !/docker-compose.yml
 !/e2e/
+!/garage.toml
 !/go.mod
 !/go.sum
 !/internal/
