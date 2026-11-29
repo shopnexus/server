@@ -35,8 +35,8 @@ func TestQuickSignUpMakesAQuickAccount(t *testing.T) {
 		t.Fatalf("%+v", res)
 	}
 	a, err := repository.NewAccounts(e.db).Get(context.Background(), res.AccountID)
-	if err != nil || !a.Quick() {
-		t.Fatalf("stored quick %v, %v", a.Quick(), err)
+	if err != nil || !a.Quick() || a.DisplayName() != domain.QuickName(key) {
+		t.Fatalf("stored quick %v named %q, %v", a.Quick(), a.DisplayName(), err)
 	}
 	c, err := repository.NewCredentials(e.db).Get(context.Background(), res.AccountID)
 	if err != nil || !c.Has(domain.KindPhone) {
@@ -50,26 +50,29 @@ func TestQuickSignUpMakesAQuickAccount(t *testing.T) {
 func TestQuickSignUpLimits(t *testing.T) {
 	t.Parallel()
 	e := startSignIn(t)
-	for range 3 {
+	// 20 a day from one address, one after another, with no hourly cap.
+	for i := range 20 {
 		if res := e.quick(t, "203.0.113.1", uuid.NewV7()); res.Refused != nil {
-			t.Fatalf("within the hour: %+v", res.Refused)
+			t.Fatalf("sign-up %d: %+v", i+1, res.Refused)
 		}
+		e.clock.Add(time.Minute)
 	}
 	res := e.quick(t, "203.0.113.1", uuid.NewV7())
 	refused(t, res, "quick_account_limit")
-	if res.Refused.Details.RetryAfter == nil || *res.Refused.Details.RetryAfter != 3600 {
+	// The first sign-up leaves the day 20 minutes on.
+	if res.Refused.Details.RetryAfter == nil || *res.Refused.Details.RetryAfter != int((24*time.Hour-20*time.Minute).Seconds()) {
 		t.Fatalf("retry_after %+v", res.Refused.Details)
 	}
-	// Another address has its own quota; an hour later the first one too.
+	// Another address has its own quota; a day after the first sign-up the first one too.
 	if res := e.quick(t, "203.0.113.2", uuid.NewV7()); res.Refused != nil {
 		t.Fatalf("another address: %+v", res.Refused)
 	}
-	e.clock.Add(time.Hour)
+	e.clock.Add(24*time.Hour - 20*time.Minute)
 	if res := e.quick(t, "203.0.113.1", uuid.NewV7()); res.Refused != nil {
-		t.Fatalf("an hour later: %+v", res.Refused)
+		t.Fatalf("a day later: %+v", res.Refused)
 	}
-	if n := e.count(t, "accounts"); n != 5 {
-		t.Fatalf("%d accounts, want 5", n)
+	if n := e.count(t, "accounts"); n != 22 {
+		t.Fatalf("%d accounts, want 22", n)
 	}
 }
 

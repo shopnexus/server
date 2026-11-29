@@ -194,7 +194,7 @@ func (s SignIn) Run(ctx restate.Context, in ProvenSignIn) (SignInResult, error) 
 		return SignInResult{}, fmt.Errorf("new account: %w", err)
 	}
 	if in.Quick != nil {
-		a = domain.NewQuick(accountID, at)
+		a = domain.NewQuick(accountID, domain.QuickName(in.Key), at)
 	}
 	c := domain.NewCredentials(accountID, domain.NewIdentity(identityID, addr, at), at)
 	created := events.Event{ID: eventID, Kind: events.AccountCreated, SubjectID: accountID, OccurredAt: at}
@@ -215,8 +215,8 @@ func (s SignIn) Run(ctx restate.Context, in ProvenSignIn) (SignInResult, error) 
 
 var (
 	// quickAddressRules and quickStackRules cap the quick accounts of one
-	// client address and of the whole stack.
-	quickAddressRules = []domain.Rule{{Window: time.Hour, Max: 3}, {Window: 24 * time.Hour, Max: 10}}
+	// client address and of the whole stack, over the last 24 hours.
+	quickAddressRules = []domain.Rule{{Window: 24 * time.Hour, Max: 20}}
 	quickStackRules   = []domain.Rule{{Window: 24 * time.Hour, Max: 200}}
 )
 

@@ -300,7 +300,7 @@ quickAccounts:
       guides, Chợ Tốt, boosts, adding an email) answer 403 quick_account.
       No proof signs in to it again, so it lives in the session this makes.
 
-      One client address makes at most 3 an hour and 10 a day, and the
+      One client address makes at most 20 in any 24 hours, and the
       stack 200 a day (quick_account_limit). A repeated Idempotency-Key
       returns the first account's session; a new key that draws a number
       another account holds answers try_again.

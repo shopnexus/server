@@ -86,9 +86,9 @@ func New(id uuid.UUID, displayName string, now time.Time) (Account, error) {
 // QuickLifetime is how long a quick account lives after its sign-up.
 const QuickLifetime = 30 * 24 * time.Hour
 
-// NewQuick builds a quick account, nameless like any new one.
-func NewQuick(id uuid.UUID, now time.Time) Account {
-	return Account{s: AccountState{ID: id, Status: StatusActive, WriteID: id, CreatedAt: now, UpdatedAt: now, Quick: true}}
+// NewQuick builds a quick account named name, as QuickName draws one.
+func NewQuick(id uuid.UUID, name string, now time.Time) Account {
+	return Account{s: AccountState{ID: id, DisplayName: name, Status: StatusActive, WriteID: id, CreatedAt: now, UpdatedAt: now, Quick: true}}
 }
 
 // RestoreAccount rebuilds a stored account. Stores only.
@@ -276,4 +276,20 @@ func QuickPhone(key uuid.UUID) contact.Address {
 		panic(err) // +8479 and seven digits is a Vietnamese mobile number
 	}
 	return addr
+}
+
+var (
+	quickFamilies = []string{"Nguyễn", "Trần", "Lê", "Phạm", "Hoàng", "Phan", "Vũ", "Đặng", "Bùi", "Đỗ", "Hồ", "Ngô"}
+	quickGivens   = []string{
+		"Minh Anh", "Gia Bảo", "Thu Hà", "Quốc Huy", "Ngọc Lan", "Đức Minh", "Bảo Ngọc", "Hoàng Nam", "Thanh Tâm", "Phương Thảo",
+		"Tuấn Kiệt", "Mai Linh", "Hải Đăng", "Khánh Vy", "Anh Thư", "Minh Khoa", "Thùy Dung", "Văn Long", "Hồng Nhung", "Quang Vinh",
+	}
+)
+
+// QuickName is the display name of the quick account signed up with key, a
+// Vietnamese name drawn from the key's hash, so a retry names the same one.
+func QuickName(key uuid.UUID) string {
+	sum := sha256.Sum256(key[:])
+	n := binary.BigEndian.Uint64(sum[8:16])
+	return quickFamilies[n%uint64(len(quickFamilies))] + " " + quickGivens[n/uint64(len(quickFamilies))%uint64(len(quickGivens))]
 }

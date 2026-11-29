@@ -14,11 +14,11 @@ type quickQuota struct {
 }
 
 // One test, as all of its quick accounts come from this address's quota
-// of 3 an hour. A quick account signs in with one call, keeps its flag
+// of 20 a day. A quick account signs in with one call, has a name, keeps its flag
 // through a refresh, and is refused what costs money but not the rest.
 func TestQuickAccounts(t *testing.T) {
 	t.Parallel()
-	if q := expect[quickQuota](t, call(t, "GET", "/v1/dev/quick-accounts", nil), 200); q.Left != 3 {
+	if q := expect[quickQuota](t, call(t, "GET", "/v1/dev/quick-accounts", nil), 200); q.Left != 20 {
 		t.Fatalf("fresh quota %+v", q)
 	}
 	expectStatus(t, call(t, "POST", "/v1/dev/quick-accounts", map[string]any{"name": "x"}, newKey()), 400)
@@ -29,7 +29,11 @@ func TestQuickAccounts(t *testing.T) {
 	if err != nil || !p.Quick || !acc.Account.IsNew {
 		t.Fatalf("%+v %+v %v", acc, p, err)
 	}
-	expectStatus(t, call(t, "GET", "/v1/accounts/me", nil, bearer(acc.AccessToken)), 200)
+	if me := expect[struct {
+		DisplayName string `json:"display_name"`
+	}](t, call(t, "GET", "/v1/accounts/me", nil, bearer(acc.AccessToken)), 200); me.DisplayName == "" {
+		t.Fatal("a quick account has a name")
+	}
 	token := decode[tokens](t, refresh(t, acc.RefreshToken)).AccessToken
 	for _, c := range []struct {
 		method, path string
@@ -63,7 +67,10 @@ func TestQuickAccounts(t *testing.T) {
 		t.Fatalf("taken: %d %s", res.Status, res.Body)
 	}
 
-	// 4. Three made this hour: the fourth waits.
+	// 4. The rest of the day's 20, then the next one waits.
+	for range 17 {
+		expectStatus(t, call(t, "POST", "/v1/dev/quick-accounts", map[string]any{}, newKey()), 200)
+	}
 	res := call(t, "POST", "/v1/dev/quick-accounts", map[string]any{}, newKey())
 	if res.Status != 429 || errorOf(t, res).Code != "quick_account_limit" {
 		t.Fatalf("over: %d %s", res.Status, res.Body)

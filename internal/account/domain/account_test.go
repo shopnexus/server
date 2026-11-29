@@ -302,10 +302,26 @@ func TestQuickPhone(t *testing.T) {
 	}
 }
 
+func TestQuickName(t *testing.T) {
+	t.Parallel()
+	key := uuid.NewV7()
+	name := domain.QuickName(key)
+	if name != domain.QuickName(key) || len(strings.Fields(name)) != 3 {
+		t.Fatalf("%q", name)
+	}
+	seen := map[string]bool{}
+	for range 50 {
+		seen[domain.QuickName(uuid.NewV7())] = true
+	}
+	if len(seen) < 10 {
+		t.Fatalf("%d names in 50 draws", len(seen))
+	}
+}
+
 func TestNewQuick(t *testing.T) {
 	t.Parallel()
-	a := domain.NewQuick(uuid.NewV7(), time.Now())
-	if !a.Quick() || a.Status(time.Now()) != domain.StatusActive || a.DisplayName() != "" {
+	a := domain.NewQuick(uuid.NewV7(), "Lê Thu Hà", time.Now())
+	if !a.Quick() || a.Status(time.Now()) != domain.StatusActive || a.DisplayName() != "Lê Thu Hà" {
 		t.Fatalf("%+v", a)
 	}
 }
