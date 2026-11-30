@@ -1,6 +1,7 @@
 package domain_test
 
 import (
+	"encoding/json"
 	"slices"
 	"testing"
 
@@ -44,5 +45,43 @@ func TestGrantsByRole(t *testing.T) {
 	}
 	if all := c.Operations(); len(all) <= len(admin) || slices.ContainsFunc(all, func(o domain.Operation) bool { return o.Name == domain.OperationsName }) {
 		t.Errorf("every operation: %d", len(all))
+	}
+}
+
+// Every operation reads as a tool to the runtime: one input object, its
+// parameters then its body's fields, so no field is both; and every
+// answer has a schema the runtime holds it to.
+func TestCatalogAsTools(t *testing.T) {
+	t.Parallel()
+	doc, err := api.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := domain.NewCatalog(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range c.Operations() {
+		if len(o.Output) == 0 {
+			t.Errorf("%s answers no JSON schema", o.Name)
+		}
+		if o.Approval && string(o.Output) != string(domain.HeldOutput) {
+			t.Errorf("%s is a change but answers %s", o.Name, o.Output)
+		}
+		if len(o.Body) == 0 {
+			continue
+		}
+		var body struct {
+			Type       string                     `json:"type"`
+			Properties map[string]json.RawMessage `json:"properties"`
+		}
+		if err := json.Unmarshal(o.Body, &body); err != nil || body.Type != "object" || len(body.Properties) == 0 {
+			t.Errorf("%s: body is not an object with properties: %s", o.Name, o.Body)
+		}
+		for _, p := range o.Parameters {
+			if _, both := body.Properties[p.Name]; both {
+				t.Errorf("%s: %s is a parameter and a body field", o.Name, p.Name)
+			}
+		}
 	}
 }

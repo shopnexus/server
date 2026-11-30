@@ -320,12 +320,12 @@ AgentRunEvent:
 AgentOperation:
   type: object
   additionalProperties: false
-  description: One API operation an agent may call, a command of the shopnexus CLI.
+  description: One API operation an agent may call, a tool of the shopnexus command in its sandbox.
   required: [name, method, path, summary, capability, approval, parameters]
   properties:
     name:
       type: string
-      description: The operationId without Console, the CLI's command.
+      description: The operationId without Console, the tool's name.
     method:
       type: string
     path:
@@ -366,6 +366,9 @@ AgentOperation:
     body:
       type: object
       description: Its request body's JSON Schema; absent when it takes none.
+    output:
+      type: object
+      description: The JSON Schema of what an agent's call answers, its JSON answer, or for a change the approval it waits on; absent when it answers no JSON.
 AgentOperationList:
   type: object
   additionalProperties: false

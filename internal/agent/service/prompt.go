@@ -25,45 +25,20 @@ const consoleConventions = "<console>\n" +
 	"The console shows the user the commands you ran, so your answer need not: say in plain words what you looked at or did, as a colleague would, without command names or ids. A record of another kind, such as a feedback, is named in words.\n" +
 	"</console>"
 
-// instructionsOf is the system prompt the server sends for agent a, whose
-// turn may call ops; the runtime adds its harness after it.
-func instructionsOf(a repository.Agent, ops []domain.Operation) string {
-	return strings.TrimSpace(a.Instructions) + "\n\n" + consoleConventions + "\n\n" + commandsText(ops)
+// instructionsOf is the system prompt the server sends for agent a; the
+// runtime adds its harness after it, then the tools of the turn, which it
+// lists from GET /v1/console/agent/operations.
+func instructionsOf(a repository.Agent) string {
+	return strings.TrimSpace(a.Instructions) + "\n\n" + consoleConventions + "\n\n" + shopnexusText
 }
 
-// commandsText lists the shopnexus commands of a turn, so the model needs
-// no call to learn them. They follow the agent's capabilities, so the
-// list reads the same on each turn of an agent, for the prompt cache;
-// a parameter's values and a body's fields stay behind shopnexus help.
-func commandsText(ops []domain.Operation) string {
-	var b strings.Builder
-	b.WriteString("<commands>\n")
-	b.WriteString("These are all the shopnexus commands you have, so there is no need to run shopnexus to list them. " +
-		"Each shows its parameters, ? marking an optional one, and --body when it takes a JSON body. " +
-		"A parameter is written name=value, never as a --flag: shopnexus listFeedback kind=bug limit=10. " +
-		"shopnexus help <command> shows the values and fields. " +
-		"[approval] marks a change that waits for a staff member's approval.\n")
-	for i := range ops {
-		op := &ops[i]
-		b.WriteString(op.Name)
-		for _, p := range op.Parameters {
-			b.WriteString(" " + p.Name)
-			if !p.Required {
-				b.WriteString("?")
-			}
-		}
-		if len(op.Body) > 0 {
-			b.WriteString(" --body")
-		}
-		b.WriteString(": ")
-		if op.Approval {
-			b.WriteString("[approval] ")
-		}
-		b.WriteString(strings.TrimSpace(op.Summary) + "\n")
-	}
-	b.WriteString("</commands>")
-	return b.String()
-}
+// shopnexusText is what the model is told of the shopnexus command beyond
+// its mechanics, which the runtime's tools section covers.
+const shopnexusText = "<shopnexus>\n" +
+	"The shopnexus tools call the ShopNexus API as the staff member you work for, with their rights. " +
+	"A change waits for a staff member, who approves or rejects it in the console. " +
+	"shopnexus listAgentApprovals shows what became of this conversation's requests; decisions made since you last worked also come in the context of the next user message.\n" +
+	"</shopnexus>"
 
 // member names a staff member to the model.
 func member(name, role, id string) string {

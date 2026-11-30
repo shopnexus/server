@@ -449,7 +449,7 @@ operations:
     description: |
       For a member, every operation an agent may hold through its
       capabilities, for the AI settings. For an agent's turn, the ones its
-      agent holds: the commands of the shopnexus CLI in its sandbox. An
+      agent holds: the tools of the shopnexus command in its sandbox. An
       operation with approval set changes something: the agent's call does
       not run it but answers 202 with an approval that a member approves or
       rejects (GET /v1/console/agent/approvals). Each operation's body is

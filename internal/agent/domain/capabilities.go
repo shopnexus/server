@@ -24,14 +24,14 @@ const (
 // it.
 const RoleAdmin = "admin"
 
-// OperationsName is the operation the shopnexus CLI lists its commands
+// OperationsName is the operation the runtime lists the shopnexus tools
 // with; it lists every other.
 const OperationsName = "listAgentOperations"
 
 // Operation is one console API operation an agent may be given, as the
-// spec describes it and the shopnexus CLI shows it.
+// spec describes it and the runtime makes a tool of it.
 type Operation struct {
-	// Name is the operationId without Console, the CLI's command.
+	// Name is the operationId without Console, the tool's name.
 	Name        string `json:"name"`
 	Method      string `json:"method"`
 	Path        string `json:"path"`
@@ -44,7 +44,17 @@ type Operation struct {
 	Approval   bool            `json:"approval"`
 	Parameters []Parameter     `json:"parameters"`
 	Body       json.RawMessage `json:"body,omitempty"`
+	// Output is the JSON Schema of what a turn's call answers: the
+	// operation's JSON answer, or for a change the approval it waits on
+	// (HeldOutput). The runtime holds every answer to it.
+	Output json.RawMessage `json:"output,omitempty"`
 }
+
+// HeldOutput is what the gate answers a turn's change with, 202 and the
+// approval it waits on, as JSON Schema.
+var HeldOutput = json.RawMessage(`{"type":"object","additionalProperties":false,"required":["approval_id","status"],` +
+	`"properties":{"approval_id":{"type":"string","format":"uuid","description":"The approval the change waits on."},` +
+	`"status":{"type":"string","description":"pending until a member approves or rejects it."}}}`)
 
 // Parameter is an operation's path or query parameter.
 type Parameter struct {
@@ -117,6 +127,15 @@ func NewCatalog(doc *openapi3.T) (Catalog, error) {
 					o.Body = body
 				}
 			}
+			if o.Approval {
+				o.Output = HeldOutput
+			} else {
+				out, err := answer(op)
+				if err != nil {
+					return Catalog{}, fmt.Errorf("agent catalog: %s answer: %w", op.OperationID, err)
+				}
+				o.Output = out
+			}
 			c.byRoute[method+" "+path] = o
 			if capability != CapabilityTurn {
 				caps[capability] = true
@@ -148,7 +167,7 @@ func (c Catalog) Known(capability string) bool {
 }
 
 // Operations lists every operation an agent may be given, by name, without
-// the CLI's own listing.
+// the runtime's own listing.
 func (c Catalog) Operations() []Operation {
 	out := []Operation{}
 	for i := range c.granted {
@@ -180,6 +199,23 @@ func Grants(caps []string, role string, o Operation) bool {
 		return false
 	}
 	return o.Capability == CapabilityTurn || slices.Contains(caps, o.Capability)
+}
+
+// answer is the schema of op's first 2xx JSON answer, or nil.
+func answer(op *openapi3.Operation) (json.RawMessage, error) {
+	if op.Responses == nil {
+		return nil, nil
+	}
+	for _, code := range slices.Sorted(maps.Keys(op.Responses.Map())) {
+		r := op.Responses.Value(code)
+		if !strings.HasPrefix(code, "2") || r == nil || r.Value == nil {
+			continue
+		}
+		if mt := r.Value.Content.Get("application/json"); mt != nil {
+			return inline(mt.Schema)
+		}
+	}
+	return nil, nil
 }
 
 // maxDepth bounds how deep inline follows a schema, against a schema that
