@@ -9,23 +9,27 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/den-agent/harness/api"
 )
 
 // agentKey is the key the server calls the agent runtime with.
 const agentKey = "e2e-agent-key-0123456789abcdefghijklmnop"
 
-// stubAgent stands in for the agent runtime. A turn's last message with
-// content is its script:
+// stubAgent stands in for the agent runtime, on den's contract: one POST
+// /invocations, whose refusals are 200 with a code. A turn's last message
+// with content is its script:
 //
-//	down   the runtime refuses the turn with 503
+//	down   the runtime refuses the turn as unavailable
 //	budget the model gateway refuses the first call: the agent's budget is
 //	       spent
 //	hold   the turn runs until a pause or a stop, keeping the steers it
 //	       gets, so a test makes the turn's calls meanwhile (call)
 //
 // Any other script, and a turn the stub ran before (a resumed one), gets
-// the answer "Đã xong.". A conversation the stub refuses gets 503 for a
-// turn and 500 for a control.
+// the answer "Đã xong.". A conversation the stub refuses gets its turns
+// and controls refused as unavailable. Like den, the stub refuses a
+// request whose session header names another conversation than its body.
 type stubAgent struct {
 	srv *httptest.Server
 
@@ -61,16 +65,47 @@ type stubCall struct {
 }
 
 type stubResult struct {
-	Output  json.RawMessage `json:"output"`
-	Error   string          `json:"error"`
-	Pending bool            `json:"pending"`
+	ConversationID string          `json:"conversation_id"`
+	CallID         string          `json:"call_id"`
+	Output         json.RawMessage `json:"output"`
+	Error          string          `json:"error"`
+	Pending        bool            `json:"pending"`
 }
 
 type stubControl struct {
-	What    string `json:"-"`
-	TurnID  string `json:"turn_id"`
-	Content string `json:"content"`
-	Context string `json:"context"`
+	ConversationID string `json:"conversation_id"`
+	TurnID         string `json:"turn_id"`
+	What           string `json:"action"`
+	Content        string `json:"content"`
+	Context        string `json:"context"`
+}
+
+// stubTurnRequest is the part of a turn the stub reads.
+type stubTurnRequest struct {
+	ConversationID string            `json:"conversation_id"`
+	TurnID         string            `json:"turn_id"`
+	Instructions   string            `json:"instructions"`
+	History        []json.RawMessage `json:"history"`
+	Sources        []struct {
+		Name  string `json:"name"`
+		Tools []struct {
+			Name     string `json:"name"`
+			Approval bool   `json:"approval"`
+		} `json:"tools"`
+	} `json:"sources"`
+	Model    string    `json:"model"`
+	ModelKey string    `json:"model_key"`
+	Deadline time.Time `json:"deadline"`
+}
+
+// refuseAs answers with a refusal of den's: status 200, and a code.
+func refuseAs(w http.ResponseWriter, code, msg string) {
+	answerJSON(w, map[string]string{"error": msg, "code": code})
+}
+
+func answerJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(v)
 }
 
 // agentMessage is a message of a conversation's history.
@@ -83,17 +118,54 @@ type agentMessage struct {
 func newAgent() *stubAgent {
 	a := &stubAgent{turns: map[string]*stubTurn{}, running: map[string]*stubTurn{}, refused: map[string]bool{}, waiting: map[string]chan stubResult{}}
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /v1/turns", a.serveTurn)
-	mux.HandleFunc("POST /v1/turns/{conversation}/{what}", a.serveControl)
-	mux.HandleFunc("POST /v1/turns/{conversation}/calls/{call}", a.serveResult)
+	mux.HandleFunc("POST /invocations", a.serveInvocation)
 	a.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+agentKey {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusUnauthorized)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "bad key", "code": "unauthorized"})
 			return
 		}
 		mux.ServeHTTP(w, r)
 	}))
 	return a
+}
+
+// serveInvocation takes a turn, a control or a call's result.
+func (a *stubAgent) serveInvocation(w http.ResponseWriter, r *http.Request) {
+	var inv struct {
+		Turn       *stubTurnRequest `json:"turn"`
+		Control    *stubControl     `json:"control"`
+		CallResult *stubResult      `json:"call_result"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&inv); err != nil {
+		refuseAs(w, "bad_request", "bad invocation")
+		return
+	}
+	var conversation string
+	switch {
+	case inv.Turn != nil:
+		conversation = inv.Turn.ConversationID
+	case inv.Control != nil:
+		conversation = inv.Control.ConversationID
+	case inv.CallResult != nil:
+		conversation = inv.CallResult.ConversationID
+	default:
+		refuseAs(w, "bad_request", "set one of turn, control and call_result")
+		return
+	}
+	if r.Header.Get(api.SessionHeader) != conversation {
+		refuseAs(w, "bad_request", "the session header names another conversation")
+		return
+	}
+	switch {
+	case inv.Turn != nil:
+		a.serveTurn(w, r, *inv.Turn)
+	case inv.Control != nil:
+		a.serveControl(w, *inv.Control)
+	default:
+		a.serveResult(w, *inv.CallResult)
+	}
 }
 
 func (a *stubAgent) url() string { return a.srv.URL }
@@ -160,32 +232,16 @@ func (a *stubAgent) refuse(conversation string, refused bool) {
 	a.refused[conversation] = refused
 }
 
-func (a *stubAgent) serveTurn(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		ConversationID string            `json:"conversation_id"`
-		TurnID         string            `json:"turn_id"`
-		Instructions   string            `json:"instructions"`
-		History        []json.RawMessage `json:"history"`
-		Sources        []struct {
-			Name  string `json:"name"`
-			Tools []struct {
-				Name     string `json:"name"`
-				Approval bool   `json:"approval"`
-			} `json:"tools"`
-		} `json:"sources"`
-		Model    string    `json:"model"`
-		ModelKey string    `json:"model_key"`
-		Deadline time.Time `json:"deadline"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.TurnID == "" || req.Deadline.IsZero() {
-		http.Error(w, "bad turn", http.StatusBadRequest)
+func (a *stubAgent) serveTurn(w http.ResponseWriter, r *http.Request, req stubTurnRequest) {
+	if req.TurnID == "" || req.Deadline.IsZero() {
+		refuseAs(w, "bad_request", "bad turn")
 		return
 	}
 	history := make([]agentMessage, 0, len(req.History))
 	for _, raw := range req.History {
 		var m agentMessage
 		if json.Unmarshal(raw, &m) != nil {
-			http.Error(w, "bad message", http.StatusBadRequest)
+			refuseAs(w, "bad_request", "bad message")
 			return
 		}
 		history = append(history, m)
@@ -200,12 +256,12 @@ func (a *stubAgent) serveTurn(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	if script == "down" || a.refused[req.ConversationID] {
 		a.mu.Unlock()
-		http.Error(w, "down", http.StatusServiceUnavailable)
+		refuseAs(w, "unavailable", "down")
 		return
 	}
 	if _, busy := a.running[req.ConversationID]; busy {
 		a.mu.Unlock()
-		http.Error(w, "busy", http.StatusConflict)
+		refuseAs(w, "busy", "busy")
 		return
 	}
 	t := a.turns[req.TurnID]
@@ -299,14 +355,8 @@ func (a *stubAgent) serveTurn(w http.ResponseWriter, r *http.Request) {
 
 // serveControl is the runtime's pause, stop and steer of the turn running
 // in a conversation.
-func (a *stubAgent) serveControl(w http.ResponseWriter, r *http.Request) {
-	var c stubControl
-	if err := json.NewDecoder(r.Body).Decode(&c); err != nil {
-		http.Error(w, "bad control", http.StatusBadRequest)
-		return
-	}
-	c.What = r.PathValue("what")
-	conversation := r.PathValue("conversation")
+func (a *stubAgent) serveControl(w http.ResponseWriter, c stubControl) {
+	conversation := c.ConversationID
 	a.mu.Lock()
 	t, ok := a.running[conversation]
 	refused := a.refused[conversation]
@@ -317,31 +367,28 @@ func (a *stubAgent) serveControl(w http.ResponseWriter, r *http.Request) {
 	a.mu.Unlock()
 	switch {
 	case refused:
-		http.Error(w, "down", http.StatusInternalServerError)
-	case !ok || control == nil || t.id != c.TurnID || (c.What != "pause" && c.What != "stop" && c.What != "steer"):
-		http.Error(w, "no turn runs", http.StatusNotFound)
+		refuseAs(w, "unavailable", "down")
+	case c.What != "pause" && c.What != "stop" && c.What != "steer":
+		refuseAs(w, "bad_request", "no such action")
+	case !ok || control == nil || t.id != c.TurnID:
+		refuseAs(w, "no_turn", "no turn runs")
 	default:
 		control <- c
-		w.WriteHeader(http.StatusNoContent)
+		answerJSON(w, struct{}{})
 	}
 }
 
 // serveResult takes a call's result from the server.
-func (a *stubAgent) serveResult(w http.ResponseWriter, r *http.Request) {
-	var res stubResult
-	if err := json.NewDecoder(r.Body).Decode(&res); err != nil {
-		http.Error(w, "bad result", http.StatusBadRequest)
-		return
-	}
-	key := r.PathValue("conversation") + "/" + r.PathValue("call")
+func (a *stubAgent) serveResult(w http.ResponseWriter, res stubResult) {
+	key := res.ConversationID + "/" + res.CallID
 	a.mu.Lock()
 	wait, ok := a.waiting[key]
 	delete(a.waiting, key)
 	a.mu.Unlock()
 	if !ok {
-		http.Error(w, "no such call", http.StatusNotFound)
+		refuseAs(w, "no_call", "no such call")
 		return
 	}
 	wait <- res
-	w.WriteHeader(http.StatusNoContent)
+	answerJSON(w, struct{}{})
 }

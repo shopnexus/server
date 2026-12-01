@@ -7,6 +7,7 @@ package agent
 import (
 	"context"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/den-agent/harness/client"
@@ -103,7 +104,7 @@ func Mount(d module.Deps, s Settings, moderator, admin func(http.Handler) http.H
 		Gateway: s.Gateway, Ring: s.Ring,
 		Console: consoles, Accounts: accounts, Catalog: catalog, Deals: deals, Shipping: shipping, Support: support, Trust: trust,
 		TextMin: s.TextMin, PhotoMin: s.PhotoMin,
-		Runtime: &client.Client{URL: s.Config.RuntimeURL, Key: s.Config.RuntimeKey, HTTP: httpx.NewClient(0), Log: d.Log},
+		Runtime: &client.Client{URL: strings.TrimSuffix(s.Config.RuntimeURL, "/") + "/invocations", Key: s.Config.RuntimeKey, HTTP: httpx.NewClient(0), Log: d.Log},
 		Tools:   func(ops []domain.Operation, token string) *client.Source { return h.Tools(ops, token) },
 		Now:     d.Now,
 		Log:     d.Log,
