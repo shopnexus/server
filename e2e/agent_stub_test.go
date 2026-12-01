@@ -21,7 +21,7 @@ const agentKey = "e2e-agent-key-0123456789abcdefghijklmnop"
 //	budget the model gateway refuses the first call: the agent's budget is
 //	       spent
 //	hold   the turn runs until a pause or a stop, keeping the steers it
-//	       gets, so a test calls the server with its token meanwhile
+//	       gets, so a test makes the turn's calls meanwhile (call)
 //
 // Any other script, and a turn the stub ran before (a resumed one), gets
 // the answer "Đã xong.". A conversation the stub refuses gets 503 for a
@@ -30,16 +30,18 @@ type stubAgent struct {
 	srv *httptest.Server
 
 	mu      sync.Mutex
-	turns   map[string]*stubTurn // by turn id
-	running map[string]*stubTurn // by conversation id
-	refused map[string]bool      // by conversation id
+	turns   map[string]*stubTurn       // by turn id
+	running map[string]*stubTurn       // by conversation id
+	refused map[string]bool            // by conversation id
+	waiting map[string]chan stubResult // calls waiting for their result, by conversation/call id
+	nextID  int
 }
 
 // stubTurn is what the last run of a turn received.
 type stubTurn struct {
 	Instructions string
 	History      []agentMessage
-	Token        string
+	Tools        map[string]bool // the shopnexus tools the turn got, each with whether it waits for approval
 	Model        string
 	ModelKey     string
 	Steers       []stubControl
@@ -47,6 +49,21 @@ type stubTurn struct {
 	id      string
 	runs    int
 	control chan stubControl
+	calls   chan stubCall
+}
+
+// stubCall is a call a test makes as the turn's model, and stubResult
+// what the server answered it with.
+type stubCall struct {
+	tool   string
+	input  json.RawMessage
+	result chan stubResult
+}
+
+type stubResult struct {
+	Output  json.RawMessage `json:"output"`
+	Error   string          `json:"error"`
+	Pending bool            `json:"pending"`
 }
 
 type stubControl struct {
@@ -64,10 +81,11 @@ type agentMessage struct {
 }
 
 func newAgent() *stubAgent {
-	a := &stubAgent{turns: map[string]*stubTurn{}, running: map[string]*stubTurn{}, refused: map[string]bool{}}
+	a := &stubAgent{turns: map[string]*stubTurn{}, running: map[string]*stubTurn{}, refused: map[string]bool{}, waiting: map[string]chan stubResult{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/turns", a.serveTurn)
 	mux.HandleFunc("POST /v1/turns/{conversation}/{what}", a.serveControl)
+	mux.HandleFunc("POST /v1/turns/{conversation}/calls/{call}", a.serveResult)
 	a.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+agentKey {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
@@ -90,8 +108,7 @@ func (a *stubAgent) ran(id string) stubTurn {
 	return stubTurn{}
 }
 
-// holding waits until turn id holds, so its token works and a control
-// finds it.
+// holding waits until turn id holds, so a call or a control finds it.
 func (a *stubAgent) holding(id string) bool {
 	for range 250 {
 		a.mu.Lock()
@@ -104,6 +121,35 @@ func (a *stubAgent) holding(id string) bool {
 		time.Sleep(20 * time.Millisecond)
 	}
 	return false
+}
+
+// call makes a call of turn id's held run, as its model would, and
+// returns what the server answered. ok is false when the turn does not
+// hold.
+func (a *stubAgent) call(id, tool string, input any) (res stubResult, ok bool) {
+	a.mu.Lock()
+	t, found := a.turns[id]
+	var calls chan stubCall
+	if found {
+		calls = t.calls
+	}
+	a.mu.Unlock()
+	if calls == nil {
+		return stubResult{}, false
+	}
+	b, _ := json.Marshal(input)
+	c := stubCall{tool: tool, input: b, result: make(chan stubResult, 1)}
+	select {
+	case calls <- c:
+	case <-time.After(5 * time.Second):
+		return stubResult{}, false
+	}
+	select {
+	case res = <-c.result:
+		return res, true
+	case <-time.After(10 * time.Second):
+		return stubResult{}, false
+	}
 }
 
 // refuse makes the runtime fail conversation's turns and controls, or
@@ -120,12 +166,18 @@ func (a *stubAgent) serveTurn(w http.ResponseWriter, r *http.Request) {
 		TurnID         string            `json:"turn_id"`
 		Instructions   string            `json:"instructions"`
 		History        []json.RawMessage `json:"history"`
-		Token          string            `json:"token"`
-		Model          string            `json:"model"`
-		ModelKey       string            `json:"model_key"`
-		Deadline       time.Time         `json:"deadline"`
+		Sources        []struct {
+			Name  string `json:"name"`
+			Tools []struct {
+				Name     string `json:"name"`
+				Approval bool   `json:"approval"`
+			} `json:"tools"`
+		} `json:"sources"`
+		Model    string    `json:"model"`
+		ModelKey string    `json:"model_key"`
+		Deadline time.Time `json:"deadline"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.TurnID == "" || req.Token == "" || req.Deadline.IsZero() {
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.TurnID == "" || req.Deadline.IsZero() {
 		http.Error(w, "bad turn", http.StatusBadRequest)
 		return
 	}
@@ -165,13 +217,21 @@ func (a *stubAgent) serveTurn(w http.ResponseWriter, r *http.Request) {
 	if t.runs > 1 {
 		script = ""
 	}
-	t.Instructions, t.History, t.Token, t.Model, t.ModelKey = req.Instructions, history, req.Token, req.Model, req.ModelKey
+	tools := map[string]bool{}
+	for _, src := range req.Sources {
+		for _, tool := range src.Tools {
+			if src.Name == "shopnexus" {
+				tools[tool.Name] = tool.Approval
+			}
+		}
+	}
+	t.Instructions, t.History, t.Tools, t.Model, t.ModelKey = req.Instructions, history, tools, req.Model, req.ModelKey
 	a.running[req.ConversationID] = t
 	a.mu.Unlock()
 	defer func() {
 		a.mu.Lock()
 		delete(a.running, req.ConversationID)
-		t.control = nil
+		t.control, t.calls = nil, nil
 		a.mu.Unlock()
 	}()
 
@@ -197,11 +257,20 @@ func (a *stubAgent) serveTurn(w http.ResponseWriter, r *http.Request) {
 		send("tool_call", map[string]string{"type": "tool_call", "tool_call_id": "c1", "tool": "shell", "input": "shopnexus getAccount"})
 		send("tool_result", map[string]string{"type": "tool_result", "tool_call_id": "c1", "tool": "shell", "output": "{}"})
 		control := make(chan stubControl, 4)
+		calls := make(chan stubCall)
 		a.mu.Lock()
-		t.control = control
+		t.control, t.calls = control, calls
 		a.mu.Unlock()
 		for {
 			select {
+			case c := <-calls:
+				a.mu.Lock()
+				a.nextID++
+				id := fmt.Sprint("call-", a.nextID)
+				a.waiting[req.ConversationID+"/"+id] = c.result
+				a.mu.Unlock()
+				send("call", map[string]any{"id": id, "source": "shopnexus", "tool": c.tool, "input": c.input})
+				continue
 			case c := <-control:
 				if c.What == "steer" {
 					a.mu.Lock()
@@ -255,4 +324,24 @@ func (a *stubAgent) serveControl(w http.ResponseWriter, r *http.Request) {
 		control <- c
 		w.WriteHeader(http.StatusNoContent)
 	}
+}
+
+// serveResult takes a call's result from the server.
+func (a *stubAgent) serveResult(w http.ResponseWriter, r *http.Request) {
+	var res stubResult
+	if err := json.NewDecoder(r.Body).Decode(&res); err != nil {
+		http.Error(w, "bad result", http.StatusBadRequest)
+		return
+	}
+	key := r.PathValue("conversation") + "/" + r.PathValue("call")
+	a.mu.Lock()
+	wait, ok := a.waiting[key]
+	delete(a.waiting, key)
+	a.mu.Unlock()
+	if !ok {
+		http.Error(w, "no such call", http.StatusNotFound)
+		return
+	}
+	wait <- res
+	w.WriteHeader(http.StatusNoContent)
 }

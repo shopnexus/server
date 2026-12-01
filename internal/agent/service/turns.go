@@ -342,16 +342,16 @@ func (s *Agent) Steer(ctx context.Context, caller authn.ConsoleMember, id uuid.U
 		s.limited(ctx, caller)
 		return TurnState{}, domain.ErrRateLimited
 	}
-	t, err := s.control(ctx, caller, id, "steer", func(t repository.Turn) (controlRequest, error) {
+	t, err := s.control(ctx, caller, id, "steer", func(t repository.Turn) (steer, error) {
 		other := ""
 		if t.MemberID != caller.MemberID {
 			me, meErr := s.d.Console.ActiveMember(ctx, caller.MemberID)
 			if meErr != nil {
-				return controlRequest{}, fmt.Errorf("read the member: %w", meErr)
+				return steer{}, fmt.Errorf("read the member: %w", meErr)
 			}
 			other = member(me.DisplayName, string(me.Role), me.ID.String())
 		}
-		return controlRequest{Content: text, Context: steerText(other)}, nil
+		return steer{content: text, context: steerText(other)}, nil
 	})
 	if err != nil {
 		return TurnState{}, err
@@ -363,10 +363,13 @@ func (s *Agent) Steer(ctx context.Context, caller authn.ConsoleMember, id uuid.U
 	return TurnState{TurnID: t.ID, Status: t.Status}, nil
 }
 
-// control sends a running turn's control to the runtime, with the body
+// steer is what a steer adds to a running turn.
+type steer struct{ content, context string }
+
+// control sends a running turn's control to the runtime, with the steer
 // build makes for the turn.
 func (s *Agent) control(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID, what string,
-	build func(repository.Turn) (controlRequest, error),
+	build func(repository.Turn) (steer, error),
 ) (repository.Turn, error) {
 	t, err := s.visibleTurn(ctx, caller, id)
 	if err != nil {
@@ -375,14 +378,13 @@ func (s *Agent) control(ctx context.Context, caller authn.ConsoleMember, id uuid
 	if t.Status != domain.TurnRunning {
 		return repository.Turn{}, domain.ErrTurnState
 	}
-	var req controlRequest
+	var req steer
 	if build != nil {
 		if req, err = build(t); err != nil {
 			return repository.Turn{}, err
 		}
 	}
-	req.TurnID = t.ID.String()
-	if err = s.runtimeControl(ctx, t.ConversationID, what, req); err != nil {
+	if err = s.runtimeControl(ctx, t.ConversationID, what, t.ID, req.content, req.context); err != nil {
 		return repository.Turn{}, err
 	}
 	return t, nil

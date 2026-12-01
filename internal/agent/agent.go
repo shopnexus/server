@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/den-agent/harness/client"
 	"github.com/getkin/kin-openapi/openapi3"
 	restate "github.com/restatedev/sdk-go"
 	"github.com/restatedev/sdk-go/ingress"
@@ -93,16 +94,21 @@ func Mount(d module.Deps, s Settings, moderator, admin func(http.Handler) http.H
 	if err != nil {
 		return nil, err
 	}
+	// The tools run through the handler, which needs the service: the
+	// service gets them through h once it is made.
+	var h *handler.Handler
 	svc := service.New(service.Deps{
 		Reads: repository.NewReads(d.Pool), Settings: repository.NewSettings(d.Pool),
 		Conversations: repository.NewConversations(d.Pool, d.Log), Ops: ops,
 		Gateway: s.Gateway, Ring: s.Ring,
 		Console: consoles, Accounts: accounts, Catalog: catalog, Deals: deals, Shipping: shipping, Support: support, Trust: trust,
 		TextMin: s.TextMin, PhotoMin: s.PhotoMin,
-		RuntimeURL: s.Config.RuntimeURL, RuntimeKey: s.Config.RuntimeKey, HTTP: httpx.NewClient(0), Now: d.Now,
-		Log: d.Log,
+		Runtime: &client.Client{URL: s.Config.RuntimeURL, Key: s.Config.RuntimeKey, HTTP: httpx.NewClient(0), Log: d.Log},
+		Tools:   func(ops []domain.Operation, token string) *client.Source { return h.Tools(ops, token) },
+		Now:     d.Now,
+		Log:     d.Log,
 	})
-	h := handler.New(svc, d.Log)
+	h = handler.New(svc, d.Log)
 	h.Register(d.Router, moderator, admin)
 	watch := worker.AccountWatch{Prefix: d.ServicePrefix, Agent: svc}
 	d.Events.Subscribe(events.AccountDeleted, watch.ServiceName(), "Deleted")

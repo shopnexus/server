@@ -8,11 +8,11 @@ package service
 import (
 	"context"
 	"log/slog"
-	"net/http"
 	"sync"
 	"time"
 	"uuid"
 
+	"github.com/den-agent/harness/client"
 	accountsvc "github.com/shopnexus/server/internal/account/service"
 	"github.com/shopnexus/server/internal/agent/domain"
 	"github.com/shopnexus/server/internal/agent/repository"
@@ -231,15 +231,14 @@ type Deps struct {
 	// TextMin and PhotoMin are the similarity floors of the listing page's
 	// price guide.
 	TextMin, PhotoMin float64
-	// RuntimeURL is the agent runtime's, and RuntimeKey the bearer key it
-	// takes (AGENT_URL and AGENT_KEY).
-	RuntimeURL string
-	RuntimeKey string
-	// HTTP calls the runtime; it has no timeout, as a turn's stream lasts
-	// the turn.
-	HTTP *http.Client
-	Now  func() time.Time
-	Log  *slog.Logger
+	// Runtime is the agent runtime, at AGENT_URL with AGENT_KEY. Its HTTP
+	// client has no timeout, as a turn's stream lasts the turn.
+	Runtime *client.Client
+	// Tools are a turn's tools: one per operation it may call, run with
+	// the turn's token (the handler's Tools).
+	Tools func(ops []domain.Operation, token string) *client.Source
+	Now   func() time.Time
+	Log   *slog.Logger
 }
 
 // Agent implements Service in this process.

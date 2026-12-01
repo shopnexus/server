@@ -1,9 +1,7 @@
 package e2e
 
 import (
-	"bytes"
 	"encoding/json"
-	"io"
 	"net/http"
 	"slices"
 	"strings"
@@ -108,15 +106,25 @@ func askAndWait(t *testing.T, s consoleSession, text string) agentTurn {
 	return waitTurn(t, s, ask(t, s, newConversation(t, s).ID, text).TurnID)
 }
 
-// hold starts a turn that runs until it is paused or stopped, and gives
-// it with its token.
-func hold(t *testing.T, s consoleSession, conversation string, agentID ...string) (started agentTurnStarted, token string) {
+// hold starts a turn that runs until it is paused or stopped.
+func hold(t *testing.T, s consoleSession, conversation string, agentID ...string) agentTurnStarted {
 	t.Helper()
-	started = ask(t, s, conversation, "hold", agentID...)
+	started := ask(t, s, conversation, "hold", agentID...)
 	if !agentStub.holding(started.TurnID) {
 		t.Fatalf("turn %s never ran", started.TurnID)
 	}
-	return started, agentStub.ran(started.TurnID).Token
+	return started
+}
+
+// turnCall calls one of a held turn's tools, as its model would, and
+// returns what the server answered.
+func turnCall(t *testing.T, turn, tool string, input any) stubResult {
+	t.Helper()
+	res, ok := agentStub.call(turn, tool, input)
+	if !ok {
+		t.Fatalf("turn %s took no call", turn)
+	}
+	return res
 }
 
 // control posts a control of a turn.
@@ -125,32 +133,22 @@ func control(t *testing.T, s consoleSession, id, what string, body any) Response
 	return consoleCall(t, s, "POST", agentPath+"/turns/"+id+"/"+what, body)
 }
 
-// turnCall calls the server as an agent's turn: with its token, as its
-// CLI does. The answer is not checked against the spec, which describes a
-// member's calls.
-func turnCall(t *testing.T, token, method, path string, body any) (status int, answer []byte) {
+// tokenCall calls the server from outside with a turn token.
+func tokenCall(t *testing.T, token, method, path string) int {
 	t.Helper()
-	var b []byte
-	if body != nil {
-		b, _ = json.Marshal(body)
-	}
-	req, err := http.NewRequestWithContext(t.Context(), method, server+path, bytes.NewReader(b))
+	req, err := http.NewRequestWithContext(t.Context(), method, server+path, http.NoBody)
 	if err != nil {
 		t.Fatal(err)
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("X-Requested-With", "shopnexus-console")
 	req.Header.Set("X-Forwarded-For", testAddress(t))
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
-	answer, _ = io.ReadAll(resp.Body)
-	return resp.StatusCode, answer
+	return resp.StatusCode
 }
 
 // A record's conversation is shared by every member; one without a record
@@ -197,7 +195,7 @@ func TestConsoleAgentConversations(t *testing.T) {
 	}
 	sent := agentStub.ran(started.TurnID)
 	if len(sent.History) != 1 || !strings.Contains(sent.Instructions, "<console>") || sent.Model != turn.Model || sent.ModelKey == "" ||
-		!strings.HasPrefix(sent.Token, "snt_") {
+		len(sent.Tools) == 0 {
 		t.Fatalf("the runtime got %+v", sent)
 	}
 	if facts := sent.History[0].Context; !strings.Contains(facts, "("+string(consoledomain.RoleModerator)+", id "+lan.ID+")") ||
@@ -317,7 +315,7 @@ func TestConsoleAgentConversations(t *testing.T) {
 	expectStatus(t, consoleCall(t, signedOut, "GET", "/v1/console/agents", nil), 401)
 }
 
-// A turn's token calls the console API as the member, within its agent's
+// A turn's tools call the console API as the member, within its agent's
 // capabilities; a change waits for a member's approval, which runs it as
 // the approver, and the agent hears of the decision in the next run.
 // The AI settings count what it did.
@@ -334,38 +332,24 @@ func TestConsoleAgentApprovals(t *testing.T) {
 	spammer, _ := newAccount(t)
 	other, _ := newAccount(t)
 	conversation := newConversation(t, lan, "account", spammer.Account.ID)
-	started, token := hold(t, lan, conversation.ID, mod.ID)
+	started := hold(t, lan, conversation.ID, mod.ID)
 	accounts := "/v1/console/accounts/"
 
-	if status, body := turnCall(t, token, "GET", accounts+spammer.Account.ID, nil); status != 200 {
-		t.Fatalf("a read the agent may make: %d %s", status, body)
+	if res := turnCall(t, started.TurnID, "getAccount", map[string]string{"id": spammer.Account.ID}); res.Error != "" || len(res.Output) == 0 {
+		t.Fatalf("a read the agent may make: %+v", res)
 	}
-	for name, path := range map[string]string{
-		"a read the agent may not make": "/v1/console/tickets",
-		"an app route":                  "/v1/me",
-		"the console's members":         "/v1/console/members",
-	} {
-		if status, body := turnCall(t, token, "GET", path, nil); status != 403 || !strings.Contains(string(body), "agent_operation_forbidden") {
-			t.Errorf("%s: %d %s", name, status, body)
-		}
+	// The turn gets only the tools its agent's capabilities grant; a call
+	// of another is no tool at all.
+	names := agentStub.ran(started.TurnID).Tools
+	if approval, ok := names["getAccount"]; !names["suspendAccount"] || !ok || approval || len(names) < 3 {
+		t.Fatalf("the agent's tools: %v", names)
 	}
-	if status, _ := turnCall(t, "snt_"+strings.Repeat("A", 43), "GET", accounts+spammer.Account.ID, nil); status != 401 {
-		t.Errorf("an unknown token: %d", status)
+	if res := turnCall(t, started.TurnID, "listTickets", map[string]string{}); !strings.Contains(res.Error, "has no tool listTickets") {
+		t.Errorf("a tool the agent lacks: %+v", res)
 	}
-	var ops struct {
-		Operations []struct {
-			Name     string `json:"name"`
-			Approval bool   `json:"approval"`
-		} `json:"operations"`
-	}
-	status, body := turnCall(t, token, "GET", agentPath+"/operations", nil)
-	_ = json.Unmarshal(body, &ops)
-	names := map[string]bool{}
-	for _, op := range ops.Operations {
-		names[op.Name] = op.Approval
-	}
-	if approval, ok := names["getAccount"]; status != 200 || len(names) != 5 || !names["suspendAccount"] || !ok || approval {
-		t.Fatalf("the agent's operations: %d %s", status, body)
+	// A turn token is no credential from outside the server.
+	if status := tokenCall(t, "snt_"+strings.Repeat("A", 43), "GET", accounts+spammer.Account.ID); status != 401 {
+		t.Errorf("a turn token from outside: %d", status)
 	}
 	if all := expect[struct {
 		Operations []struct {
@@ -376,8 +360,8 @@ func TestConsoleAgentApprovals(t *testing.T) {
 	}
 
 	// A change is held: it is checked against the spec, and does not run.
-	if refused, answer := turnCall(t, token, "POST", accounts+spammer.Account.ID+"/suspend", map[string]any{}); refused != 400 {
-		t.Errorf("a change the spec refuses: %d %s", refused, answer)
+	if res := turnCall(t, started.TurnID, "suspendAccount", map[string]any{"id": spammer.Account.ID}); !strings.HasPrefix(res.Error, "400 ") {
+		t.Errorf("a change the spec refuses: %+v", res)
 	}
 	// The model reads only the approval's id and status: the rest is what
 	// it sent.
@@ -386,16 +370,16 @@ func TestConsoleAgentApprovals(t *testing.T) {
 		Status     string `json:"status"`
 	}
 	var held heldChange
-	status, body = turnCall(t, token, "POST", accounts+spammer.Account.ID+"/suspend", map[string]string{"reason": "spam"})
-	_ = json.Unmarshal(body, &held)
-	if status != 202 || held.Status != "pending" || held.ApprovalID == "" || len(body) > 80 {
-		t.Fatalf("a held change: %d %s", status, body)
+	res := turnCall(t, started.TurnID, "suspendAccount", map[string]string{"id": spammer.Account.ID, "reason": "spam"})
+	_ = json.Unmarshal(res.Output, &held)
+	if !res.Pending || held.Status != "pending" || held.ApprovalID == "" || len(res.Output) > 80 {
+		t.Fatalf("a held change: %+v", res)
 	}
-	status, body = turnCall(t, token, "POST", accounts+other.Account.ID+"/suspend", map[string]string{"reason": "spam"})
+	res = turnCall(t, started.TurnID, "suspendAccount", map[string]string{"id": other.Account.ID, "reason": "spam"})
 	var heldOther heldChange
-	_ = json.Unmarshal(body, &heldOther)
-	if status != 202 {
-		t.Fatalf("a second held change: %d %s", status, body)
+	_ = json.Unmarshal(res.Output, &heldOther)
+	if !res.Pending {
+		t.Fatalf("a second held change: %+v", res)
 	}
 	read := func(id string) string {
 		return expect[struct {
@@ -408,10 +392,10 @@ func TestConsoleAgentApprovals(t *testing.T) {
 		t.Fatalf("a held change ran: %s", s)
 	}
 	var seen page[agentApproval]
-	status, body = turnCall(t, token, "GET", agentPath+"/approvals?status=pending", nil)
-	_ = json.Unmarshal(body, &seen)
-	if status != 200 || len(seen.Items) != 2 || seen.Items[0].Operation != "suspendAccount" || seen.Items[0].TurnID != started.TurnID {
-		t.Fatalf("the turn's approvals: %d %s", status, body)
+	res = turnCall(t, started.TurnID, "listAgentApprovals", map[string]string{"status": "pending"})
+	_ = json.Unmarshal(res.Output, &seen)
+	if res.Error != "" || len(seen.Items) != 2 || seen.Items[0].Operation != "suspendAccount" || seen.Items[0].TurnID != started.TurnID {
+		t.Fatalf("the turn's approvals: %+v", res)
 	}
 	listed := expect[page[agentApproval]](t, consoleCall(t, minh, "GET", agentPath+"/approvals?conversation_id="+conversation.ID, nil), 200)
 	if len(listed.Items) != 2 {
@@ -419,7 +403,7 @@ func TestConsoleAgentApprovals(t *testing.T) {
 	}
 	check(t, "an unknown status", consoleCall(t, minh, "GET", agentPath+"/approvals?status=maybe", nil), 400, "")
 
-	// A member steers the turn, then pauses it; its token ends with the run.
+	// A member steers the turn, then pauses it; its tools end with the run.
 	expect[agentTurnState](t, control(t, lan, started.TurnID, "steer", map[string]string{"text": "Chỉ khoá tài khoản spam."}), 202)
 	check(t, "a steer without text", control(t, lan, started.TurnID, "steer", map[string]string{}), 400, "")
 	expect[agentTurnState](t, control(t, lan, started.TurnID, "pause", nil), 202)
@@ -434,8 +418,8 @@ func TestConsoleAgentApprovals(t *testing.T) {
 		steers[0].Context != "Written while you worked." {
 		t.Fatalf("steers %+v", steers)
 	}
-	if status, _ := turnCall(t, token, "GET", accounts+spammer.Account.ID, nil); status != 401 {
-		t.Errorf("the token of a run that ended: %d", status)
+	if _, ok := agentStub.call(started.TurnID, "getAccount", map[string]string{"id": spammer.Account.ID}); ok {
+		t.Error("a call of a run that ended")
 	}
 
 	// The approver runs the change as themselves; a decided one stays so.
@@ -517,7 +501,7 @@ func TestConsoleAgentControls(t *testing.T) {
 	lan := signInMember(t, consoledomain.RoleModerator)
 	minh := signInMember(t, consoledomain.RoleAdmin)
 	conversation := newConversation(t, lan)
-	started, _ := hold(t, lan, conversation.ID)
+	started := hold(t, lan, conversation.ID)
 	turns := agentPath + "/conversations/" + conversation.ID + "/turns"
 
 	check(t, "a second turn", consoleCall(t, lan, "POST", turns, map[string]string{"text": "?"}), 409, "agent_turn_in_progress")
@@ -621,45 +605,21 @@ func TestConsoleAgentRoles(t *testing.T) {
 		"name": "Watcher " + suffix, "slug": "watcher-" + suffix, "model": haiku, "instructions": "Watch.",
 		"capabilities": []string{"monitoring.read", "tickets.read"},
 	}), 201)
-	health := "/v1/console/monitoring/health"
-	listed := func(token string) map[string]bool {
-		t.Helper()
-		var ops struct {
-			Operations []struct {
-				Name string `json:"name"`
-			} `json:"operations"`
-		}
-		status, body := turnCall(t, token, "GET", agentPath+"/operations", nil)
-		if err := json.Unmarshal(body, &ops); err != nil || status != 200 {
-			t.Fatalf("the operations: %d %s", status, body)
-		}
-		names := map[string]bool{}
-		for _, op := range ops.Operations {
-			names[op.Name] = true
-		}
-		return names
+	modTurn := hold(t, lan, newConversation(t, lan).ID, watcher.ID)
+	has := func(tools map[string]bool, name string) bool { _, ok := tools[name]; return ok }
+	if names := agentStub.ran(modTurn.TurnID).Tools; has(names, "getSystemHealth") || has(names, "queryLogs") || !has(names, "listTickets") {
+		t.Errorf("a moderator's tools: %v", names)
+	}
+	if res := turnCall(t, modTurn.TurnID, "getSystemHealth", map[string]string{}); !strings.Contains(res.Error, "has no tool getSystemHealth") {
+		t.Errorf("a moderator's turn reads the health: %+v", res)
 	}
 
-	modTurn, modToken := hold(t, lan, newConversation(t, lan).ID, watcher.ID)
-	if ins := agentStub.ran(modTurn.TurnID).Instructions; strings.Contains(ins, "getSystemHealth") || !strings.Contains(ins, "listTickets") {
-		t.Errorf("a moderator's prompt: %s", ins)
+	adminTurn := hold(t, minh, newConversation(t, minh).ID, watcher.ID)
+	if names := agentStub.ran(adminTurn.TurnID).Tools; !has(names, "getSystemHealth") || !has(names, "listTickets") {
+		t.Errorf("an admin's tools: %v", names)
 	}
-	if names := listed(modToken); names["getSystemHealth"] || names["queryLogs"] || !names["listTickets"] {
-		t.Errorf("a moderator's commands: %v", names)
-	}
-	if status, body := turnCall(t, modToken, "GET", health, nil); status != 403 || !strings.Contains(string(body), "agent_operation_forbidden") {
-		t.Errorf("a moderator's turn reads the health: %d %s", status, body)
-	}
-
-	adminTurn, adminToken := hold(t, minh, newConversation(t, minh).ID, watcher.ID)
-	if ins := agentStub.ran(adminTurn.TurnID).Instructions; !strings.Contains(ins, "getSystemHealth") {
-		t.Errorf("an admin's prompt: %s", ins)
-	}
-	if names := listed(adminToken); !names["getSystemHealth"] || !names["listTickets"] {
-		t.Errorf("an admin's commands: %v", names)
-	}
-	if status, body := turnCall(t, adminToken, "GET", health, nil); status != 200 {
-		t.Errorf("an admin's turn reads the health: %d %s", status, body)
+	if res := turnCall(t, adminTurn.TurnID, "getSystemHealth", map[string]string{}); res.Error != "" {
+		t.Errorf("an admin's turn reads the health: %+v", res)
 	}
 
 	// The agent loses tickets.read while the turn is paused; its resumed

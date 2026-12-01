@@ -26,8 +26,8 @@ const consoleConventions = "<console>\n" +
 	"</console>"
 
 // instructionsOf is the system prompt the server sends for agent a; the
-// runtime adds its harness after it, then the tools of the turn, which it
-// lists from GET /v1/console/agent/operations.
+// runtime adds its harness after it, then the tools the turn is sent
+// with.
 func instructionsOf(a repository.Agent) string {
 	return strings.TrimSpace(a.Instructions) + "\n\n" + consoleConventions + "\n\n" + shopnexusText
 }

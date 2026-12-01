@@ -21,7 +21,9 @@ import (
 const turnTokenPrefix = "snt_"
 
 // Gate lets an agent's turn call the console API with its token, for the
-// member it works for (UC-MOD-08). A request with a turn token passes only
+// member it works for (UC-MOD-08). Only the turn's tools make such a
+// request, in this process (see Tools): a turn token from outside is
+// refused, so it is no credential if it leaks. A request with a turn token passes only
 // to an operation its agent's capabilities grant and the member's role
 // may call, route naming the route pattern that serves it; the token is its only credential. A change gets
 // the approval it would wait on as its Idempotency-Key, so its replay is
@@ -35,6 +37,10 @@ func (h *Handler) Gate(route func(method, path string) string) func(http.Handler
 			token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 			if !ok || !strings.HasPrefix(token, turnTokenPrefix) {
 				next.ServeHTTP(w, r)
+				return
+			}
+			if !fromTool(r.Context()) {
+				httpx.WriteError(w, r, h.log, domain.ErrTokenInvalid)
 				return
 			}
 			turn, err := h.svc.TurnOfToken(r.Context(), token)
