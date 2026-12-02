@@ -161,7 +161,7 @@ func setup(closers *[]func()) error {
 		},
 		Trust: config.TrustConfig{CallTimeout: 5 * time.Second, ScamChecks: true},
 		Agent: config.AgentConfig{
-			RuntimeURL: agentStub.url(), RuntimeKey: agentKey,
+			RuntimeURL: agentStub.url(),
 		},
 		Monitoring: config.MonitoringConfig{MetricsURL: monitor.metricsURL(), LogsURL: monitor.logsURL()},
 		Firebase:   issuer.Config(false),

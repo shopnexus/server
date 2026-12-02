@@ -6,7 +6,7 @@ require (
 	charm.land/lipgloss/v2 v2.1.1
 	github.com/charmbracelet/x/term v0.2.2
 	github.com/coder/websocket v1.8.15
-	github.com/den-agent/harness v0.0.0-20261201121956-72652b5d55ef
+	github.com/den-agent/harness v0.0.0-20261201140739-2a1a8355b3f7
 	github.com/eliben/go-sentencepiece v0.7.0
 	github.com/getkin/kin-openapi v0.151.0
 	github.com/golang-jwt/jwt/v5 v5.3.1

@@ -292,10 +292,9 @@ type TrustConfig struct {
 type AgentConfig struct {
 	// RuntimeURL is AGENT_URL, the agent runtime on the internal
 	// network, which runs the console agent's turns.
+	// The runtime checks no caller: the network policy to-agent lets only
+	// the server reach it.
 	RuntimeURL string
-	// RuntimeKey is AGENT_KEY, the bearer key the server sends the
-	// runtime (its AGENT_KEY); at least 32 characters.
-	RuntimeKey string
 }
 
 // MonitoringConfig says where module monitoring reads the stack's
@@ -439,14 +438,6 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 			errs = append(errs, fmt.Errorf("%s=%q: want a positive duration such as 10s", key, v))
 		}
 		return d
-	}
-	// token is a shared secret of at least 32 characters.
-	token := func(key string) string {
-		v := need(key)
-		if v != "" && len(v) < 32 {
-			errs = append(errs, fmt.Errorf("%s: want at least 32 characters; make run adds it to .env", key))
-		}
-		return v
 	}
 	fraction := func(key string) float64 {
 		v := need(key)
@@ -718,7 +709,7 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 			CallTimeout: duration("TRUST_CALL_TIMEOUT"), ScamChecks: oneOf("TRUST_SCAM_CHECKS", "on", "off") == "on",
 		},
 		Agent: AgentConfig{
-			RuntimeURL: need("AGENT_URL"), RuntimeKey: token("AGENT_KEY"),
+			RuntimeURL: need("AGENT_URL"),
 		},
 		Monitoring: MonitoringConfig{
 			MetricsURL: set("MONITORING_METRICS_URL"), LogsURL: set("MONITORING_LOGS_URL"),

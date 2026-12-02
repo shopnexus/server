@@ -13,9 +13,6 @@ import (
 	"github.com/den-agent/harness/api"
 )
 
-// agentKey is the key the server calls the agent runtime with.
-const agentKey = "e2e-agent-key-0123456789abcdefghijklmnop"
-
 // stubAgent stands in for the agent runtime, on den's contract: one POST
 // /invocations, whose refusals are 200 with a code. A turn's last message
 // with content is its script:
@@ -120,12 +117,6 @@ func newAgent() *stubAgent {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /invocations", a.serveInvocation)
 	a.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer "+agentKey {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusUnauthorized)
-			_ = json.NewEncoder(w).Encode(map[string]string{"error": "bad key", "code": "unauthorized"})
-			return
-		}
 		mux.ServeHTTP(w, r)
 	}))
 	return a

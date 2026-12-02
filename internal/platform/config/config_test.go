@@ -118,7 +118,6 @@ func required() map[string]string {
 		"AGENT_URL":                    "http://agent.example.test:8080",
 		"MONITORING_METRICS_URL":       "http://lgtm.example.test:9090",
 		"MONITORING_LOGS_URL":          "",
-		"AGENT_KEY":                    "agent-key-of-at-least-32-characters",
 		"FCM_CREDENTIALS":              "",
 		"FIREBASE_PROJECT_ID":          "shopnexus-test",
 		"FIREBASE_PROJECT_NUMBER":      "123456789",
@@ -227,7 +226,7 @@ func TestLoadAllSet(t *testing.T) {
 			CallTimeout: 20 * time.Second, ScamChecks: true,
 		},
 		Agent: AgentConfig{
-			RuntimeURL: "http://agent.example.test:8080", RuntimeKey: "agent-key-of-at-least-32-characters",
+			RuntimeURL: "http://agent.example.test:8080",
 		}, Monitoring: MonitoringConfig{MetricsURL: "http://lgtm.example.test:9090", LogsURL: ""},
 
 		Firebase: FirebaseConfig{
@@ -347,7 +346,6 @@ func TestLoadRejectsBadKeys(t *testing.T) {
 		{"boost package price too low", map[string]string{"BOOST_PACKAGES": "3:15"}, "BOOST_PACKAGES"},
 		{"indexnow key with a slash", map[string]string{"INDEXNOW_KEY": "0123456789abcdef/"}, "INDEXNOW_KEY"},
 		{"short console key", map[string]string{"CONSOLE_KEY": b64(make([]byte, 16))}, "CONSOLE_KEY"},
-		{"short agent runtime key", map[string]string{"AGENT_KEY": "short"}, "AGENT_KEY"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

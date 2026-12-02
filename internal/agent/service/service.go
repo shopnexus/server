@@ -231,7 +231,7 @@ type Deps struct {
 	// TextMin and PhotoMin are the similarity floors of the listing page's
 	// price guide.
 	TextMin, PhotoMin float64
-	// Runtime is the agent runtime, at AGENT_URL with AGENT_KEY. Its HTTP
+	// Runtime is the agent runtime, at AGENT_URL. Its HTTP
 	// client has no timeout, as a turn's stream lasts the turn.
 	Runtime *client.Client
 	// Tools are a turn's tools: one per operation it may call, run with
