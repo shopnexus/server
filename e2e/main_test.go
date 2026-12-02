@@ -196,7 +196,7 @@ func setup(closers *[]func()) error {
 	srv.Config.Handler = a.Handler
 	srv.Start()
 	server = srv.URL
-	if err = gatewayReady(); err != nil {
+	if err = gatewayReady(restateCfg); err != nil {
 		return err
 	}
 

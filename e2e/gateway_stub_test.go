@@ -3,10 +3,16 @@ package e2e
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
 
+	restate "github.com/restatedev/sdk-go"
+	"github.com/restatedev/sdk-go/ingress"
+
+	"github.com/shopnexus/server/internal/agent/worker"
+	"github.com/shopnexus/server/internal/platform/config"
 	"github.com/shopnexus/server/internal/provider/bifrost"
 	"github.com/shopnexus/server/internal/provider/bifrost/bifrosttest"
 )
@@ -48,20 +54,32 @@ func ownGateway(t *testing.T) string {
 	return f.URL()
 }
 
-// gatewayReady waits for the shared server's first reconcile to make the
-// server callers' keys, which it runs in the background at start.
-func gatewayReady() error {
+// gatewayReady sends the agent's reconcile job and waits for it to make
+// the server callers' keys. The server sends it itself only a minute after
+// it starts (its first tick), so the job is sent here; until Restate has
+// registered the server's services the send fails, and is tried again.
+func gatewayReady(cfg config.RestateConfig) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	tick := time.NewTicker(50 * time.Millisecond)
 	defer tick.Stop()
+	jobs := ingress.ServiceSend[string](ingress.NewClient(cfg.IngressURL), cfg.ServicePrefix+worker.JobsService, "Run")
+	sent := false
+	var sendErr error
 	for {
+		if !sent {
+			_, sendErr = jobs.Send(ctx, worker.JobGateway, restate.WithIdempotencyKey("e2e-gateway"))
+			sent = sendErr == nil
+		}
 		keys := gateway.Keys()
 		if !slices.ContainsFunc(serverCallers, func(c string) bool { _, ok := keys[c]; return !ok }) {
 			return nil
 		}
 		select {
 		case <-ctx.Done():
+			if !sent {
+				return fmt.Errorf("send the reconcile job: %w", sendErr)
+			}
 			return errors.New("the server made no Bifrost keys in 30 s")
 		case <-tick.C:
 		}
