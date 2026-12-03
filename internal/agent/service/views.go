@@ -94,6 +94,14 @@ type NewTurn struct {
 	Text    string
 	AgentID *uuid.UUID
 	Key     *uuid.UUID
+	// Files are files caller uploaded, attached to the message.
+	Files []uuid.UUID
+}
+
+// NewSteer is the AgentSteer schema.
+type NewSteer struct {
+	Text  string
+	Files []uuid.UUID
 }
 
 // TurnStarted is the AgentTurnStarted schema, the 202 of a message.

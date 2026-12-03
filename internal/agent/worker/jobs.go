@@ -18,6 +18,7 @@ const (
 	JobTurns    = "turns"   // close the turns whose run was lost
 	JobReads    = "reads"   // delete old reads and calls, blank old outputs
 	JobGateway  = "gateway" // reconcile Bifrost with the AI settings
+	JobFiles    = "files"   // delete the files no conversation holds
 )
 
 // Jobs runs the agent's periodic jobs. Every replica sends each one keyed
@@ -49,6 +50,8 @@ func (w Jobs) Run(ctx restate.Context, job string) error {
 		run = w.Agent.SweepReads
 	case JobGateway:
 		run = w.Agent.Reconcile
+	case JobFiles:
+		run = w.Agent.SweepFiles
 	default:
 		//nolint:wrapcheck // Restate must receive the terminal error itself
 		return restate.TerminalErrorf("no agent job %q", job)

@@ -45,6 +45,15 @@ var (
 	ErrApprovalNotFound = apperr.New(apperr.KindNotFound, "agent_approval_not_found",
 		"no such approval, or one of a conversation this member may not open")
 	ErrApprovalDecided = apperr.New(apperr.KindConflict, "agent_approval_decided", "the approval was already decided")
+	// ErrFileNotFound and the errors after it refuse the files a member
+	// attaches to a message.
+	ErrFileNotFound = apperr.New(apperr.KindNotFound, "agent_file_not_found",
+		"no such file, or not one this member may open")
+	ErrFileTooLarge = apperr.New(apperr.KindTooLarge, "agent_file_too_large", "a file is at most 20 MB")
+	ErrFileEmpty    = apperr.New(apperr.KindInvalid, "agent_file_empty", "the file is empty")
+	ErrFileSent     = apperr.New(apperr.KindConflict, "agent_file_sent", "a message names the file already")
+	ErrFilesInvalid = apperr.New(apperr.KindInvalid, "agent_files_invalid",
+		"each file must be one this member uploaded and has not sent, at most 64 MB in all")
 	// ErrApprovalForbidden refuses an approver whose role may not make the
 	// change; ErrApprovalRequesterForbidden one asked for a member who is
 	// disabled since, or whose role may no longer make it. Either leaves

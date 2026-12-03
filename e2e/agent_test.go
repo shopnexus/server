@@ -383,7 +383,7 @@ func TestConsoleAgentApprovals(t *testing.T) {
 	// The turn gets only the tools its agent's capabilities grant; a call
 	// of another is no tool at all.
 	names := agentStub.ran(started.TurnID).Tools
-	if approval, ok := names["getAccount"]; !names["suspendAccount"] || !ok || approval || len(names) < 3 {
+	if !names["suspendAccount"] || !names["getAccount"] || len(names) < 3 {
 		t.Fatalf("the agent's tools: %v", names)
 	}
 	if res := turnCall(t, started.TurnID, "listTickets", map[string]string{}); !strings.Contains(res.Error, "has no tool listTickets") {

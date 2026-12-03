@@ -227,7 +227,8 @@ conversationTurns:
             schema:
               $ref: "../schemas/error.yaml#/Error"
       "422":
-        description: "The message is empty once trimmed (agent_input_rejected)."
+        description: "The message is empty once trimmed (agent_input_rejected), or a file in files is not one the
+          member uploaded and has not sent, or the files are over 64 MB in all (agent_files_invalid)."
         content:
           application/json:
             schema:
@@ -436,6 +437,13 @@ turnSteer:
         $ref: "../responses/common.yaml#/AgentTurnNotFound"
       "409":
         $ref: "../responses/common.yaml#/AgentTurnState"
+      "422":
+        description: "A file in files is not one the member uploaded and has not sent, or the files are over 64 MB in
+          all (agent_files_invalid)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
       "503":
         $ref: "../responses/common.yaml#/AgentUnavailable"
 operations:
@@ -584,3 +592,119 @@ consoleAgents:
               $ref: "../schemas/console_agent.yaml#/ConsoleAgentList"
       "401":
         $ref: "../responses/common.yaml#/Unauthorized"
+files:
+  parameters:
+    - $ref: "../parameters/common.yaml#/ConsoleCSRF"
+  post:
+    operationId: uploadConsoleAgentFile
+    x-capability: none
+    x-uc: [UC-MOD-08]
+    summary: Upload a file a member attaches to a message to a console agent.
+    description: |
+      The body is the file's bytes, at most 20 MB, sent as
+      application/octet-stream. The file is the uploader's until a message
+      or a steer names it in files, which puts it in that conversation for
+      as long as the conversation lasts; one no message names within 24
+      hours is deleted. The agent reads it in its workspace.
+    tags: [console, internal]
+    security:
+      - consoleAuth: []
+    parameters:
+      - name: name
+        in: query
+        required: true
+        description: The file's name, as the member's device gave it.
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 255
+    requestBody:
+      required: true
+      content:
+        application/octet-stream:
+          schema:
+            type: string
+            format: binary
+    responses:
+      "201":
+        description: Stored; a message or a steer names it by id.
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/console_agent.yaml#/AgentFile"
+      "400":
+        $ref: "../responses/common.yaml#/BadRequest"
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "413":
+        description: "The file is over 20 MB (agent_file_too_large)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
+      "422":
+        description: "The file is empty (agent_file_empty)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
+file:
+  parameters:
+    - $ref: "../parameters/common.yaml#/ConsoleCSRF"
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  get:
+    operationId: getConsoleAgentFile
+    x-capability: none
+    x-uc: [UC-MOD-08]
+    summary: Download a file a member attached to a message to a console agent.
+    description: |
+      Anyone who may open the file's conversation may download it, and its
+      uploader may until a message names it. It comes as an attachment;
+      a PNG, JPEG, WebP or GIF image, told from its bytes, comes inline
+      with its image type, for a preview.
+    tags: [console, internal]
+    security:
+      - consoleAuth: []
+    responses:
+      "200":
+        description: The file's bytes.
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+          image/*:
+            schema:
+              type: string
+              format: binary
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "404":
+        $ref: "../responses/common.yaml#/AgentFileNotFound"
+  delete:
+    operationId: deleteConsoleAgentFile
+    x-capability: none
+    x-uc: [UC-MOD-08]
+    summary: Delete a file its uploader attached and has not sent yet.
+    description: A file a message names stays with its conversation.
+    tags: [console, internal]
+    security:
+      - consoleAuth: []
+    responses:
+      "204":
+        description: Deleted.
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "404":
+        $ref: "../responses/common.yaml#/AgentFileNotFound"
+      "409":
+        description: "A message names the file already (agent_file_sent)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"

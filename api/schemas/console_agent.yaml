@@ -120,6 +120,40 @@ AgentMessage:
       type: string
     is_error:
       type: boolean
+    notice:
+      type: boolean
+      description: The agent runtime wrote this user message, not a member, such as where the attached files are.
+    meta:
+      $ref: "#/AgentMessageMeta"
+AgentMessageMeta:
+  type: object
+  additionalProperties: false
+  description: What the server keeps on a member's message beside what the model reads.
+  properties:
+    files:
+      type: array
+      description: The files the member attached.
+      items:
+        $ref: "#/AgentFile"
+AgentFile:
+  type: object
+  additionalProperties: false
+  required: [id, name, content_type, size, created_at]
+  properties:
+    id:
+      type: string
+      format: uuid
+    name:
+      type: string
+    content_type:
+      type: string
+      description: The type told from the file's first bytes, such as application/pdf or image/png.
+    size:
+      type: integer
+      minimum: 1
+    created_at:
+      type: string
+      format: date-time
 AgentTurnStatus:
   type: string
   description: |
@@ -209,6 +243,16 @@ AgentQuestion:
       type: string
       format: uuid
       description: A console agent from GET /v1/console/agents; the Console assistant when left out.
+    files:
+      type: array
+      maxItems: 10
+      uniqueItems: true
+      description: >-
+        Files the member uploaded (POST /v1/console/agent/files) and attaches to this message, at most 64 MB in all.
+        Each must be the member's own and not sent before.
+      items:
+        type: string
+        format: uuid
 AgentTurnStarted:
   type: object
   additionalProperties: false
@@ -240,6 +284,16 @@ AgentSteer:
       type: string
       minLength: 1
       maxLength: 4000
+    files:
+      type: array
+      maxItems: 10
+      uniqueItems: true
+      description: >-
+        Files the member uploaded (POST /v1/console/agent/files) and attaches to this message, at most 64 MB in all.
+        Each must be the member's own and not sent before.
+      items:
+        type: string
+        format: uuid
 ConsoleAgent:
   type: object
   additionalProperties: false

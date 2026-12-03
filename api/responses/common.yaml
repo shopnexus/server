@@ -82,6 +82,12 @@ AgentTurnState:
     application/json:
       schema:
         $ref: "../schemas/error.yaml#/Error"
+AgentFileNotFound:
+  description: "No such file, or not one this member may open (agent_file_not_found)."
+  content:
+    application/json:
+      schema:
+        $ref: "../schemas/error.yaml#/Error"
 AgentApprovalNotFound:
   description: "No such approval, or one of a conversation this member may not open (agent_approval_not_found)."
   content:

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"uuid"
@@ -25,9 +26,29 @@ type run struct {
 	route        gatewayRoute
 	token        string
 	first        []json.RawMessage
-	reported     []uuid.UUID
-	by           uuid.UUID
-	resumed      bool
+	// attachments are the files of the first message, which the runtime
+	// fetches into the workspace.
+	attachments []api.Attachment
+	reported    []uuid.UUID
+	by          uuid.UUID
+	resumed     bool
+}
+
+// sees says whether every model of a's route, its fallbacks too, has the
+// Vision tag, so the turn may show the model images. A failed read says
+// no: the turn goes on without images.
+func (s *Agent) sees(ctx context.Context, a repository.Agent) bool {
+	tags, err := s.d.Settings.ModelTags(ctx)
+	if err != nil {
+		s.d.Log.WarnContext(ctx, "agent: read the model tags for vision", "err", err)
+		return false
+	}
+	for _, ref := range append([]domain.ModelRef{a.Model}, a.Fallbacks...) {
+		if !slices.Contains(tags[ref], domain.TagVision) {
+			return false
+		}
+	}
+	return true
 }
 
 // start sends a run to the runtime over the conversation's history and
@@ -50,7 +71,8 @@ func (s *Agent) start(ctx context.Context, r run) error {
 	}
 	req := api.TurnRequest{
 		ConversationID: r.conversation.ID.String(), TurnID: r.turn.ID.String(), Instructions: instructionsOf(r.agent),
-		History: history, Model: r.route.model, ModelKey: r.route.key, Deadline: r.turn.DeadlineAt,
+		History: history, Model: r.route.model, ModelKey: r.route.key, Vision: s.sees(ctx, r.agent),
+		Attachments: r.attachments, Deadline: r.turn.DeadlineAt,
 	}
 	tools := s.d.Tools(s.d.Ops.Granted(nonNil(r.turn.Capabilities), r.turn.Role), r.token)
 	// The run outlives the request that started it, until StopRuns.
@@ -103,7 +125,7 @@ func bodiesOf(stored []repository.Message) []json.RawMessage {
 func (s *Agent) stopRun(t repository.Turn) {
 	ctx, cancel := context.WithTimeout(s.runsCtx, 10*time.Second)
 	defer cancel()
-	if err := s.runtimeControl(ctx, t.ConversationID, "stop", t.ID, "", ""); err != nil {
+	if err := s.runtimeControl(ctx, t.ConversationID, "stop", t.ID, client.Message{}); err != nil {
 		s.d.Log.WarnContext(ctx, "agent: stop a run", "turn_id", t.ID, "err", err)
 	}
 }
@@ -118,7 +140,7 @@ func (s *Agent) StopRuns() {
 // runtimeControl sends a control to the runtime for the turn running in
 // a conversation. The runtime's 404 means no such turn runs there any
 // more.
-func (s *Agent) runtimeControl(ctx context.Context, conversation uuid.UUID, what string, turn uuid.UUID, content, steerContext string) error {
+func (s *Agent) runtimeControl(ctx context.Context, conversation uuid.UUID, what string, turn uuid.UUID, steer client.Message) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	var err error
@@ -128,7 +150,7 @@ func (s *Agent) runtimeControl(ctx context.Context, conversation uuid.UUID, what
 	case "stop":
 		err = s.d.Runtime.Stop(ctx, conversation.String(), turn.String())
 	case "steer":
-		err = s.d.Runtime.Steer(ctx, conversation.String(), turn.String(), content, steerContext)
+		err = s.d.Runtime.Steer(ctx, conversation.String(), turn.String(), steer)
 	default:
 		return fmt.Errorf("agent: no control %q", what)
 	}
@@ -235,8 +257,8 @@ func (s *Agent) consume(ctx context.Context, t repository.Turn, stream *client.S
 // storeStep adds a step's messages to the turn's history.
 func (s *Agent) storeStep(ctx context.Context, t repository.Turn, msgs []agent.Message) error {
 	bodies := make([]json.RawMessage, 0, len(msgs))
-	for _, m := range msgs {
-		b, err := json.Marshal(m)
+	for i := range msgs {
+		b, err := json.Marshal(&msgs[i])
 		if err != nil {
 			return fmt.Errorf("encode a step's message: %w", err)
 		}

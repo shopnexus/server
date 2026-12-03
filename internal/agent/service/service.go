@@ -7,6 +7,7 @@ package service
 
 import (
 	"context"
+	"io"
 	"log/slog"
 	"sync"
 	"time"
@@ -73,7 +74,25 @@ type Service interface {
 	// call.
 	//
 	// UC-MOD-08
-	Steer(ctx context.Context, caller authn.ConsoleMember, turn uuid.UUID, text string) (TurnState, error)
+	Steer(ctx context.Context, caller authn.ConsoleMember, turn uuid.UUID, in NewSteer) (TurnState, error)
+	// UploadFile keeps a file caller attaches to a message, size bytes of
+	// body, until a message names it or UnsentFileKeptFor passes.
+	//
+	// UC-MOD-08
+	UploadFile(ctx context.Context, caller authn.ConsoleMember, name string, body io.Reader, size int64) (domain.File, error)
+	// OpenFile opens a file for caller: one of a conversation caller may
+	// open, or caller's own not sent yet. The caller closes the body.
+	//
+	// UC-MOD-08
+	OpenFile(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID) (domain.File, io.ReadCloser, error)
+	// DeleteFile deletes caller's file that no message named.
+	//
+	// UC-MOD-08
+	DeleteFile(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID) error
+	// SweepFiles deletes the files no conversation holds: those whose
+	// conversation is gone, and those no message named in
+	// UnsentFileKeptFor.
+	SweepFiles(ctx context.Context) error
 	// Turn reads a turn.
 	//
 	// UC-MOD-08
@@ -213,6 +232,10 @@ type Deps struct {
 	Reads         repository.Reads
 	Settings      repository.Settings
 	Conversations repository.Conversations
+	// Files are the files members attach to messages, whose bytes are
+	// in Objects.
+	Files   repository.Files
+	Objects Objects
 	// Ops is the console operations an agent may be given.
 	Ops domain.Catalog
 	// Gateway is Bifrost's admin API, and Ring the server's virtual keys,
@@ -239,6 +262,16 @@ type Deps struct {
 	Tools func(ops []domain.Operation, token string) *client.Source
 	Now   func() time.Time
 	Log   *slog.Logger
+}
+
+// Objects is the object store the files members attach are kept in, a
+// private key each (objectstore.Store).
+type Objects interface {
+	Put(ctx context.Context, key, contentType string, r io.Reader, size int64) error
+	Get(ctx context.Context, key string) (io.ReadCloser, error)
+	Delete(ctx context.Context, key string) error
+	// PresignInternalGet is a URL the agent runtime reads key at.
+	PresignInternalGet(ctx context.Context, key string, ttl time.Duration) (string, error)
 }
 
 // Agent implements Service in this process.

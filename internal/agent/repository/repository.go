@@ -42,6 +42,9 @@ var (
 	// ErrKeyUsed is a create whose member's request key a row already
 	// claimed; the write did nothing.
 	ErrKeyUsed = errors.New("agent repository: request key used")
+	// ErrSent is a file a message names, which stays with its
+	// conversation.
+	ErrSent = errors.New("agent repository: file sent")
 )
 
 // ConversationFilter picks the conversations of a list: with SubjectKind
@@ -336,4 +339,41 @@ type ApprovalCount struct {
 	AgentID   uuid.UUID
 	Status    string
 	Approvals int
+}
+
+// File is a row of agent_files: a file a member attached to a message.
+// ConversationID and SentAt are set once a message names it.
+type File struct {
+	ID             uuid.UUID
+	MemberID       uuid.UUID
+	ConversationID *uuid.UUID
+	Name           string
+	ContentType    string
+	Size           int64
+	SHA256         []byte
+	ObjectKey      string
+	CreatedAt      time.Time
+	SentAt         *time.Time
+}
+
+// Files keeps agent_files. Each method is its own statement or
+// transaction.
+type Files interface {
+	AddFile(ctx context.Context, f File) error
+	// File reads a file, or ErrNotFound.
+	File(ctx context.Context, id uuid.UUID) (File, error)
+	// ClaimFiles puts ids, member's files no message named yet, in
+	// conversation as sent at at, in the order of ids; all or none:
+	// ErrNotFound when one is not such a file.
+	ClaimFiles(ctx context.Context, member, conversation uuid.UUID, ids []uuid.UUID, at time.Time) ([]File, error)
+	// ReleaseFiles undoes ClaimFiles for a message that was not sent.
+	ReleaseFiles(ctx context.Context, ids []uuid.UUID) error
+	// DeleteUnsentFile deletes member's file id that no message named, and
+	// returns it: ErrNotFound for no such file of member's, ErrSent for
+	// one a message named.
+	DeleteUnsentFile(ctx context.Context, member, id uuid.UUID) (File, error)
+	// DeleteLooseFiles deletes up to limit files no conversation holds:
+	// those whose conversation is gone, and those no message named,
+	// created before before. It returns their object keys.
+	DeleteLooseFiles(ctx context.Context, before time.Time, limit int) ([]string, error)
 }

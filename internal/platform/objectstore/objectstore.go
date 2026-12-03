@@ -96,6 +96,17 @@ func (s *Store) PresignGet(ctx context.Context, key string, ttl time.Duration) (
 	return u.String(), nil
 }
 
+// PresignInternalGet returns a URL that reads key on the store's own
+// endpoint, valid for ttl: for a service inside the stack, such as the
+// agent runtime, that reaches the store directly and not the public host.
+func (s *Store) PresignInternalGet(ctx context.Context, key string, ttl time.Duration) (string, error) {
+	u, err := s.client.PresignedGetObject(ctx, s.bucket, key, ttl, url.Values{})
+	if err != nil {
+		return "", fmt.Errorf("presign get %s: %w", key, err)
+	}
+	return u.String(), nil
+}
+
 // Stat returns the size and content type of key, or ErrNotFound.
 func (s *Store) Stat(ctx context.Context, key string) (size int64, contentType string, err error) {
 	info, err := s.client.StatObject(ctx, s.bucket, key, minio.StatObjectOptions{})

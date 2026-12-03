@@ -46,6 +46,9 @@ func (h *Handler) Register(r *httpx.Router, moderator, admin func(http.Handler) 
 	mod("POST /v1/console/agent/turns/{id}/stop", h.Stop)
 	mod("POST /v1/console/agent/turns/{id}/resume", h.Resume)
 	mod("POST /v1/console/agent/turns/{id}/steer", h.Steer)
+	mod("POST /v1/console/agent/files", h.UploadFile)
+	mod("GET /v1/console/agent/files/{id}", h.GetFile)
+	mod("DELETE /v1/console/agent/files/{id}", h.DeleteFile)
 	mod("GET /v1/console/agent/operations", h.Operations)
 	mod("GET /v1/console/agent/approvals", h.Approvals)
 	mod("POST /v1/console/agent/approvals/{id}/approve", h.Approve)
@@ -132,17 +135,18 @@ func (h *Handler) DeleteConversation(w http.ResponseWriter, r *http.Request) {
 }
 
 type askRequest struct {
-	ID      uuid.UUID  `json:"-"                 path:"id"`
-	Key     *uuid.UUID `header:"Idempotency-Key" json:"-"`
-	Text    string     `json:"text"`
-	AgentID *uuid.UUID `json:"agent_id"`
+	ID      uuid.UUID   `json:"-"                 path:"id"`
+	Key     *uuid.UUID  `header:"Idempotency-Key" json:"-"`
+	Text    string      `json:"text"`
+	AgentID *uuid.UUID  `json:"agent_id"`
+	Files   []uuid.UUID `json:"files"`
 }
 
 // Ask serves POST /v1/console/agent/conversations/{id}/turns: 202 with
 // the turn, whose run the console follows on its events.
 func (h *Handler) Ask(w http.ResponseWriter, r *http.Request) {
 	httpx.ServeConsole(w, r, h.log, http.StatusAccepted, func(c authn.ConsoleMember, in askRequest) (service.TurnStarted, error) {
-		return h.svc.Ask(r.Context(), c, in.ID, service.NewTurn{Text: in.Text, AgentID: in.AgentID, Key: in.Key})
+		return h.svc.Ask(r.Context(), c, in.ID, service.NewTurn{Text: in.Text, AgentID: in.AgentID, Key: in.Key, Files: in.Files})
 	})
 }
 
@@ -175,13 +179,14 @@ func (h *Handler) Resume(w http.ResponseWriter, r *http.Request) {
 }
 
 type steerRequest struct {
-	ID   uuid.UUID `json:"-"    path:"id"`
-	Text string    `json:"text"`
+	ID    uuid.UUID   `json:"-"     path:"id"`
+	Text  string      `json:"text"`
+	Files []uuid.UUID `json:"files"`
 }
 
 // Steer serves POST /v1/console/agent/turns/{id}/steer.
 func (h *Handler) Steer(w http.ResponseWriter, r *http.Request) {
 	httpx.ServeConsole(w, r, h.log, http.StatusAccepted, func(c authn.ConsoleMember, in steerRequest) (service.TurnState, error) {
-		return h.svc.Steer(r.Context(), c, in.ID, in.Text)
+		return h.svc.Steer(r.Context(), c, in.ID, service.NewSteer{Text: in.Text, Files: in.Files})
 	})
 }

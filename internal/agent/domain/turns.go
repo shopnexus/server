@@ -40,7 +40,7 @@ func StatusOf(stop, err string) string {
 
 // Message is one message of a conversation's history, the agent runtime's
 // agent.Message as it travels in JSON. The server stores it whole and reads
-// only Role.
+// only Role and Meta.
 type Message struct {
 	Role       string     `json:"role"`
 	Context    string     `json:"context,omitempty"`
@@ -49,6 +49,10 @@ type Message struct {
 	ToolCalls  []ToolCall `json:"tool_calls,omitempty"`
 	ToolCallID string     `json:"tool_call_id,omitempty"`
 	IsError    bool       `json:"is_error,omitempty"`
+	// Notice marks a user message the runtime wrote, such as where a
+	// message's files are; Meta is the server's own data on a member's.
+	Notice bool  `json:"notice,omitempty"`
+	Meta   *Meta `json:"meta,omitempty"`
 }
 
 // ToolCall is a command the model ran in its sandbox.

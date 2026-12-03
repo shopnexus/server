@@ -68,6 +68,11 @@ func ValidateRequests(doc *openapi3.T, served []Route, log *slog.Logger) (func(h
 		MultiError:         true,
 		AuthenticationFunc: openapi3filter.NoopAuthenticationFunc,
 	}
+	// A binary body, such as a file's bytes, is no shape the spec checks
+	// and may be far over maxBodyBytes: it is left unread for its handler,
+	// which caps it.
+	binaryOpts := *opts
+	binaryOpts.ExcludeRequestBody = true
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -77,7 +82,8 @@ func ValidateRequests(doc *openapi3.T, served []Route, log *slog.Logger) (func(h
 				return
 			}
 
-			if r.Body != nil {
+			binary := binaryBody(route.Operation)
+			if r.Body != nil && !binary {
 				body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
 				if err != nil {
 					if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
@@ -91,6 +97,9 @@ func ValidateRequests(doc *openapi3.T, served []Route, log *slog.Logger) (func(h
 			}
 
 			in := &openapi3filter.RequestValidationInput{Request: r, PathParams: params, Route: route, Options: opts}
+			if binary {
+				in.Options = &binaryOpts
+			}
 			if err := openapi3filter.ValidateRequest(r.Context(), in); err != nil {
 				WriteError(w, r, log, toAppError(err))
 				return
@@ -98,6 +107,16 @@ func ValidateRequests(doc *openapi3.T, served []Route, log *slog.Logger) (func(h
 			next.ServeHTTP(w, r)
 		})
 	}, nil
+}
+
+// binaryBody says whether op's request body is application/octet-stream
+// alone.
+func binaryBody(op *openapi3.Operation) bool {
+	if op == nil || op.RequestBody == nil || op.RequestBody.Value == nil {
+		return false
+	}
+	content := op.RequestBody.Value.Content
+	return len(content) == 1 && content["application/octet-stream"] != nil
 }
 
 // toAppError turns kin-openapi's validation errors into one invalid_request

@@ -29,6 +29,9 @@ type TagKind string
 // takes no fallback: another model's vectors are in another space.
 const TagEmbedding = "Embedding"
 
+// TagVision is the tag of a model that sees images.
+const TagVision = "Vision"
+
 // ModelRef is a provider's model, which callers send as provider/model.
 type ModelRef struct {
 	Provider string `json:"provider"`

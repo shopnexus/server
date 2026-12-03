@@ -12,6 +12,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/den-agent/harness/client"
 	"github.com/shopnexus/server/internal/agent/domain"
 	"github.com/shopnexus/server/internal/agent/repository"
 	"github.com/shopnexus/server/internal/platform/apperr"
@@ -115,6 +116,16 @@ func (s *Agent) Ask(ctx context.Context, caller authn.ConsoleMember, conversatio
 	if err != nil {
 		return TurnStarted{}, fmt.Errorf("the turn's agent's limits: %w", err)
 	}
+	files, err := s.attach(ctx, caller, conversation, in.Files, now)
+	if err != nil {
+		return TurnStarted{}, err
+	}
+	started := false
+	defer func() {
+		if !started {
+			s.release(ctx, files)
+		}
+	}()
 	token, hash := newToken()
 	t := repository.Turn{
 		ID: uuid.NewV7(), ConversationID: conversation, MemberID: caller.MemberID, AgentID: a.ID, AgentName: a.Name,
@@ -138,10 +149,10 @@ func (s *Agent) Ask(ctx context.Context, caller authn.ConsoleMember, conversatio
 	}
 	facts, reported, err := s.facts(ctx, caller, c, t.ID, now)
 	if err == nil {
-		msg, _ := json.Marshal(domain.Message{Role: "user", Context: facts, Content: text})
+		msg, _ := json.Marshal(domain.Message{Role: "user", Context: facts, Content: text, Meta: files.meta})
 		err = s.start(ctx, run{
 			turn: t, conversation: c, agent: a, route: route, token: token, first: []json.RawMessage{msg},
-			reported: reported, by: caller.MemberID, resumed: false,
+			attachments: files.attachments, reported: reported, by: caller.MemberID, resumed: false,
 		})
 	}
 	if err != nil {
@@ -151,6 +162,7 @@ func (s *Agent) Ask(ctx context.Context, caller authn.ConsoleMember, conversatio
 		}
 		return TurnStarted{}, err
 	}
+	started = true
 	return TurnStarted{ConversationID: conversation, TurnID: t.ID}, nil
 }
 
@@ -333,8 +345,8 @@ func (s *Agent) Stop(ctx context.Context, caller authn.ConsoleMember, id uuid.UU
 // before the next model call; it joins the history with that step. The
 // turn's stream notes it, so the console shows it sent until a step
 // carries it.
-func (s *Agent) Steer(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID, text string) (TurnState, error) {
-	text, err := domain.CleanInput(text)
+func (s *Agent) Steer(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID, in NewSteer) (TurnState, error) {
+	text, err := domain.CleanInput(in.Text)
 	if err != nil {
 		return TurnState{}, err
 	}
@@ -342,21 +354,31 @@ func (s *Agent) Steer(ctx context.Context, caller authn.ConsoleMember, id uuid.U
 		s.limited(ctx, caller)
 		return TurnState{}, domain.ErrRateLimited
 	}
-	t, err := s.control(ctx, caller, id, "steer", func(t repository.Turn) (steer, error) {
+	var files attached
+	t, err := s.control(ctx, caller, id, "steer", func(t repository.Turn) (client.Message, error) {
 		other := ""
 		if t.MemberID != caller.MemberID {
 			me, meErr := s.d.Console.ActiveMember(ctx, caller.MemberID)
 			if meErr != nil {
-				return steer{}, fmt.Errorf("read the member: %w", meErr)
+				return client.Message{}, fmt.Errorf("read the member: %w", meErr)
 			}
 			other = member(me.DisplayName, string(me.Role), me.ID.String())
 		}
-		return steer{content: text, context: steerText(other)}, nil
+		var attachErr error
+		if files, attachErr = s.attach(ctx, caller, t.ConversationID, in.Files, s.d.Now().UTC()); attachErr != nil {
+			return client.Message{}, attachErr
+		}
+		m := client.Message{Content: text, Context: steerText(other), Attachments: files.attachments}
+		if files.meta != nil {
+			m.Meta, _ = json.Marshal(files.meta)
+		}
+		return m, nil
 	})
 	if err != nil {
+		s.release(ctx, files)
 		return TurnState{}, err
 	}
-	body, _ := json.Marshal(map[string]any{"text": text, "by": caller.MemberID})
+	body, _ := json.Marshal(map[string]any{"text": text, "by": caller.MemberID, "files": filesOf(files.meta)})
 	if _, err = s.d.Conversations.AppendEvent(ctx, id, "steer", body, s.d.Now().UTC()); err != nil {
 		s.d.Log.WarnContext(ctx, "agent: note a steer", "turn_id", id, "err", err)
 	}
@@ -364,12 +386,18 @@ func (s *Agent) Steer(ctx context.Context, caller authn.ConsoleMember, id uuid.U
 }
 
 // steer is what a steer adds to a running turn.
-type steer struct{ content, context string }
+// filesOf is a steer event's files: those of meta, or none.
+func filesOf(meta *domain.Meta) []domain.File {
+	if meta == nil {
+		return []domain.File{}
+	}
+	return meta.Files
+}
 
 // control sends a running turn's control to the runtime, with the steer
 // build makes for the turn.
 func (s *Agent) control(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID, what string,
-	build func(repository.Turn) (steer, error),
+	build func(repository.Turn) (client.Message, error),
 ) (repository.Turn, error) {
 	t, err := s.visibleTurn(ctx, caller, id)
 	if err != nil {
@@ -378,13 +406,13 @@ func (s *Agent) control(ctx context.Context, caller authn.ConsoleMember, id uuid
 	if t.Status != domain.TurnRunning {
 		return repository.Turn{}, domain.ErrTurnState
 	}
-	var req steer
+	var req client.Message
 	if build != nil {
 		if req, err = build(t); err != nil {
 			return repository.Turn{}, err
 		}
 	}
-	if err = s.runtimeControl(ctx, t.ConversationID, what, t.ID, req.content, req.context); err != nil {
+	if err = s.runtimeControl(ctx, t.ConversationID, what, t.ID, req); err != nil {
 		return repository.Turn{}, err
 	}
 	return t, nil

@@ -42,9 +42,11 @@ type stubAgent struct {
 type stubTurn struct {
 	Instructions string
 	History      []agentMessage
-	Tools        map[string]bool // the shopnexus tools the turn got, each with whether it waits for approval
+	Tools        map[string]bool // the shopnexus tools the turn got
 	Model        string
 	ModelKey     string
+	Vision       bool
+	Attachments  []stubAttachment
 	Steers       []stubControl
 
 	id      string
@@ -70,11 +72,21 @@ type stubResult struct {
 }
 
 type stubControl struct {
-	ConversationID string `json:"conversation_id"`
-	TurnID         string `json:"turn_id"`
-	What           string `json:"action"`
-	Content        string `json:"content"`
-	Context        string `json:"context"`
+	ConversationID string           `json:"conversation_id"`
+	TurnID         string           `json:"turn_id"`
+	What           string           `json:"action"`
+	Content        string           `json:"content"`
+	Context        string           `json:"context"`
+	Attachments    []stubAttachment `json:"attachments"`
+	Meta           json.RawMessage  `json:"meta"`
+}
+
+// stubAttachment is a file a turn or a steer attaches, at a URL the
+// runtime fetches it from.
+type stubAttachment struct {
+	Name   string `json:"name"`
+	URL    string `json:"url"`
+	Digest string `json:"digest"`
 }
 
 // stubTurnRequest is the part of a turn the stub reads.
@@ -86,13 +98,14 @@ type stubTurnRequest struct {
 	Sources        []struct {
 		Name  string `json:"name"`
 		Tools []struct {
-			Name     string `json:"name"`
-			Approval bool   `json:"approval"`
+			Name string `json:"name"`
 		} `json:"tools"`
 	} `json:"sources"`
-	Model    string    `json:"model"`
-	ModelKey string    `json:"model_key"`
-	Deadline time.Time `json:"deadline"`
+	Model       string           `json:"model"`
+	ModelKey    string           `json:"model_key"`
+	Vision      bool             `json:"vision"`
+	Attachments []stubAttachment `json:"attachments"`
+	Deadline    time.Time        `json:"deadline"`
 }
 
 // refuseAs answers with a refusal of den's: status 200, and a code.
@@ -107,9 +120,11 @@ func answerJSON(w http.ResponseWriter, v any) {
 
 // agentMessage is a message of a conversation's history.
 type agentMessage struct {
-	Role    string `json:"role"`
-	Context string `json:"context,omitempty"`
-	Content string `json:"content,omitempty"`
+	Role    string          `json:"role"`
+	Context string          `json:"context,omitempty"`
+	Content string          `json:"content,omitempty"`
+	Notice  bool            `json:"notice,omitempty"`
+	Meta    json.RawMessage `json:"meta,omitempty"`
 }
 
 func newAgent() *stubAgent {
@@ -268,11 +283,12 @@ func (a *stubAgent) serveTurn(w http.ResponseWriter, r *http.Request, req stubTu
 	for _, src := range req.Sources {
 		for _, tool := range src.Tools {
 			if src.Name == "shopnexus" {
-				tools[tool.Name] = tool.Approval
+				tools[tool.Name] = true
 			}
 		}
 	}
 	t.Instructions, t.History, t.Tools, t.Model, t.ModelKey = req.Instructions, history, tools, req.Model, req.ModelKey
+	t.Vision, t.Attachments = req.Vision, req.Attachments
 	a.running[req.ConversationID] = t
 	a.mu.Unlock()
 	defer func() {
@@ -323,6 +339,13 @@ func (a *stubAgent) serveTurn(w http.ResponseWriter, r *http.Request, req stubTu
 					a.mu.Lock()
 					t.Steers = append(t.Steers, c)
 					a.mu.Unlock()
+					// As den, the steer joins the history in a step, with
+					// its meta, and a notice of its files after it.
+					step := []agentMessage{{Role: "user", Context: c.Context, Content: c.Content, Meta: c.Meta}}
+					if len(c.Attachments) > 0 {
+						step = append(step, agentMessage{Role: "user", Content: "[the user attached files]", Notice: true})
+					}
+					send("step", map[string]any{"type": "step", "messages": step})
 					continue
 				}
 				if c.What == "pause" {

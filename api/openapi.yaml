@@ -527,6 +527,10 @@ paths:
     $ref: "paths/console_agent.yaml#/turnResume"
   /v1/console/agent/turns/{id}/steer:
     $ref: "paths/console_agent.yaml#/turnSteer"
+  /v1/console/agent/files:
+    $ref: "paths/console_agent.yaml#/files"
+  /v1/console/agent/files/{id}:
+    $ref: "paths/console_agent.yaml#/file"
   /v1/console/agent/operations:
     $ref: "paths/console_agent.yaml#/operations"
   /v1/console/agent/approvals:

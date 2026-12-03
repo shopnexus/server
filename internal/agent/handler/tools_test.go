@@ -60,8 +60,8 @@ func TestToolOf(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := `{"type":"object","properties":{"id":{"type":"string"},"notify":{"description":"Tell the owner.","type":"boolean"},"reason":{"type":"string"},"days":{"type":"integer"}},"required":["id","reason"],"additionalProperties":false}`
-	if string(spec.InputSchema) != want || !spec.Approval {
-		t.Fatalf("spec %s %v", spec.InputSchema, spec.Approval)
+	if string(spec.InputSchema) != want {
+		t.Fatalf("spec %s", spec.InputSchema)
 	}
 	method, target, body, err := call.request(json.RawMessage(`{"id":"a b","notify":true,"reason":"spam"}`))
 	if err != nil || method != "POST" || target != "/v1/console/accounts/a%20b/suspend?notify=true" || string(body) != `{"reason":"spam"}` {

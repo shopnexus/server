@@ -278,3 +278,53 @@ func TestFormatsAreValidated(t *testing.T) {
 		}
 	}
 }
+
+const filesSpec = `
+openapi: 3.2.0
+info: {title: t, version: "1"}
+paths:
+  /files:
+    post:
+      operationId: uploadFile
+      parameters:
+        - {name: name, in: query, required: true, schema: {type: string, minLength: 1}}
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary}
+      responses:
+        "201": {description: created}
+`
+
+// A binary body is left for its handler, whatever its size; the
+// parameters are still checked.
+func TestBinaryBodyReachesHandler(t *testing.T) {
+	t.Parallel()
+	doc, err := openapi3.NewLoader().LoadFromData([]byte(filesSpec))
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := slog.New(slog.DiscardHandler)
+	r := NewRouter()
+	r.HandleFunc("POST /files", func(w http.ResponseWriter, req *http.Request) {
+		n, _ := io.Copy(io.Discard, req.Body)
+		Respond(w, http.StatusCreated, map[string]int64{"read": n})
+	})
+	validate, err := ValidateRequests(doc, r.Routes(), log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := Trace(discard())(validate(r))
+	send := func(target string) *httptest.ResponseRecorder {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, target, bytes.NewReader(make([]byte, 3<<20)))
+		req.Header.Set("Content-Type", "application/octet-stream")
+		return record(h, req)
+	}
+	if rec := send("/files?name=a.bin"); rec.Code != http.StatusCreated || !strings.Contains(rec.Body.String(), `"read":3145728`) {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if rec := send("/files"); rec.Code != http.StatusBadRequest {
+		t.Fatalf("without name: %d %s", rec.Code, rec.Body)
+	}
+}

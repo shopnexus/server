@@ -28,6 +28,7 @@ import (
 	"github.com/shopnexus/server/internal/platform/events"
 	"github.com/shopnexus/server/internal/platform/httpx"
 	"github.com/shopnexus/server/internal/platform/module"
+	"github.com/shopnexus/server/internal/platform/objectstore"
 	"github.com/shopnexus/server/internal/provider/bifrost"
 	shippingsvc "github.com/shopnexus/server/internal/shipping/service"
 	supportsvc "github.com/shopnexus/server/internal/support/service"
@@ -36,7 +37,8 @@ import (
 
 const (
 	// sweepEvery is how often reads and calls past service.ReadsKeptFor
-	// are deleted and command outputs as old blanked.
+	// are deleted and command outputs as old blanked, and the files no
+	// conversation holds deleted.
 	sweepEvery = time.Hour
 	// turnSweepEvery is how often turns whose run was lost are closed, and
 	// how often Run sends the jobs.
@@ -52,6 +54,7 @@ var periodic = []struct {
 }{
 	{worker.JobTurns, turnSweepEvery},
 	{worker.JobReads, sweepEvery},
+	{worker.JobFiles, sweepEvery},
 	{worker.JobGateway, service.ReconcileEvery},
 }
 
@@ -68,6 +71,8 @@ type Settings struct {
 	// Doc is the API spec: its x-capability says which operations an
 	// agent may be given.
 	Doc *openapi3.T
+	// Store keeps the files members attach to messages.
+	Store *objectstore.Store
 }
 
 // Mounted is the agent module as app runs it: its Service, its Restate
@@ -101,6 +106,7 @@ func Mount(d module.Deps, s Settings, moderator, admin func(http.Handler) http.H
 	svc := service.New(service.Deps{
 		Reads: repository.NewReads(d.Pool), Settings: repository.NewSettings(d.Pool),
 		Conversations: repository.NewConversations(d.Pool, d.Log), Ops: ops,
+		Files: repository.NewFiles(d.Pool), Objects: s.Store,
 		Gateway: s.Gateway, Ring: s.Ring,
 		Console: consoles, Accounts: accounts, Catalog: catalog, Deals: deals, Shipping: shipping, Support: support, Trust: trust,
 		TextMin: s.TextMin, PhotoMin: s.PhotoMin,
