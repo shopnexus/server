@@ -315,6 +315,48 @@ func TestConsoleAgentConversations(t *testing.T) {
 	expectStatus(t, consoleCall(t, signedOut, "GET", "/v1/console/agents", nil), 401)
 }
 
+// An approval needs both sides now, not only when the agent asked: while
+// the member the agent asked for is disabled it is refused and stays
+// pending; once they are active again it runs.
+// UC-MOD-08 E9.
+func TestConsoleAgentApprovalNeedsTheRequester(t *testing.T) {
+	t.Parallel()
+	lan := signInMember(t, consoledomain.RoleModerator)
+	minh := signInMember(t, consoledomain.RoleAdmin)
+	id := newID()
+	suffix := strings.ToLower(id[len(id)-8:])
+	mod := expect[aiAgent](t, consoleCall(t, minh, "POST", settings+"/agents", map[string]any{
+		"name": "Requester " + suffix, "slug": "requester-" + suffix, "model": haiku, "instructions": "Moderate.",
+		"capabilities": []string{"accounts.read", "accounts.suspend"},
+	}), 201)
+	spammer, _ := newAccount(t)
+	conversation := newConversation(t, lan, "account", spammer.Account.ID)
+	started := hold(t, lan, conversation.ID, mod.ID)
+	var held struct {
+		ApprovalID string `json:"approval_id"`
+	}
+	res := turnCall(t, started.TurnID, "suspendAccount", map[string]string{"id": spammer.Account.ID, "reason": "spam"})
+	_ = json.Unmarshal(res.Output, &held)
+	if !res.Pending || held.ApprovalID == "" {
+		t.Fatalf("a held change: %+v", res)
+	}
+	expectStatus(t, control(t, lan, started.TurnID, "stop", nil), 202)
+	waitTurn(t, minh, started.TurnID)
+
+	members := "/v1/console/members/" + lan.ID + "/"
+	approve := agentPath + "/approvals/" + held.ApprovalID + "/approve"
+	expectStatus(t, consoleCall(t, minh, "POST", members+"disable", nil), 200)
+	check(t, "approved for a disabled member", consoleCall(t, minh, "POST", approve, nil), 403, "agent_approval_requester_forbidden")
+	listed := expect[page[agentApproval]](t, consoleCall(t, minh, "GET", agentPath+"/approvals?conversation_id="+conversation.ID, nil), 200)
+	if len(listed.Items) != 1 || listed.Items[0].Status != "pending" || listed.Items[0].DecidedBy != "" {
+		t.Fatalf("a refused approval: %+v", listed)
+	}
+	expectStatus(t, consoleCall(t, minh, "POST", members+"enable", nil), 200)
+	if approved := expect[agentApproval](t, consoleCall(t, minh, "POST", approve, nil), 200); approved.Status != "approved" {
+		t.Fatalf("approved once the member is active: %+v", approved)
+	}
+}
+
 // A turn's tools call the console API as the member, within its agent's
 // capabilities; a change waits for a member's approval, which runs it as
 // the approver, and the agent hears of the decision in the next run.

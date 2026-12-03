@@ -25,9 +25,11 @@ const turnTokenPrefix = "snt_"
 // request, in this process (see Tools): a turn token from outside is
 // refused, so it is no credential if it leaks. A request with a turn token passes only
 // to an operation its agent's capabilities grant and the member's role
-// may call, route naming the route pattern that serves it; the token is its only credential. A change gets
-// the approval it would wait on as its Idempotency-Key, so its replay is
-// that one request. Every call is recorded with its status.
+// may call, route naming the route pattern that serves it; the token is its only credential. The
+// operation's Approval alone decides whether the console's guard holds the
+// call: the gate sets the turn's Hold for it, and the approval it would wait
+// on as its Idempotency-Key, so its replay is that one request. Every call is
+// recorded with its status.
 //
 // The gate sits outside the request validator, so a change is checked
 // against the spec before the console's guard holds it.
@@ -55,11 +57,13 @@ func (h *Handler) Gate(route func(method, path string) string) func(http.Handler
 			}
 			r.Header.Del("Authorization")
 			r.Header.Del("Cookie")
-			approval := uuid.NewV7()
-			if op.Approval && r.Header.Get("Idempotency-Key") == "" {
-				r.Header.Set("Idempotency-Key", approval.String())
+			if op.Approval {
+				approval := uuid.NewV7()
+				if r.Header.Get("Idempotency-Key") == "" {
+					r.Header.Set("Idempotency-Key", approval.String())
+				}
+				turn.Hold = func(w http.ResponseWriter, r *http.Request) { h.hold(w, r, turn, op, approval) }
 			}
-			turn.Hold = func(w http.ResponseWriter, r *http.Request) { h.hold(w, r, turn, op, approval) }
 			sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
 			start := time.Now()
 			next.ServeHTTP(sw, r.WithContext(authn.WithTurn(r.Context(), turn)))

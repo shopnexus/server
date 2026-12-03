@@ -513,11 +513,14 @@ approvalApprove:
     x-uc: [UC-MOD-08]
     summary: Approve a change an agent asked for; the server makes the call as the approver.
     description: |
-      The stored request runs now with the approver's session and rights,
-      as if they had made it: a role too low or a record that changed
-      since fails it like any call. The approval answers with the call's
-      status and body: approved for a 2xx, failed otherwise. Any member
-      who may open the conversation may approve.
+      Both sides must still hold the change: the approver's role may make
+      it, and the member the agent asked for is active and their role may
+      make it too; otherwise it is refused and stays pending. The stored
+      request then runs with the approver's session and rights, as if they
+      had made it: a record that changed since fails it like any call. The
+      approval answers with the call's status and body: approved for a
+      2xx, failed otherwise. Any member who may open the conversation may
+      approve.
     tags: [console, internal]
     security:
       - consoleAuth: []
@@ -530,6 +533,8 @@ approvalApprove:
               $ref: "../schemas/console_agent.yaml#/AgentApproval"
       "401":
         $ref: "../responses/common.yaml#/Unauthorized"
+      "403":
+        $ref: "../responses/common.yaml#/AgentApprovalForbidden"
       "404":
         $ref: "../responses/common.yaml#/AgentApprovalNotFound"
       "409":

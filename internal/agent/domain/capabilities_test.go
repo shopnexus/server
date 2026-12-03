@@ -43,6 +43,16 @@ func TestGrantsByRole(t *testing.T) {
 	if domain.Grants([]string{"tickets.read"}, "admin", health) {
 		t.Error("granted without the capability")
 	}
+	// An approval checks both roles against the operation it names.
+	if named, ok := c.Named("getSystemHealth"); !ok || named.Path != health.Path || !named.Allows("admin") || named.Allows("moderator") {
+		t.Errorf("the health operation by name: %+v", named)
+	}
+	if tickets, ok := c.Named("listTickets"); !ok || !tickets.Allows("moderator") {
+		t.Errorf("a moderator's operation by name: %+v", tickets)
+	}
+	if _, ok := c.Named("dropEverything"); ok {
+		t.Error("an unknown operation by name")
+	}
 	if all := c.Operations(); len(all) <= len(admin) || slices.ContainsFunc(all, func(o domain.Operation) bool { return o.Name == domain.OperationsName }) {
 		t.Errorf("every operation: %d", len(all))
 	}

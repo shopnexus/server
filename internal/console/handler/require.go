@@ -32,9 +32,9 @@ func FromConsole(log *slog.Logger) func(http.Handler) http.Handler {
 //
 // A console agent's turn (authn.Turn, which the agent module's gate puts
 // in the request in place of a cookie) passes as the member it works for,
-// who must be active and hold floor's role. A change it asks for, any
-// method but GET, goes to the turn's Hold instead of the handler: it waits
-// for a member's approval.
+// who must be active and hold floor's role. A call the gate gave a Hold,
+// a change, goes there instead of the handler: it waits for a member's
+// approval.
 func Require(svc service.Service, log *slog.Logger, floor domain.Role) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -85,7 +85,7 @@ func requireTurn(svc service.Service, log *slog.Logger, floor domain.Role, t aut
 	}
 	caller := authn.ConsoleMember{MemberID: m.ID, Role: string(m.Role), IP: httpx.ClientIP(r)}
 	r = r.WithContext(authn.WithConsoleMember(r.Context(), caller))
-	if r.Method != http.MethodGet {
+	if t.Hold != nil {
 		t.Hold(w, r)
 		return
 	}

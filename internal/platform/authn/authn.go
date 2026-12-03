@@ -76,8 +76,8 @@ func ConsoleMemberFrom(ctx context.Context) (ConsoleMember, bool) {
 // Turn is a console agent's turn calling the console API with its token,
 // for the member it works for. The agent module's gate puts it in the
 // request; the console's guard then lets the call through as that member,
-// within the member's role, and hands a change to Hold instead of the
-// handler, as a change waits for a member's approval.
+// within the member's role, and hands it to Hold instead of the handler
+// when the gate set one: the operation waits for a member's approval.
 type Turn struct {
 	ID             uuid.UUID
 	ConversationID uuid.UUID
@@ -87,7 +87,8 @@ type Turn struct {
 	// Role is the member's console role when the turn's run started.
 	Role string
 	// Hold answers a change the agent asked for with the approval it now
-	// waits on.
+	// waits on. The gate sets it only for an operation that waits for
+	// approval, so it alone decides what is held; nil lets the call run.
 	Hold func(w http.ResponseWriter, r *http.Request)
 }
 

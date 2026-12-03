@@ -88,6 +88,15 @@ AgentApprovalNotFound:
     application/json:
       schema:
         $ref: "../schemas/error.yaml#/Error"
+AgentApprovalForbidden:
+  description: >-
+    The approver's role may not make the change (agent_approval_forbidden),
+    or the member the agent asked for is disabled or may no longer make it
+    (agent_approval_requester_forbidden). The approval stays pending.
+  content:
+    application/json:
+      schema:
+        $ref: "../schemas/error.yaml#/Error"
 AgentApprovalDecided:
   description: "The approval was already decided (agent_approval_decided)."
   content:

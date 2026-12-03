@@ -45,6 +45,14 @@ var (
 	ErrApprovalNotFound = apperr.New(apperr.KindNotFound, "agent_approval_not_found",
 		"no such approval, or one of a conversation this member may not open")
 	ErrApprovalDecided = apperr.New(apperr.KindConflict, "agent_approval_decided", "the approval was already decided")
+	// ErrApprovalForbidden refuses an approver whose role may not make the
+	// change; ErrApprovalRequesterForbidden one asked for a member who is
+	// disabled since, or whose role may no longer make it. Either leaves
+	// the approval pending.
+	ErrApprovalForbidden = apperr.New(apperr.KindForbidden, "agent_approval_forbidden",
+		"your console role may not make this change, so you may not approve it")
+	ErrApprovalRequesterForbidden = apperr.New(apperr.KindForbidden, "agent_approval_requester_forbidden",
+		"the member the agent asked for is disabled or may no longer make this change; reject it instead")
 )
 
 // The errors an agent's turn token meets.

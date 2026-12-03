@@ -128,10 +128,27 @@ func (s *Agent) visibleApproval(ctx context.Context, caller authn.ConsoleMember,
 
 // Approve is UC-MOD-08's approval of a change: the stored request runs
 // through replay as caller, with caller's rights, while the approval is
-// locked, so two members never both run it. A 2xx answer approves it, any
-// other fails it; the answer is kept for the console and the agent.
+// locked, so two members never both run it. Both sides must hold the change
+// now: the member it was asked for is still active and their role, as
+// caller's, may make it; otherwise it stays pending. A 2xx answer approves
+// it, any other fails it; the answer is kept for the console and the agent.
 func (s *Agent) Approve(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID, replay Replay) (Approval, error) {
 	return s.decide(ctx, caller, id, func(a repository.Approval) (repository.Decision, error) {
+		op, known := s.d.Ops.Named(a.Operation)
+		asker, err := s.d.Console.ActiveMember(ctx, a.MemberID)
+		switch {
+		case errors.Is(err, authn.ErrUnauthenticated):
+			// E9
+			return repository.Decision{}, domain.ErrApprovalRequesterForbidden
+		case err != nil:
+			return repository.Decision{}, fmt.Errorf("read the member the agent asked for: %w", err)
+		case !known || !op.Allows(string(asker.Role)):
+			// E9
+			return repository.Decision{}, domain.ErrApprovalRequesterForbidden
+		case !op.Allows(caller.Role):
+			// E8
+			return repository.Decision{}, domain.ErrApprovalForbidden
+		}
 		status, body, err := replay(Request{ID: a.ID, Method: a.Method, Path: a.Path, Headers: a.Headers, Body: a.Body})
 		if err != nil {
 			return repository.Decision{}, fmt.Errorf("make the approved request: %w", err)

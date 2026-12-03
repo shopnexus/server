@@ -157,6 +157,15 @@ func (c Catalog) Operation(method, pattern string) (Operation, bool) {
 	return o, ok
 }
 
+// Named is the operation called name, when an agent may be given it.
+func (c Catalog) Named(name string) (Operation, bool) {
+	i, ok := slices.BinarySearchFunc(c.granted, name, func(o Operation, name string) int { return strings.Compare(o.Name, name) })
+	if !ok {
+		return Operation{}, false
+	}
+	return c.granted[i], true
+}
+
 // Capabilities are the capabilities the spec names, sorted.
 func (c Catalog) Capabilities() []string { return slices.Clone(c.capabilities) }
 
@@ -195,10 +204,16 @@ func (c Catalog) Granted(caps []string, role string) []Operation {
 // role, may call o. An admin's operation is left out of a moderator's turn,
 // so its prompt does not offer what the console would refuse.
 func Grants(caps []string, role string, o Operation) bool {
-	if o.Role != "" && o.Role != role {
+	if !o.Allows(role) {
 		return false
 	}
 	return o.Capability == CapabilityTurn || slices.Contains(caps, o.Capability)
+}
+
+// Allows says whether a member of the console role may call o: an admin's
+// operation only an admin, any other every member.
+func (o Operation) Allows(role string) bool {
+	return o.Role == "" || o.Role == role
 }
 
 // answer is the schema of op's first 2xx JSON answer, or nil.

@@ -143,6 +143,15 @@ func (m members) ListMembers(context.Context, page.Request) (page.Page[consolesv
 	return page.Page[consolesvc.MemberView]{Items: m.list}, nil
 }
 
+func (m members) ActiveMember(_ context.Context, id uuid.UUID) (consolesvc.Me, error) {
+	for i := range m.list {
+		if v := &m.list[i]; v.ID == id {
+			return consolesvc.Me{ID: v.ID, DisplayName: v.DisplayName, Role: v.Role}, nil
+		}
+	}
+	return consolesvc.Me{}, authn.ErrUnauthenticated
+}
+
 // actions lists the console actions on the AI settings, oldest first.
 func actions(t *testing.T, db *pgxpool.Pool) []string {
 	t.Helper()
