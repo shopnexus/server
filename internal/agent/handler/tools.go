@@ -18,7 +18,7 @@ import (
 
 // ToolSource is the command an agent's turn runs the console API with in
 // its sandbox: shopnexus listTickets status=open.
-const ToolSource = "shopnexus"
+const ToolSource = domain.ToolSource
 
 // toolKey marks a request that one of a turn's tools makes. The gate takes
 // a turn token only on such a request, so a token is no credential from
@@ -28,6 +28,22 @@ type toolKey struct{}
 func fromTool(ctx context.Context) bool {
 	v, ok := ctx.Value(toolKey{}).(bool)
 	return ok && v
+}
+
+// toolCall is the tool call a request of a turn's tool makes, which an
+// approval keeps so its decision reaches the agent as that call's outcome.
+type toolCall struct {
+	id    string
+	input json.RawMessage
+}
+
+type toolCallKey struct{}
+
+func callFrom(ctx context.Context) toolCall {
+	if c, ok := ctx.Value(toolCallKey{}).(toolCall); ok {
+		return c
+	}
+	return toolCall{}
 }
 
 // Tools returns a turn's tools: one per operation in ops, whose handler
@@ -114,7 +130,9 @@ func toolOf(op domain.Operation) (source.Tool, opCall, error) {
 }
 
 // callTool makes a call's request through the server's whole handler. A
-// 202 is a pending result, a change held for approval. Any status outside
+// 202 is a change held for approval: an awaiting result, which tells the
+// model a person must decide and it has not run; the decision comes later
+// as the call's outcome (Decisions). Any status outside
 // 2xx is an error the model reads as the status line and the body, which
 // usually says why: 409 Conflict: {"message":"order is in state shipped"}.
 func (h *Handler) callTool(ctx context.Context, token string, c opCall, input json.RawMessage) (client.Result, error) {
@@ -126,6 +144,7 @@ func (h *Handler) callTool(ctx context.Context, token string, c opCall, input js
 	if err != nil {
 		return client.Result{}, err
 	}
+	ctx = context.WithValue(ctx, toolCallKey{}, toolCall{id: client.CallOf(ctx).ID, input: input})
 	r, err := http.NewRequestWithContext(context.WithValue(ctx, toolKey{}, true), method, target, bytes.NewReader(body))
 	if err != nil {
 		return client.Result{}, err
@@ -146,7 +165,7 @@ func (h *Handler) callTool(ctx context.Context, token string, c opCall, input js
 		}
 		return client.Result{}, fmt.Errorf("%s: %s", status, answer)
 	}
-	return client.Result{JSON: answer, Pending: rec.status == http.StatusAccepted}, nil
+	return client.Result{JSON: answer, Awaiting: rec.status == http.StatusAccepted}, nil
 }
 
 // request builds the operation's request from a call's input, which den

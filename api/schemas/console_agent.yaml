@@ -213,9 +213,10 @@ AgentTurn:
       description: |
         Why the run ended without an error, as the runtime says: done,
         length (the answer hit the output limit), deadline, paused, stopped,
-        loop (the same calls gave the same results three steps running),
-        context_full, or budget (the model gateway refused: the agent's
-        budget is spent, and the turn failed).
+        or one that fails the turn: loop (the same calls gave the same
+        results three steps running), context_full, budget (the model
+        gateway refused: the agent's budget is spent) or rate_limit (the
+        gateway kept refusing for its rate limit after the runtime waited).
     error:
       type: string
       description: What went wrong, for a failed turn.
@@ -337,6 +338,15 @@ AgentRunEvent:
       conversation (the model's message, its commands' outputs, and the
       steers it read)
     - step.failed: error; the text streamed since the last step is void
+    - compacting: the history reached its size limit, or a member asked
+      for a compaction, and the model writes a summary
+    - compacted: error, empty once the summary is done; its marker comes
+      in the next step
+    - rate_limit: until, error; the model gateway refused for its rate
+      limit and the runtime asks again at until
+    - subagent.started: agent, task; the turn started a subagent
+    - subagent.step: agent; the subagent finished a step
+    - subagent.ended: agent, answer, error
     - approval: approval, an AgentApproval asked for or decided
     - steer: text, by; a member's steer the runtime took, which a later
       step carries as a user message once the model reads it. A turn that
@@ -362,6 +372,12 @@ AgentRunEvent:
         - tool.finished
         - step
         - step.failed
+        - compacting
+        - compacted
+        - rate_limit
+        - subagent.started
+        - subagent.step
+        - subagent.ended
         - approval
         - steer
         - turn.pausing

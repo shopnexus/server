@@ -93,6 +93,10 @@ type Service interface {
 	// conversation is gone, and those no message named in
 	// UnsentFileKeptFor.
 	SweepFiles(ctx context.Context) error
+	// SweepWorkspaces deletes the saved workspaces no conversation holds:
+	// those whose conversation is gone, and every version of a
+	// conversation idle for WorkspaceKeptFor.
+	SweepWorkspaces(ctx context.Context) error
 	// Turn reads a turn.
 	//
 	// UC-MOD-08
@@ -232,6 +236,7 @@ type Deps struct {
 	Reads         repository.Reads
 	Settings      repository.Settings
 	Conversations repository.Conversations
+	Workspaces    repository.Workspaces
 	// Files are the files members attach to messages, whose bytes are
 	// in Objects.
 	Files   repository.Files
@@ -272,6 +277,8 @@ type Objects interface {
 	Delete(ctx context.Context, key string) error
 	// PresignInternalGet is a URL the agent runtime reads key at.
 	PresignInternalGet(ctx context.Context, key string, ttl time.Duration) (string, error)
+	// PresignInternalPut is a URL the agent runtime writes key at.
+	PresignInternalPut(ctx context.Context, key string, ttl time.Duration) (string, error)
 }
 
 // Agent implements Service in this process.

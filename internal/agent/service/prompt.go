@@ -5,7 +5,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shopnexus/server/internal/agent/domain"
 	"github.com/shopnexus/server/internal/agent/repository"
 )
 
@@ -36,8 +35,8 @@ func instructionsOf(a repository.Agent) string {
 // its mechanics, which the runtime's tools section covers.
 const shopnexusText = "<shopnexus>\n" +
 	"The shopnexus tools call the ShopNexus API as the staff member you work for, with their rights. " +
-	"A change waits for a staff member, who approves or rejects it in the console. " +
-	"shopnexus listAgentApprovals shows what became of this conversation's requests; decisions made since you last worked also come in the context of the next user message.\n" +
+	"A change waits for a staff member, who approves or rejects it in the console; their decision comes to you as a message once it is made. " +
+	"shopnexus listAgentApprovals shows what became of this conversation's requests.\n" +
 	"</shopnexus>"
 
 // member names a staff member to the model.
@@ -48,7 +47,7 @@ func member(name, role, id string) string {
 // factsText is the context of a member's message. The member and the
 // record are said once, when the conversation starts or another member
 // writes; the history keeps them for later messages.
-func factsText(now time.Time, who string, newWriter bool, subject, decided string) string {
+func factsText(now time.Time, who string, newWriter bool, subject string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Time: %s\n", now.Format("2006-01-02 15:04 MST"))
 	if newWriter {
@@ -57,7 +56,6 @@ func factsText(now time.Time, who string, newWriter bool, subject, decided strin
 	if subject != "" {
 		fmt.Fprintf(&b, "This conversation is about %s.\n", subject)
 	}
-	b.WriteString(decided)
 	return strings.TrimSpace(b.String())
 }
 
@@ -68,26 +66,4 @@ func steerText(other string) string {
 		return "Written while you worked."
 	}
 	return "Written while you worked, by " + other + "."
-}
-
-// decisionsText tells the agent what became of the changes it asked for.
-// An approved change succeeded; a failed one says how its call answered.
-func decisionsText(list []repository.Approval) string {
-	if len(list) == 0 {
-		return ""
-	}
-	var b strings.Builder
-	b.WriteString("Changes you asked for, decided since:\n")
-	for i := range list {
-		a := &list[i]
-		fmt.Fprintf(&b, "- %s %s: %s", a.Operation, a.Path, a.Status)
-		if a.Status == domain.ApprovalFailed && a.ResultStatus != nil {
-			fmt.Fprintf(&b, ", the call answered %d", *a.ResultStatus)
-			if len(a.ResultBody) > 0 {
-				fmt.Fprintf(&b, " %s", cut(string(a.ResultBody), 300))
-			}
-		}
-		b.WriteString("\n")
-	}
-	return b.String()
 }

@@ -97,7 +97,7 @@ func TestCallTool(t *testing.T) {
 		t.Fatalf("source %s", src.Name())
 	}
 	res, err := h.callTool(t.Context(), "snt_x", mustCall(t), json.RawMessage(`{"id":"a1","reason":"spam"}`))
-	if err != nil || !res.Pending || string(res.JSON) != `{"approval_id":"1","status":"pending","body":{"reason":"spam"}}` {
+	if err != nil || !res.Awaiting || res.Pending || string(res.JSON) != `{"approval_id":"1","status":"pending","body":{"reason":"spam"}}` {
 		t.Fatalf("result %+v %v", res, err)
 	}
 	if _, err := h.callTool(t.Context(), "snt_x", mustCall(t), json.RawMessage(`{"id":"shipped","reason":"spam"}`)); err == nil || err.Error() != `409 Conflict: {"code":"ORDER_STATE"}` {

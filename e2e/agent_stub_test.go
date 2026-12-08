@@ -47,6 +47,7 @@ type stubTurn struct {
 	ModelKey     string
 	Vision       bool
 	Attachments  []stubAttachment
+	Decisions    []stubDecision
 	Steers       []stubControl
 
 	id      string
@@ -69,6 +70,23 @@ type stubResult struct {
 	Output         json.RawMessage `json:"output"`
 	Error          string          `json:"error"`
 	Pending        bool            `json:"pending"`
+	Awaiting       bool            `json:"awaiting"`
+}
+
+// stubDecision is a decision a turn or a steer carries: a call's outcome
+// decided after it answered awaiting.
+type stubDecision struct {
+	Call struct {
+		ID     string          `json:"id"`
+		Source string          `json:"source"`
+		Tool   string          `json:"tool"`
+		Input  json.RawMessage `json:"input"`
+	} `json:"call"`
+	Output   json.RawMessage `json:"output"`
+	Error    string          `json:"error"`
+	Declined *struct {
+		Reason string `json:"reason"`
+	} `json:"declined"`
 }
 
 type stubControl struct {
@@ -79,6 +97,7 @@ type stubControl struct {
 	Context        string           `json:"context"`
 	Attachments    []stubAttachment `json:"attachments"`
 	Meta           json.RawMessage  `json:"meta"`
+	Decisions      []stubDecision   `json:"decisions"`
 }
 
 // stubAttachment is a file a turn or a steer attaches, at a URL the
@@ -105,7 +124,18 @@ type stubTurnRequest struct {
 	ModelKey    string           `json:"model_key"`
 	Vision      bool             `json:"vision"`
 	Attachments []stubAttachment `json:"attachments"`
-	Deadline    time.Time        `json:"deadline"`
+	Decisions   []stubDecision   `json:"decisions"`
+	Workspace   *struct {
+		From *struct {
+			Version string `json:"version"`
+			URL     string `json:"url"`
+		} `json:"from"`
+		To *struct {
+			Version string `json:"version"`
+			URL     string `json:"url"`
+		} `json:"to"`
+	} `json:"workspace"`
+	Deadline time.Time `json:"deadline"`
 }
 
 // refuseAs answers with a refusal of den's: status 200, and a code.
@@ -288,7 +318,7 @@ func (a *stubAgent) serveTurn(w http.ResponseWriter, r *http.Request, req stubTu
 		}
 	}
 	t.Instructions, t.History, t.Tools, t.Model, t.ModelKey = req.Instructions, history, tools, req.Model, req.ModelKey
-	t.Vision, t.Attachments = req.Vision, req.Attachments
+	t.Vision, t.Attachments, t.Decisions = req.Vision, req.Attachments, req.Decisions
 	a.running[req.ConversationID] = t
 	a.mu.Unlock()
 	defer func() {

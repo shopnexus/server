@@ -5,9 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 	"uuid"
+
+	"github.com/den-agent/den/api"
+	"github.com/den-agent/den/client"
 
 	"github.com/shopnexus/server/internal/agent/domain"
 	"github.com/shopnexus/server/internal/agent/repository"
@@ -55,6 +59,7 @@ func (s *Agent) Hold(ctx context.Context, turn authn.Turn, op domain.Operation, 
 	a := repository.Approval{
 		ID: req.ID, ConversationID: turn.ConversationID, TurnID: turn.ID, MemberID: turn.MemberID, Operation: op.Name,
 		Method: req.Method, Path: req.Path, Headers: req.Headers, Body: req.Body, Status: domain.ApprovalPending,
+		CallID: req.CallID, CallInput: req.CallInput,
 		CreatedAt: s.d.Now().UTC().Truncate(time.Microsecond),
 	}
 	if a.Headers == nil {
@@ -189,6 +194,7 @@ func (s *Agent) decide(ctx context.Context, caller authn.ConsoleMember, id uuid.
 	}
 	v := approvalView(a)
 	s.noteApproval(ctx, v)
+	s.tellRunning(context.WithoutCancel(ctx), a)
 	return v, nil
 }
 
@@ -203,4 +209,62 @@ func asJSON(body []byte) json.RawMessage {
 	}
 	s, _ := json.Marshal(string(body))
 	return s
+}
+
+// decisionOf is a decided approval as the outcome of the tool call that
+// asked for it, which the runtime tells the model of. A row from before
+// calls were kept names its approval and its request's body instead.
+func decisionOf(a repository.Approval) api.Decision {
+	call := api.Call{ID: a.CallID, Source: domain.ToolSource, Tool: a.Operation, Input: a.CallInput}
+	if call.ID == "" {
+		call.ID = a.ID.String()
+	}
+	if len(call.Input) == 0 {
+		call.Input = a.Body
+	}
+	if len(call.Input) == 0 {
+		call.Input = json.RawMessage("{}")
+	}
+	d := api.Decision{Call: call}
+	if a.DecidedAt != nil {
+		d.At = *a.DecidedAt
+	}
+	switch a.Status {
+	case domain.ApprovalApproved:
+		d.Output = a.ResultBody
+	case domain.ApprovalFailed:
+		status := 0
+		if a.ResultStatus != nil {
+			status = *a.ResultStatus
+		}
+		d.Error = strings.TrimSpace(fmt.Sprintf("%d %s: %s", status, http.StatusText(status), a.ResultBody))
+	default:
+		d.Declined = &api.Declined{Reason: "a staff member rejected it in the console"}
+	}
+	return d
+}
+
+// tellRunning hands a decision to the conversation's running turn, as a
+// steer the runtime adds before its next model call, and marks it told. With
+// no turn running, or one the runtime no longer runs, the next turn tells it.
+func (s *Agent) tellRunning(ctx context.Context, a repository.Approval) {
+	turns, err := s.d.Conversations.Turns(ctx, a.ConversationID)
+	if err != nil {
+		s.d.Log.WarnContext(ctx, "agent: read the turns to tell a decision", "approval_id", a.ID, "err", err)
+		return
+	}
+	for i := range turns {
+		t := &turns[i]
+		if t.Status != domain.TurnRunning {
+			continue
+		}
+		m := client.Message{Decisions: []api.Decision{decisionOf(a)}}
+		if err = s.runtimeControl(ctx, a.ConversationID, "steer", t.ID, m); err != nil {
+			return
+		}
+		if err = s.d.Conversations.MarkReported(ctx, []uuid.UUID{a.ID}, s.d.Now().UTC()); err != nil {
+			s.d.Log.WarnContext(ctx, "agent: mark a decision told", "approval_id", a.ID, "err", err)
+		}
+		return
+	}
 }

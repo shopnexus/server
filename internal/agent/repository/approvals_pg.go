@@ -12,12 +12,13 @@ import (
 )
 
 const approvalColumns = `a.id, a.conversation_id, a.turn_id, a.member_id, a.operation, a.method, a.path, a.headers, a.body,
-    a.status, a.decided_by, a.decided_at, a.result_status, a.result_body, a.created_at`
+    a.status, a.decided_by, a.decided_at, a.result_status, a.result_body, a.created_at, coalesce(a.call_id, ''), a.call_input`
 
 func scanApproval(r pgx.CollectableRow) (Approval, error) {
 	var a Approval
 	if err := r.Scan(&a.ID, &a.ConversationID, &a.TurnID, &a.MemberID, &a.Operation, &a.Method, &a.Path, &a.Headers,
-		&a.Body, &a.Status, &a.DecidedBy, &a.DecidedAt, &a.ResultStatus, &a.ResultBody, &a.CreatedAt); err != nil {
+		&a.Body, &a.Status, &a.DecidedBy, &a.DecidedAt, &a.ResultStatus, &a.ResultBody, &a.CreatedAt, &a.CallID,
+		&a.CallInput); err != nil {
 		return a, fmt.Errorf("scan agent approval: %w", err)
 	}
 	return a, nil
@@ -44,10 +45,12 @@ func jsonOrNil(raw json.RawMessage) any {
 
 func (s pgConversations) AddApproval(ctx context.Context, a Approval) error {
 	if _, err := s.db.Exec(ctx, `INSERT INTO agent_approvals (id, conversation_id, turn_id, member_id, operation, method,
-    path, headers, body, status, created_at)
-VALUES (@id, @conversation, @turn, @member, @operation, @method, @path, @headers, @body, 'pending', @at)`, pgx.StrictNamedArgs{
+    path, headers, body, status, created_at, call_id, call_input)
+VALUES (@id, @conversation, @turn, @member, @operation, @method, @path, @headers, @body, 'pending', @at,
+    nullif(@call_id, ''), @call_input)`, pgx.StrictNamedArgs{
 		"id": a.ID, "conversation": a.ConversationID, "turn": a.TurnID, "member": a.MemberID, "operation": a.Operation,
 		"method": a.Method, "path": a.Path, "headers": a.Headers, "body": jsonOrNil(a.Body), "at": a.CreatedAt,
+		"call_id": a.CallID, "call_input": jsonOrNil(a.CallInput),
 	}); err != nil {
 		return fmt.Errorf("insert agent approval: %w", err)
 	}

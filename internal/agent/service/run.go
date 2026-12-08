@@ -29,9 +29,12 @@ type run struct {
 	// attachments are the files of the first message, which the runtime
 	// fetches into the workspace.
 	attachments []api.Attachment
-	reported    []uuid.UUID
-	by          uuid.UUID
-	resumed     bool
+	// decisions are the outcomes of the changes the agent asked for,
+	// decided since it last worked, which the runtime tells it of first.
+	decisions []api.Decision
+	reported  []uuid.UUID
+	by        uuid.UUID
+	resumed   bool
 }
 
 // sees says whether every model of a's route, its fallbacks too, has the
@@ -69,10 +72,19 @@ func (s *Agent) start(ctx context.Context, r run) error {
 		}
 		history = append(history, m)
 	}
+	limits, err := r.agent.Limits.Check(domain.AgentConsole)
+	if err != nil {
+		return fmt.Errorf("the turn's agent's limits: %w", err)
+	}
+	ws, err := s.workspaceOf(ctx, r.conversation.ID, r.turn.DeadlineAt)
+	if err != nil {
+		return domain.ErrUnavailable.WithCause(err)
+	}
 	req := api.TurnRequest{
 		ConversationID: r.conversation.ID.String(), TurnID: r.turn.ID.String(), Instructions: instructionsOf(r.agent),
 		History: history, Model: r.route.model, ModelKey: r.route.key, Vision: s.sees(ctx, r.agent),
-		Attachments: r.attachments, Deadline: r.turn.DeadlineAt,
+		ContextWindow: limits.ContextWindow, MaxOutputTokens: limits.MaxTokens,
+		Attachments: r.attachments, Decisions: r.decisions, Deadline: r.turn.DeadlineAt, Workspace: ws,
 	}
 	tools := s.d.Tools(s.d.Ops.Granted(nonNil(r.turn.Capabilities), r.turn.Role), r.token)
 	// The run outlives the request that started it, until StopRuns.
@@ -107,7 +119,7 @@ func (s *Agent) start(ctx context.Context, r run) error {
 	}
 	s.runs.Go(func() {
 		defer cancel()
-		s.consume(runCtx, r.turn, stream)
+		s.consume(runCtx, r.turn, stream, ws)
 	})
 	return nil
 }
@@ -164,6 +176,14 @@ func (s *Agent) runtimeControl(ctx context.Context, conversation uuid.UUID, what
 	}
 }
 
+// The runtime's events about a subagent the turn started (its package
+// server's EventSubagent*).
+const (
+	eventSubagentStart = "subagent_start"
+	eventSubagentStep  = "subagent_step"
+	eventSubagentEnd   = "subagent_end"
+)
+
 // deltaEvery is how long text deltas gather before they are stored as one
 // event, so a fast model does not write a row per token.
 const deltaEvery = 200 * time.Millisecond
@@ -171,7 +191,7 @@ const deltaEvery = 200 * time.Millisecond
 // consume follows a run's stream, stores its steps' messages in the
 // history and its events for the console, and closes the turn with the
 // result. A stream that ends without one fails the turn.
-func (s *Agent) consume(ctx context.Context, t repository.Turn, stream *client.Stream) {
+func (s *Agent) consume(ctx context.Context, t repository.Turn, stream *client.Stream, ws *api.Workspace) {
 	// The writes outlive a cancelled run, so its end is stored.
 	store := context.WithoutCancel(ctx)
 	emit := func(typ string, body any) {
@@ -219,6 +239,21 @@ func (s *Agent) consume(ctx context.Context, t repository.Turn, stream *client.S
 			}
 		case agent.EventStepFailed:
 			emit("step.failed", map[string]string{"error": e.Err})
+		case agent.EventCompacting:
+			emit("compacting", map[string]string{})
+		case agent.EventCompacted:
+			// The marker comes in the next step, which stores it.
+			emit("compacted", map[string]string{"error": e.Err})
+		case agent.EventRateLimit:
+			emit("rate_limit", map[string]string{"until": e.Until, "error": e.Err})
+		case eventSubagentStart:
+			emit("subagent.started", map[string]string{"agent": e.Agent, "task": e.Input})
+		case eventSubagentStep:
+			// A subagent's own messages stay out of the conversation's
+			// history; the console shows that it works.
+			emit("subagent.step", map[string]string{"agent": e.Agent})
+		case eventSubagentEnd:
+			emit("subagent.ended", map[string]string{"agent": e.Agent, "answer": e.Output, "error": e.Err})
 		default:
 			// An event a newer runtime sends that the console does not show.
 		}
@@ -245,6 +280,7 @@ func (s *Agent) consume(ctx context.Context, t repository.Turn, stream *client.S
 		if result.WorkspaceError != "" {
 			s.d.Log.WarnContext(store, "agent: the runtime did not save a workspace", "turn_id", t.ID, "err", result.WorkspaceError)
 		}
+		s.savedWorkspace(store, t.ConversationID, ws, result)
 	case ctx.Err() != nil:
 		end.Error = "the server stopped while the turn ran"
 	default:

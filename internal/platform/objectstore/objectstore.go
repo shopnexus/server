@@ -107,6 +107,17 @@ func (s *Store) PresignInternalGet(ctx context.Context, key string, ttl time.Dur
 	return u.String(), nil
 }
 
+// PresignInternalPut returns a URL that writes key on the store's own
+// endpoint, valid for ttl, with any length and content type: for the agent
+// runtime, which saves a workspace whose size it knows only once packed.
+func (s *Store) PresignInternalPut(ctx context.Context, key string, ttl time.Duration) (string, error) {
+	u, err := s.client.PresignedPutObject(ctx, s.bucket, key, ttl)
+	if err != nil {
+		return "", fmt.Errorf("presign put %s: %w", key, err)
+	}
+	return u.String(), nil
+}
+
 // Stat returns the size and content type of key, or ErrNotFound.
 func (s *Store) Stat(ctx context.Context, key string) (size int64, contentType string, err error) {
 	info, err := s.client.StatObject(ctx, s.bucket, key, minio.StatObjectOptions{})

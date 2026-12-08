@@ -166,6 +166,10 @@ type Approval struct {
 	ResultStatus   *int
 	ResultBody     json.RawMessage
 	CreatedAt      time.Time
+	// CallID and CallInput are the tool call the change came from; empty
+	// for a row from before they were kept.
+	CallID    string
+	CallInput json.RawMessage
 }
 
 // Decision is what a member decided on a pending approval.
@@ -376,4 +380,30 @@ type Files interface {
 	// those whose conversation is gone, and those no message named,
 	// created before before. It returns their object keys.
 	DeleteLooseFiles(ctx context.Context, before time.Time, limit int) ([]string, error)
+}
+
+// Workspace is a row of agent_workspaces: a saved version of a
+// conversation's workspace. ConversationID is nil once the conversation is
+// gone.
+type Workspace struct {
+	Version        uuid.UUID
+	ConversationID *uuid.UUID
+	ObjectKey      string
+	Bytes          int64
+	SavedAt        time.Time
+}
+
+// Workspaces keeps agent_workspaces. Each method is its own statement or
+// transaction.
+type Workspaces interface {
+	// LatestWorkspace reads a conversation's newest saved version, or
+	// ErrNotFound when it has none.
+	LatestWorkspace(ctx context.Context, conversation uuid.UUID) (Workspace, error)
+	// AddWorkspace stores a saved version and deletes the conversation's
+	// versions older than its keep newest, returning their object keys.
+	AddWorkspace(ctx context.Context, w Workspace, keep int) ([]string, error)
+	// DeleteLooseWorkspaces deletes up to limit versions: those whose
+	// conversation is gone, and those of a conversation whose newest
+	// version was saved before idleBefore. It returns their object keys.
+	DeleteLooseWorkspaces(ctx context.Context, idleBefore time.Time, limit int) ([]string, error)
 }

@@ -105,7 +105,10 @@ func (h *Handler) hold(w http.ResponseWriter, r *http.Request, turn authn.Turn, 
 		httpx.WriteError(w, r, h.log, err)
 		return
 	}
-	req := service.Request{ID: id, Method: r.Method, Path: r.URL.RequestURI(), Headers: map[string]string{}}
+	call := callFrom(r.Context())
+	req := service.Request{
+		ID: id, Method: r.Method, Path: r.URL.RequestURI(), Headers: map[string]string{}, CallID: call.id, CallInput: call.input,
+	}
 	if len(bytes.TrimSpace(body)) > 0 {
 		if !json.Valid(body) {
 			httpx.WriteError(w, r, h.log, httpx.ErrMalformedJSON)

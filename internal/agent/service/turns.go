@@ -12,6 +12,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/den-agent/den/api"
 	"github.com/den-agent/den/client"
 	"github.com/shopnexus/server/internal/agent/domain"
 	"github.com/shopnexus/server/internal/agent/repository"
@@ -147,12 +148,17 @@ func (s *Agent) Ask(ctx context.Context, caller authn.ConsoleMember, conversatio
 	case err != nil:
 		return TurnStarted{}, fmt.Errorf("open the turn: %w", err)
 	}
-	facts, reported, err := s.facts(ctx, caller, c, t.ID, now)
+	facts, err := s.facts(ctx, caller, c, t.ID, now)
+	var decided []api.Decision
+	var reported []uuid.UUID
+	if err == nil {
+		decided, reported, err = s.decisions(ctx, c.ID)
+	}
 	if err == nil {
 		msg, _ := json.Marshal(domain.Message{Role: "user", Context: facts, Content: text, Meta: files.meta})
 		err = s.start(ctx, run{
 			turn: t, conversation: c, agent: a, route: route, token: token, first: []json.RawMessage{msg},
-			attachments: files.attachments, reported: reported, by: caller.MemberID, resumed: false,
+			attachments: files.attachments, decisions: decided, reported: reported, by: caller.MemberID, resumed: false,
 		})
 	}
 	if err != nil {
@@ -224,15 +230,10 @@ func (s *Agent) Resume(ctx context.Context, caller authn.ConsoleMember, id uuid.
 	}
 	t := before
 	t.Status, t.TokenHash, t.RunStartedAt, t.DeadlineAt, t.Capabilities, t.Role = domain.TurnRunning, hash, now, res.DeadlineAt, res.Capabilities, role
-	var first []json.RawMessage
 	decided, reported, err := s.decisions(ctx, c.ID)
-	if err == nil && decided != "" {
-		msg, _ := json.Marshal(domain.Message{Role: "user", Context: decided})
-		first = append(first, msg)
-	}
 	if err == nil {
 		err = s.start(ctx, run{
-			turn: t, conversation: c, agent: a, route: route, token: token, first: first, reported: reported,
+			turn: t, conversation: c, agent: a, route: route, token: token, decisions: decided, reported: reported,
 			by: caller.MemberID, resumed: true,
 		})
 	}
@@ -245,20 +246,19 @@ func (s *Agent) Resume(ctx context.Context, caller authn.ConsoleMember, id uuid.
 	return TurnState{TurnID: id, Status: domain.TurnRunning}, nil
 }
 
-// facts are the context of a member's message in turn: the time, the
-// member and the conversation's record when they are new to it, and the
-// approvals decided since the last turn. The model reads them in front of
-// the message.
+// facts are the context of a member's message in turn: the time, and the
+// member and the conversation's record when they are new to it. The model
+// reads them in front of the message.
 func (s *Agent) facts(ctx context.Context, caller authn.ConsoleMember, c repository.Conversation, turn uuid.UUID,
 	now time.Time,
-) (string, []uuid.UUID, error) {
+) (string, error) {
 	me, err := s.d.Console.ActiveMember(ctx, caller.MemberID)
 	if err != nil {
-		return "", nil, fmt.Errorf("read the member: %w", err)
+		return "", fmt.Errorf("read the member: %w", err)
 	}
 	turns, err := s.d.Conversations.Turns(ctx, c.ID)
 	if err != nil {
-		return "", nil, fmt.Errorf("read the conversation's turns: %w", err)
+		return "", fmt.Errorf("read the conversation's turns: %w", err)
 	}
 	var prev *repository.Turn // the turn before this one
 	for i := range turns {
@@ -270,33 +270,24 @@ func (s *Agent) facts(ctx context.Context, caller authn.ConsoleMember, c reposit
 	if prev == nil && c.SubjectKind != "" && c.SubjectID != nil {
 		subject = c.SubjectKind + " " + c.SubjectID.String()
 	}
-	decided, reported, err := s.decisions(ctx, c.ID)
-	if err != nil {
-		return "", nil, err
-	}
 	newWriter := prev == nil || prev.MemberID != caller.MemberID
-	return factsText(now, member(me.DisplayName, string(me.Role), me.ID.String()), newWriter, subject, decided), reported, nil
+	return factsText(now, member(me.DisplayName, string(me.Role), me.ID.String()), newWriter, subject), nil
 }
 
-// decisions tells the agent what became of the changes it asked for that
-// no message told it of yet.
-func (s *Agent) decisions(ctx context.Context, conversation uuid.UUID) (string, []uuid.UUID, error) {
+// decisions are the outcomes of the changes the agent asked for that it
+// was not told of yet, with their approvals' ids.
+func (s *Agent) decisions(ctx context.Context, conversation uuid.UUID) ([]api.Decision, []uuid.UUID, error) {
 	list, err := s.d.Conversations.Unreported(ctx, conversation)
 	if err != nil {
-		return "", nil, fmt.Errorf("read the decided approvals: %w", err)
+		return nil, nil, fmt.Errorf("read the decided approvals: %w", err)
 	}
 	ids := make([]uuid.UUID, 0, len(list))
+	out := make([]api.Decision, 0, len(list))
 	for i := range list {
 		ids = append(ids, list[i].ID)
+		out = append(out, decisionOf(list[i]))
 	}
-	return decisionsText(list), ids, nil
-}
-
-func cut(s string, n int) string {
-	if r := []rune(s); len(r) > n {
-		return string(r[:n]) + "…"
-	}
-	return s
+	return out, ids, nil
 }
 
 // gatewayRoute is the model and key a turn calls Bifrost with.

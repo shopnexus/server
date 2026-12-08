@@ -158,6 +158,10 @@ type Request struct {
 	Path    string
 	Headers map[string]string
 	Body    json.RawMessage
+	// CallID and CallInput are the agent's tool call that asked for the
+	// change, when it came from one.
+	CallID    string
+	CallInput json.RawMessage
 }
 
 // Replay makes a request as the member approving it and returns what it

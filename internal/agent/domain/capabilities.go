@@ -299,3 +299,7 @@ func copySchema(s *openapi3.SchemaRef, depth int) (*openapi3.SchemaRef, error) {
 	}
 	return &openapi3.SchemaRef{Value: &v}, nil
 }
+
+// ToolSource is the command an agent's turn runs the console API with in
+// its sandbox: shopnexus listTickets status=open.
+const ToolSource = "shopnexus"

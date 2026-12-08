@@ -19,13 +19,21 @@ const (
 	StopPaused   = "paused"
 	StopStopped  = "stopped"
 	StopBudget   = "budget" // the model gateway refused: the agent's budget is spent
+	// StopRateLimit: the model gateway kept refusing for its rate limit,
+	// after the runtime waited it out.
+	StopRateLimit = "rate_limit"
+	// StopContextFull: the history no longer fits the model's window.
+	StopContextFull = "context_full"
+	// StopLoop: the same calls returned the same results several steps in
+	// a row.
+	StopLoop = "loop"
 )
 
 // StatusOf is the status a run ends a turn in, from the runtime's stop
 // reason and error.
 func StatusOf(stop, err string) string {
 	switch {
-	case err != "", stop == StopBudget:
+	case err != "", stop == StopBudget, stop == StopRateLimit, stop == StopContextFull, stop == StopLoop:
 		return TurnFailed
 	case stop == StopPaused:
 		return TurnPaused

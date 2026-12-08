@@ -55,6 +55,7 @@ var periodic = []struct {
 	{worker.JobTurns, turnSweepEvery},
 	{worker.JobReads, sweepEvery},
 	{worker.JobFiles, sweepEvery},
+	{worker.JobWorkspaces, sweepEvery},
 	{worker.JobGateway, service.ReconcileEvery},
 }
 
@@ -106,7 +107,7 @@ func Mount(d module.Deps, s Settings, moderator, admin func(http.Handler) http.H
 	svc := service.New(service.Deps{
 		Reads: repository.NewReads(d.Pool), Settings: repository.NewSettings(d.Pool),
 		Conversations: repository.NewConversations(d.Pool, d.Log), Ops: ops,
-		Files: repository.NewFiles(d.Pool), Objects: s.Store,
+		Files: repository.NewFiles(d.Pool), Workspaces: repository.NewWorkspaces(d.Pool), Objects: s.Store,
 		Gateway: s.Gateway, Ring: s.Ring,
 		Console: consoles, Accounts: accounts, Catalog: catalog, Deals: deals, Shipping: shipping, Support: support, Trust: trust,
 		TextMin: s.TextMin, PhotoMin: s.PhotoMin,

@@ -337,7 +337,7 @@ func TestConsoleAgentApprovalNeedsTheRequester(t *testing.T) {
 	}
 	res := turnCall(t, started.TurnID, "suspendAccount", map[string]string{"id": spammer.Account.ID, "reason": "spam"})
 	_ = json.Unmarshal(res.Output, &held)
-	if !res.Pending || held.ApprovalID == "" {
+	if !res.Awaiting || res.Pending || held.ApprovalID == "" {
 		t.Fatalf("a held change: %+v", res)
 	}
 	expectStatus(t, control(t, lan, started.TurnID, "stop", nil), 202)
@@ -414,13 +414,13 @@ func TestConsoleAgentApprovals(t *testing.T) {
 	var held heldChange
 	res := turnCall(t, started.TurnID, "suspendAccount", map[string]string{"id": spammer.Account.ID, "reason": "spam"})
 	_ = json.Unmarshal(res.Output, &held)
-	if !res.Pending || held.Status != "pending" || held.ApprovalID == "" || len(res.Output) > 80 {
+	if !res.Awaiting || res.Pending || held.Status != "pending" || held.ApprovalID == "" || len(res.Output) > 80 {
 		t.Fatalf("a held change: %+v", res)
 	}
 	res = turnCall(t, started.TurnID, "suspendAccount", map[string]string{"id": other.Account.ID, "reason": "spam"})
 	var heldOther heldChange
 	_ = json.Unmarshal(res.Output, &heldOther)
-	if !res.Pending {
+	if !res.Awaiting {
 		t.Fatalf("a second held change: %+v", res)
 	}
 	read := func(id string) string {
@@ -485,21 +485,22 @@ func TestConsoleAgentApprovals(t *testing.T) {
 	check(t, "reject an unknown one", consoleCall(t, lan, "POST", agentPath+"/approvals/"+newID()+"/reject", nil), 404,
 		"agent_approval_not_found")
 
-	// The resumed run hears of both decisions, once.
+	// The resumed run hears of both decisions, once, as the outcomes of
+	// the calls that asked for them.
 	expect[agentTurnState](t, control(t, lan, started.TurnID, "resume", nil), 202)
 	if done := waitTurn(t, lan, started.TurnID); done.Status != "succeeded" {
 		t.Fatalf("resumed %+v", done)
 	}
-	h := agentStub.ran(started.TurnID).History
-	if len(h) < 2 || h[len(h)-1].Role != "user" || h[len(h)-1].Content != "" ||
-		!strings.Contains(h[len(h)-1].Context, "suspendAccount "+accounts+spammer.Account.ID+"/suspend: approved\n") ||
-		!strings.Contains(h[len(h)-1].Context, "suspendAccount "+accounts+other.Account.ID+"/suspend: rejected\n") {
-		t.Fatalf("the resumed run's history %+v", h)
+	d := agentStub.ran(started.TurnID).Decisions
+	if len(d) != 2 || d[0].Call.Source != "shopnexus" || d[0].Call.Tool != "suspendAccount" || d[0].Call.ID == "" ||
+		!strings.Contains(string(d[0].Call.Input), spammer.Account.ID) || len(d[0].Output) == 0 || d[0].Declined != nil ||
+		!strings.Contains(string(d[1].Call.Input), other.Account.ID) || d[1].Declined == nil {
+		t.Fatalf("the resumed run's decisions %+v", d)
 	}
 	next := ask(t, lan, conversation.ID, "Xong chưa?")
 	waitTurn(t, lan, next.TurnID)
-	if h := agentStub.ran(next.TurnID).History; strings.Contains(h[len(h)-1].Context, "decided since") {
-		t.Errorf("a decision told twice: %q", h[len(h)-1].Context)
+	if d := agentStub.ran(next.TurnID).Decisions; len(d) != 0 {
+		t.Errorf("a decision told twice: %+v", d)
 	}
 
 	// The AI settings count what the agent did: its calls by operation,
