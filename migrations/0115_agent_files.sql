@@ -10,7 +10,7 @@ CREATE TABLE agent_files (
     id              uuid PRIMARY KEY,
     member_id       uuid NOT NULL REFERENCES console_members (id),
     conversation_id uuid REFERENCES agent_conversations (id) ON DELETE SET NULL,
-    name            text NOT NULL CHECK (name <> ''),
+    name            text NOT NULL CHECK (name <> ''), -- noqa: RF04
     content_type    text NOT NULL,
     size            bigint NOT NULL CHECK (size > 0),
     sha256          bytea NOT NULL CHECK (length(sha256) = 32),

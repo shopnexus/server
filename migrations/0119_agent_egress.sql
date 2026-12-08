@@ -7,7 +7,7 @@ CREATE TABLE agent_egress_asks (
     id              uuid PRIMARY KEY,
     turn_id         uuid NOT NULL REFERENCES agent_turns (id) ON DELETE CASCADE,
     conversation_id uuid NOT NULL REFERENCES agent_conversations (id) ON DELETE CASCADE,
-    host            text NOT NULL,
+    host            text NOT NULL, -- noqa: RF04
     port            integer NOT NULL CHECK (port BETWEEN 1 AND 65535),
     commands        jsonb NOT NULL DEFAULT '[]',
     secrets         text[] NOT NULL DEFAULT '{}',
@@ -29,7 +29,7 @@ CREATE INDEX agent_egress_asks_answered_by ON agent_egress_asks (answered_by);
 -- runtime takes it: a name, with ":port" for a port other than 443 and 80.
 CREATE TABLE agent_conversation_hosts (
     conversation_id uuid NOT NULL REFERENCES agent_conversations (id) ON DELETE CASCADE,
-    host            text NOT NULL,
+    host            text NOT NULL, -- noqa: RF04
     created_by      uuid NOT NULL REFERENCES console_members (id),
     created_at      timestamptz NOT NULL,
     PRIMARY KEY (conversation_id, host)

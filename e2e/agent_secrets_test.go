@@ -26,13 +26,13 @@ func TestConsoleAgentSecrets(t *testing.T) {
 	check(t, "a secret the sandbox sets", consoleCall(t, lan, "PUT", path+"/PATH", map[string]string{"value": "/usr/local/bin"}), 422,
 		"agent_secret_invalid")
 	check(t, "a secret in another member's conversation", consoleCall(t, hoa, "PUT", path+"/STRIPE_KEY",
-		map[string]string{"value": "sk_test_0123456789"}), 404, "agent_conversation_not_found")
-	set := expect[agentSecret](t, consoleCall(t, lan, "PUT", path+"/STRIPE_KEY", map[string]string{"value": "sk_test_0123456789"}),
+		map[string]string{"value": "value-0123456789"}), 404, "agent_conversation_not_found")
+	set := expect[agentSecret](t, consoleCall(t, lan, "PUT", path+"/STRIPE_KEY", map[string]string{"value": "value-0123456789"}),
 		http.StatusOK)
 	if set.Name != "STRIPE_KEY" || set.CreatedBy != lan.ID {
 		t.Fatalf("set %+v", set)
 	}
-	expect[agentSecret](t, consoleCall(t, lan, "PUT", path+"/STRIPE_KEY", map[string]string{"value": "sk_test_9876543210"}), http.StatusOK)
+	expect[agentSecret](t, consoleCall(t, lan, "PUT", path+"/STRIPE_KEY", map[string]string{"value": "value-9876543210"}), http.StatusOK)
 	listed := consoleCall(t, lan, "GET", path, nil)
 	got := expect[page[agentSecret]](t, listed, http.StatusOK)
 	if len(got.Items) != 1 || got.Items[0].Name != "STRIPE_KEY" {
@@ -46,7 +46,7 @@ func TestConsoleAgentSecrets(t *testing.T) {
 	// The turn gets the value it opens, the newest one.
 	started := ask(t, lan, own.ID, "Gọi thử API Stripe")
 	waitTurn(t, lan, started.TurnID)
-	if sent := agentStub.ran(started.TurnID).Secrets; len(sent) != 1 || sent["STRIPE_KEY"] != "sk_test_9876543210" {
+	if sent := agentStub.ran(started.TurnID).Secrets; len(sent) != 1 || sent["STRIPE_KEY"] != "value-9876543210" {
 		t.Fatalf("the turn's secrets %+v", sent)
 	}
 

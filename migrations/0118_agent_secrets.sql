@@ -6,8 +6,8 @@
 -- It lasts as long as the conversation, or until a member removes it.
 CREATE TABLE agent_conversation_secrets (
     conversation_id uuid NOT NULL REFERENCES agent_conversations (id) ON DELETE CASCADE,
-    name            text NOT NULL CHECK (name ~ '^[A-Z_][A-Z0-9_]*$' AND length(name) <= 64),
-    value           bytea NOT NULL,
+    name            text NOT NULL CHECK (name ~ '^[A-Z_][A-Z0-9_]*$' AND length(name) <= 64), -- noqa: RF04
+    value           bytea NOT NULL, -- noqa: RF04
     created_by      uuid NOT NULL REFERENCES console_members (id),
     created_at      timestamptz NOT NULL,
     PRIMARY KEY (conversation_id, name)

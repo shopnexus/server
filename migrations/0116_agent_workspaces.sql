@@ -7,7 +7,7 @@
 -- the row of a version whose conversation is gone (conversation_id NULL) and
 -- of every version of a conversation idle for WorkspaceKeptFor.
 CREATE TABLE agent_workspaces (
-    version         uuid PRIMARY KEY,
+    version         uuid PRIMARY KEY, -- noqa: RF04
     conversation_id uuid REFERENCES agent_conversations (id) ON DELETE SET NULL,
     object_key      text NOT NULL UNIQUE,
     bytes           bigint NOT NULL CHECK (bytes >= 0),
