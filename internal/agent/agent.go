@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/den-agent/harness/client"
+	"github.com/den-agent/den/client"
 	"github.com/getkin/kin-openapi/openapi3"
 	restate "github.com/restatedev/sdk-go"
 	"github.com/restatedev/sdk-go/ingress"

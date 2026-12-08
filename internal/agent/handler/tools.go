@@ -10,8 +10,8 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/den-agent/harness/client"
-	"github.com/den-agent/harness/source"
+	"github.com/den-agent/den/client"
+	"github.com/den-agent/den/source"
 
 	"github.com/shopnexus/server/internal/agent/domain"
 )

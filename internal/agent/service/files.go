@@ -15,7 +15,7 @@ import (
 	"unicode"
 	"uuid"
 
-	"github.com/den-agent/harness/api"
+	"github.com/den-agent/den/api"
 
 	"github.com/shopnexus/server/internal/agent/domain"
 	"github.com/shopnexus/server/internal/agent/repository"

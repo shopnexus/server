@@ -13,7 +13,7 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/den-agent/harness/client"
+	"github.com/den-agent/den/client"
 	accountsvc "github.com/shopnexus/server/internal/account/service"
 	"github.com/shopnexus/server/internal/agent/domain"
 	"github.com/shopnexus/server/internal/agent/repository"

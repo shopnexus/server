@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/den-agent/harness/api"
+	"github.com/den-agent/den/api"
 )
 
 // stubAgent stands in for the agent runtime, on den's contract: one POST

@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/den-agent/harness/agent"
+	"github.com/den-agent/den/agent"
 
 	"github.com/shopnexus/server/api"
 	"github.com/shopnexus/server/internal/agent/domain"
