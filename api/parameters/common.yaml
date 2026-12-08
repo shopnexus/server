@@ -129,6 +129,15 @@ AgentConversationID:
   schema:
     type: string
     format: uuid
+AgentSecretName:
+  name: name
+  in: path
+  required: true
+  description: The environment variable the agent reads the value from.
+  schema:
+    type: string
+    pattern: "^[A-Z_][A-Z0-9_]*$"
+    maxLength: 64
 AgentTurnID:
   name: id
   in: path

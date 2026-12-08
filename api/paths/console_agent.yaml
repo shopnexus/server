@@ -174,6 +174,100 @@ conversation:
           application/json:
             schema:
               $ref: "../schemas/error.yaml#/Error"
+conversationSecrets:
+  parameters:
+    - $ref: "../parameters/common.yaml#/ConsoleCSRF"
+    - $ref: "../parameters/common.yaml#/AgentConversationID"
+  get:
+    operationId: listConsoleAgentSecrets
+    x-capability: none
+    x-uc: [UC-MOD-08]
+    summary: The secrets a conversation's agent has, by name.
+    description: >-
+      Never their values. Each turn's sandbox has them as environment variables, and the agent sees
+      [hidden: NAME] wherever a value would show.
+    tags: [console, internal]
+    security:
+      - consoleAuth: []
+    responses:
+      "200":
+        description: Done.
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/console_agent.yaml#/AgentSecretList"
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "404":
+        $ref: "../responses/common.yaml#/AgentConversationNotFound"
+conversationSecret:
+  parameters:
+    - $ref: "../parameters/common.yaml#/ConsoleCSRF"
+    - $ref: "../parameters/common.yaml#/AgentConversationID"
+    - $ref: "../parameters/common.yaml#/AgentSecretName"
+  put:
+    operationId: setConsoleAgentSecret
+    x-capability: none
+    x-uc: [UC-MOD-08]
+    summary: Give a conversation's agent a secret, or a new value for one.
+    description: >-
+      Stored sealed and sent on the conversation's next turns, not one already running. A
+      turn with secrets asks before it reaches a host its agent does not list.
+    tags: [console, internal]
+    security:
+      - consoleAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../schemas/console_agent.yaml#/AgentSecretValue"
+    responses:
+      "200":
+        description: Stored.
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/console_agent.yaml#/AgentSecret"
+      "400":
+        $ref: "../responses/common.yaml#/BadRequest"
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "404":
+        $ref: "../responses/common.yaml#/AgentConversationNotFound"
+      "409":
+        description: "The conversation holds 20 secrets already (agent_secrets_full)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
+      "422":
+        description: >-
+          A name that is not an environment variable's, or one the sandbox sets itself, or a value
+          under 8 bytes or over 4KB (agent_secret_invalid).
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
+  delete:
+    operationId: deleteConsoleAgentSecret
+    x-capability: none
+    x-uc: [UC-MOD-08]
+    summary: Take a secret from a conversation's next turns.
+    tags: [console, internal]
+    security:
+      - consoleAuth: []
+    responses:
+      "204":
+        description: Deleted.
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "404":
+        description: "No such conversation (agent_conversation_not_found) or secret (agent_secret_not_found)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
 conversationTurns:
   parameters:
     - $ref: "../parameters/common.yaml#/ConsoleCSRF"

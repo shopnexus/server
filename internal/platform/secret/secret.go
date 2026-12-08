@@ -5,7 +5,9 @@ package secret
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hkdf"
 	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 )
@@ -50,4 +52,14 @@ func (b *Box) Open(sealed, aad []byte) ([]byte, error) {
 		return nil, ErrOpen
 	}
 	return plain, nil
+}
+
+// Derive is a 32-byte key for purpose, made from key with HKDF-SHA256, so
+// one configured key seals several kinds of value under keys of their own.
+func Derive(key []byte, purpose string) ([]byte, error) {
+	k, err := hkdf.Key(sha256.New, key, nil, purpose, 32)
+	if err != nil {
+		return nil, fmt.Errorf("secret derive %s: %w", purpose, err)
+	}
+	return k, nil
 }

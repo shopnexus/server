@@ -45,6 +45,8 @@ var (
 	// ErrSent is a file a message names, which stays with its
 	// conversation.
 	ErrSent = errors.New("agent repository: file sent")
+	// ErrFull is a conversation that holds as many secrets as it may.
+	ErrFull = errors.New("agent repository: full")
 )
 
 // ConversationFilter picks the conversations of a list: with SubjectKind
@@ -406,4 +408,26 @@ type Workspaces interface {
 	// conversation is gone, and those of a conversation whose newest
 	// version was saved before idleBefore. It returns their object keys.
 	DeleteLooseWorkspaces(ctx context.Context, idleBefore time.Time, limit int) ([]string, error)
+}
+
+// Secret is a row of agent_conversation_secrets: a secret of a
+// conversation, its value sealed.
+type Secret struct {
+	ConversationID uuid.UUID
+	Name           string
+	Value          []byte
+	CreatedBy      uuid.UUID
+	CreatedAt      time.Time
+}
+
+// Secrets keeps agent_conversation_secrets. Each method is its own
+// statement or transaction.
+type Secrets interface {
+	// Secrets lists a conversation's secrets by name.
+	Secrets(ctx context.Context, conversation uuid.UUID) ([]Secret, error)
+	// PutSecret stores s, replacing the conversation's secret of its name;
+	// ErrFull when it would be past the conversation's limit.
+	PutSecret(ctx context.Context, s Secret, limit int) error
+	// DeleteSecret deletes a conversation's secret, or ErrNotFound.
+	DeleteSecret(ctx context.Context, conversation uuid.UUID, name string) error
 }

@@ -48,6 +48,10 @@ type stubTurn struct {
 	Vision       bool
 	Attachments  []stubAttachment
 	Decisions    []stubDecision
+	Secrets      map[string]string
+	Effort       string
+	Temperature  *float64
+	Subagents    bool
 	Steers       []stubControl
 
 	id      string
@@ -125,6 +129,13 @@ type stubTurnRequest struct {
 	Vision      bool             `json:"vision"`
 	Attachments []stubAttachment `json:"attachments"`
 	Decisions   []stubDecision   `json:"decisions"`
+	Secrets     []struct {
+		Name  string `json:"name"`
+		Value string `json:"value"`
+	} `json:"secrets"`
+	Effort      string          `json:"effort"`
+	Temperature *float64        `json:"temperature"`
+	Subagents   json.RawMessage `json:"subagents"`
 	Workspace   *struct {
 		From *struct {
 			Version string `json:"version"`
@@ -319,6 +330,11 @@ func (a *stubAgent) serveTurn(w http.ResponseWriter, r *http.Request, req stubTu
 	}
 	t.Instructions, t.History, t.Tools, t.Model, t.ModelKey = req.Instructions, history, tools, req.Model, req.ModelKey
 	t.Vision, t.Attachments, t.Decisions = req.Vision, req.Attachments, req.Decisions
+	t.Effort, t.Temperature, t.Subagents = req.Effort, req.Temperature, len(req.Subagents) > 0 && string(req.Subagents) != "null"
+	t.Secrets = map[string]string{}
+	for _, s := range req.Secrets {
+		t.Secrets[s.Name] = s.Value
+	}
 	a.running[req.ConversationID] = t
 	a.mu.Unlock()
 	defer func() {

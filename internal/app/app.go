@@ -524,9 +524,19 @@ func mountModules(router *httpx.Router, doc *openapi3.T, pool *pgxpool.Pool, in 
 		chototm.Service, boostm.Service)
 	screen.Mount(d, accounts, catalogm.Service, dealm.Service, trustm.Service, discoverym.Service, chatm.Service, notificationm.Service,
 		supportm.Service, shippingm.Service, chototm.Service, boostm.Service)
+	// The agent's secrets are sealed with their own key, derived from
+	// CARRIER_TOKEN_KEY, so neither box opens the other's values.
+	secretsKey, keyErr := secret.Derive(cfg.Carrier.TokenKey, "agent-secrets")
+	if keyErr != nil {
+		return nil, nil, fmt.Errorf("agent secrets key: %w", keyErr)
+	}
+	secrets, keyErr := secret.New(secretsKey)
+	if keyErr != nil {
+		return nil, nil, fmt.Errorf("agent secrets key: %w", keyErr)
+	}
 	agentm, agentErr := agent.Mount(d, agent.Settings{
 		Config: cfg.Agent, TextMin: cfg.Embed.TextMinSimilarity, PhotoMin: cfg.Embed.PhotoMinSimilarity,
-		Gateway: gateway, Ring: ring, Doc: doc, Store: store,
+		Gateway: gateway, Ring: ring, Doc: doc, Store: store, Secrets: secrets,
 	}, consolem.Moderator, consolem.Admin, consolem.Service, supportm.Service, accounts, catalogm.Service, dealm.Service, shippingm.Service, trustm.Service)
 	if agentErr != nil {
 		return nil, nil, fmt.Errorf("agent: %w", agentErr)

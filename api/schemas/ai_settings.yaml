@@ -226,6 +226,36 @@ AIAgentLimits:
     timeout_s:
       type: integer
       minimum: 1
+AIAgentRuntime:
+  type: object
+  additionalProperties: false
+  description: >-
+    How a console agent's turns run in the agent runtime, beyond its limits; an app agent's is empty. A field
+    left out takes the runtime's default: the model's effort and temperature, no subagents, no internet.
+  properties:
+    effort:
+      type: string
+      description: The model's reasoning effort.
+      enum: [none, minimal, low, medium, high, xhigh, max]
+    temperature:
+      type: number
+      minimum: 0
+      maximum: 2
+    subagents:
+      type: boolean
+      description: The agent may start helpers that read and report back, and change nothing.
+    egress:
+      type: boolean
+      description: >-
+        The agent may reach the internet: egress_hosts without asking, any other host once the member allows it
+        in the chat.
+    egress_hosts:
+      type: array
+      maxItems: 50
+      description: Hosts reached without asking, such as api.example.com, *.example.com or host:8443; needs egress.
+      items:
+        type: string
+        maxLength: 260
 AIAgentCaller:
   type: object
   additionalProperties: false
@@ -247,7 +277,7 @@ AIAgent:
   type: object
   additionalProperties: false
   required: [id, kind, name, slug, icon, purpose, required_tags, model, fallbacks, instructions_version, capabilities, limits,
-    monthly_budget_usd, budget_spent_usd, budget_resets_at, callers, enabled, updated_at]
+    runtime, monthly_budget_usd, budget_spent_usd, budget_resets_at, callers, enabled, updated_at]
   properties:
     id:
       type: string
@@ -291,6 +321,8 @@ AIAgent:
         type: string
     limits:
       $ref: "#/AIAgentLimits"
+    runtime:
+      $ref: "#/AIAgentRuntime"
     monthly_budget_usd:
       type: [number, "null"]
       description: The agent's budget per UTC month; null for none.
@@ -363,6 +395,8 @@ AIAgentNew:
         type: string
     limits:
       $ref: "#/AIAgentLimits"
+    runtime:
+      $ref: "#/AIAgentRuntime"
     monthly_budget_usd:
       type: number
       exclusiveMinimum: 0
@@ -408,6 +442,8 @@ AIAgentPatch:
         type: string
     limits:
       $ref: "#/AIAgentLimits"
+    runtime:
+      $ref: "#/AIAgentRuntime"
     monthly_budget_usd:
       type: [number, "null"]
       exclusiveMinimum: 0

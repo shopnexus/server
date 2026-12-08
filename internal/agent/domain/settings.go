@@ -129,3 +129,74 @@ var (
 	ErrSpendRange = apperr.New(apperr.KindInvalid, "ai_spend_range_invalid",
 		"from is on or before to, at most 366 days apart")
 )
+
+// AgentRuntime is how a console agent's turns run in the agent runtime,
+// beyond its limits. The zero value takes the runtime's defaults: the
+// model's effort and temperature, no subagents, no internet.
+type AgentRuntime struct {
+	// Effort is the model's reasoning effort, one of Efforts; "" for the
+	// model's default.
+	Effort string `json:"effort,omitempty"`
+	// Temperature is the model's, 0 to 2; nil for the model's default.
+	Temperature *float64 `json:"temperature,omitempty"`
+	// Subagents lets the agent start helpers that read and report back
+	// and change nothing.
+	Subagents bool `json:"subagents,omitempty"`
+	// Egress lets the agent reach the internet: EgressHosts without
+	// asking, any other host once the member allows it in the chat.
+	Egress      bool     `json:"egress,omitempty"`
+	EgressHosts []string `json:"egress_hosts,omitempty"`
+}
+
+// Efforts are the reasoning efforts an agent may set.
+var Efforts = []string{"none", "minimal", "low", "medium", "high", "xhigh", "max"}
+
+// MaxEgressHosts is how many hosts an agent reaches without asking.
+const MaxEgressHosts = 50
+
+// egressHostPattern is a host the runtime takes: a name, or "*." and a
+// name for its subdomains, with ":port" for a port other than 443 and 80.
+var egressHostPattern = regexp.MustCompile(`^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(:[0-9]{1,5})?$`)
+
+// Check is r for an agent of kind, or ErrAgentInvalid: an app agent runs
+// in no runtime, so it takes none.
+func (r AgentRuntime) Check(kind AgentKind) (AgentRuntime, error) {
+	invalid := ErrAgentInvalid.WithField("runtime", apperr.OutOfRange, "out_of_range")
+	if kind != AgentConsole {
+		if !r.Equal(AgentRuntime{}) {
+			return r, invalid
+		}
+		return r, nil
+	}
+	if r.Effort != "" && !slices.Contains(Efforts, r.Effort) {
+		return r, invalid
+	}
+	if r.Temperature != nil && (*r.Temperature < 0 || *r.Temperature > 2) {
+		return r, invalid
+	}
+	if len(r.EgressHosts) > MaxEgressHosts || (!r.Egress && len(r.EgressHosts) > 0) {
+		return r, invalid
+	}
+	hosts := make([]string, 0, len(r.EgressHosts))
+	for _, h := range r.EgressHosts {
+		h = strings.ToLower(strings.TrimSpace(h))
+		if !egressHostPattern.MatchString(h) {
+			return r, invalid
+		}
+		if !slices.Contains(hosts, h) {
+			hosts = append(hosts, h)
+		}
+	}
+	r.EgressHosts = nil
+	if len(hosts) > 0 {
+		r.EgressHosts = hosts
+	}
+	return r, nil
+}
+
+// Equal says whether r and o are the same settings.
+func (r AgentRuntime) Equal(o AgentRuntime) bool {
+	sameTemp := (r.Temperature == nil) == (o.Temperature == nil) && (r.Temperature == nil || *r.Temperature == *o.Temperature)
+	return r.Effort == o.Effort && sameTemp && r.Subagents == o.Subagents && r.Egress == o.Egress &&
+		slices.Equal(r.EgressHosts, o.EgressHosts)
+}

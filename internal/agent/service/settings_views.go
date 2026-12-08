@@ -107,20 +107,21 @@ type Caller struct {
 
 // AgentView is the AIAgent schema.
 type AgentView struct {
-	ID                  uuid.UUID         `json:"id"`
-	Kind                domain.AgentKind  `json:"kind"`
-	Name                string            `json:"name"`
-	Slug                string            `json:"slug"`
-	Icon                string            `json:"icon"`
-	Purpose             string            `json:"purpose"`
-	RequiredTags        []string          `json:"required_tags"`
-	Model               domain.ModelRef   `json:"model"`
-	Fallbacks           []domain.ModelRef `json:"fallbacks"`
-	Instructions        string            `json:"instructions,omitempty"`
-	InstructionsVersion int               `json:"instructions_version"`
-	Capabilities        []string          `json:"capabilities"`
-	Limits              domain.Limits     `json:"limits"`
-	MonthlyBudgetUSD    *float64          `json:"monthly_budget_usd"`
+	ID                  uuid.UUID           `json:"id"`
+	Kind                domain.AgentKind    `json:"kind"`
+	Name                string              `json:"name"`
+	Slug                string              `json:"slug"`
+	Icon                string              `json:"icon"`
+	Purpose             string              `json:"purpose"`
+	RequiredTags        []string            `json:"required_tags"`
+	Model               domain.ModelRef     `json:"model"`
+	Fallbacks           []domain.ModelRef   `json:"fallbacks"`
+	Instructions        string              `json:"instructions,omitempty"`
+	InstructionsVersion int                 `json:"instructions_version"`
+	Capabilities        []string            `json:"capabilities"`
+	Limits              domain.Limits       `json:"limits"`
+	Runtime             domain.AgentRuntime `json:"runtime"`
+	MonthlyBudgetUSD    *float64            `json:"monthly_budget_usd"`
 	// BudgetSpentUSD is this month's spend against the budget, and
 	// BudgetResetsAt the 1st of next month (UTC), when it starts again.
 	BudgetSpentUSD *float64   `json:"budget_spent_usd"`
@@ -134,32 +135,34 @@ type AgentView struct {
 // NewAgent is the AIAgentNew schema: a console agent, whose one caller is
 // its slug.
 type NewAgent struct {
-	Name             string            `json:"name"`
-	Slug             string            `json:"slug"`
-	Icon             string            `json:"icon"`
-	Purpose          string            `json:"purpose"`
-	RequiredTags     []string          `json:"required_tags"`
-	Model            domain.ModelRef   `json:"model"`
-	Fallbacks        []domain.ModelRef `json:"fallbacks"`
-	Instructions     string            `json:"instructions"`
-	Capabilities     []string          `json:"capabilities"`
-	Limits           domain.Limits     `json:"limits"`
-	MonthlyBudgetUSD *float64          `json:"monthly_budget_usd,omitempty"`
-	Enabled          *bool             `json:"enabled,omitempty"`
+	Name             string              `json:"name"`
+	Slug             string              `json:"slug"`
+	Icon             string              `json:"icon"`
+	Purpose          string              `json:"purpose"`
+	RequiredTags     []string            `json:"required_tags"`
+	Model            domain.ModelRef     `json:"model"`
+	Fallbacks        []domain.ModelRef   `json:"fallbacks"`
+	Instructions     string              `json:"instructions"`
+	Capabilities     []string            `json:"capabilities"`
+	Limits           domain.Limits       `json:"limits"`
+	Runtime          domain.AgentRuntime `json:"runtime"`
+	MonthlyBudgetUSD *float64            `json:"monthly_budget_usd,omitempty"`
+	Enabled          *bool               `json:"enabled,omitempty"`
 }
 
 // AgentPatch is the AIAgentPatch schema; a nil field stays. An app agent
 // takes Model, Fallbacks, Limits, MonthlyBudgetUSD and Callers only.
 type AgentPatch struct {
-	Name         *string            `json:"name,omitempty"`
-	Icon         *string            `json:"icon,omitempty"`
-	Purpose      *string            `json:"purpose,omitempty"`
-	RequiredTags *[]string          `json:"required_tags,omitempty"`
-	Model        *domain.ModelRef   `json:"model,omitempty"`
-	Fallbacks    *[]domain.ModelRef `json:"fallbacks,omitempty"`
-	Instructions *string            `json:"instructions,omitempty"`
-	Capabilities *[]string          `json:"capabilities,omitempty"`
-	Limits       *domain.Limits     `json:"limits,omitempty"`
+	Name         *string              `json:"name,omitempty"`
+	Icon         *string              `json:"icon,omitempty"`
+	Purpose      *string              `json:"purpose,omitempty"`
+	RequiredTags *[]string            `json:"required_tags,omitempty"`
+	Model        *domain.ModelRef     `json:"model,omitempty"`
+	Fallbacks    *[]domain.ModelRef   `json:"fallbacks,omitempty"`
+	Instructions *string              `json:"instructions,omitempty"`
+	Capabilities *[]string            `json:"capabilities,omitempty"`
+	Limits       *domain.Limits       `json:"limits,omitempty"`
+	Runtime      *domain.AgentRuntime `json:"runtime,omitempty"`
 	// MonthlyBudgetUSD is absent, null for none, or an amount.
 	MonthlyBudgetUSD Budget `json:"monthly_budget_usd,omitzero"`
 	// Callers, when set, names every caller of the agent with its new

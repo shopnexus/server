@@ -29,6 +29,7 @@ import (
 	"github.com/shopnexus/server/internal/platform/httpx"
 	"github.com/shopnexus/server/internal/platform/module"
 	"github.com/shopnexus/server/internal/platform/objectstore"
+	"github.com/shopnexus/server/internal/platform/secret"
 	"github.com/shopnexus/server/internal/provider/bifrost"
 	shippingsvc "github.com/shopnexus/server/internal/shipping/service"
 	supportsvc "github.com/shopnexus/server/internal/support/service"
@@ -74,6 +75,8 @@ type Settings struct {
 	Doc *openapi3.T
 	// Store keeps the files members attach to messages.
 	Store *objectstore.Store
+	// Secrets seals the secrets members give conversations.
+	Secrets *secret.Box
 }
 
 // Mounted is the agent module as app runs it: its Service, its Restate
@@ -108,6 +111,7 @@ func Mount(d module.Deps, s Settings, moderator, admin func(http.Handler) http.H
 		Reads: repository.NewReads(d.Pool), Settings: repository.NewSettings(d.Pool),
 		Conversations: repository.NewConversations(d.Pool, d.Log), Ops: ops,
 		Files: repository.NewFiles(d.Pool), Workspaces: repository.NewWorkspaces(d.Pool), Objects: s.Store,
+		Secrets: repository.NewSecrets(d.Pool), Box: s.Secrets,
 		Gateway: s.Gateway, Ring: s.Ring,
 		Console: consoles, Accounts: accounts, Catalog: catalog, Deals: deals, Shipping: shipping, Support: support, Trust: trust,
 		TextMin: s.TextMin, PhotoMin: s.PhotoMin,

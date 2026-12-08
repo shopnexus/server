@@ -80,11 +80,19 @@ func (s *Agent) start(ctx context.Context, r run) error {
 	if err != nil {
 		return domain.ErrUnavailable.WithCause(err)
 	}
+	secrets, err := s.secretsOf(ctx, r.conversation.ID)
+	if err != nil {
+		return err
+	}
 	req := api.TurnRequest{
 		ConversationID: r.conversation.ID.String(), TurnID: r.turn.ID.String(), Instructions: instructionsOf(r.agent),
 		History: history, Model: r.route.model, ModelKey: r.route.key, Vision: s.sees(ctx, r.agent),
 		ContextWindow: limits.ContextWindow, MaxOutputTokens: limits.MaxTokens,
-		Attachments: r.attachments, Decisions: r.decisions, Deadline: r.turn.DeadlineAt, Workspace: ws,
+		Effort: r.agent.Runtime.Effort, Temperature: r.agent.Runtime.Temperature,
+		Attachments: r.attachments, Decisions: r.decisions, Deadline: r.turn.DeadlineAt, Workspace: ws, Secrets: secrets,
+	}
+	if r.agent.Runtime.Subagents {
+		req.Subagents = &api.Subagents{}
 	}
 	tools := s.d.Tools(s.d.Ops.Granted(nonNil(r.turn.Capabilities), r.turn.Role), r.token)
 	// The run outlives the request that started it, until StopRuns.

@@ -506,3 +506,36 @@ AgentApprovalList:
       type: array
       items:
         $ref: "#/AgentApproval"
+AgentSecret:
+  type: object
+  additionalProperties: false
+  description: A secret a conversation's agent has, without its value.
+  required: [name, created_by, created_at]
+  properties:
+    name:
+      type: string
+    created_by:
+      type: string
+      format: uuid
+      description: The member who gave the value.
+    created_at:
+      type: string
+      format: date-time
+AgentSecretList:
+  type: object
+  additionalProperties: false
+  required: [items]
+  properties:
+    items:
+      type: array
+      items:
+        $ref: "#/AgentSecret"
+AgentSecretValue:
+  type: object
+  additionalProperties: false
+  required: [value]
+  properties:
+    value:
+      type: string
+      writeOnly: true
+      description: 8 bytes to 4KB.

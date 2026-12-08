@@ -45,6 +45,11 @@ type aiAgent struct {
 	BudgetSpentUSD      *float64     `json:"budget_spent_usd"`
 	BudgetResetsAt      *time.Time   `json:"budget_resets_at"`
 	Callers             []aiCaller   `json:"callers"`
+	Runtime             struct {
+		Effort      string   `json:"effort"`
+		Temperature *float64 `json:"temperature"`
+		Subagents   bool     `json:"subagents"`
+	} `json:"runtime"`
 }
 
 type aiPrice struct {
@@ -186,6 +191,24 @@ func TestAISettings(t *testing.T) {
 		map[string]any{"callers": []map[string]any{{"name": slug, "requests_per_min": 30, "tokens_per_min": nil}}, "monthly_budget_usd": 8}), 200)
 	if *limited.MonthlyBudgetUSD != 8 || len(limited.Callers) != 1 || *limited.Callers[0].RequestsPerMin != 30 || *gateway.Keys()[slug].RateLimit.RequestMaxLimit != 30 {
 		t.Errorf("the writer's callers %+v", limited.Callers)
+	}
+	// How its turns run reaches the runtime on each turn.
+	tuned := expect[aiAgent](t, consoleCall(t, minh, "PATCH", settings+"/agents/"+agent.ID,
+		map[string]any{"runtime": map[string]any{"effort": "high", "temperature": 0.3, "subagents": true}}), 200)
+	if r := tuned.Runtime; r.Effort != "high" || r.Temperature == nil || *r.Temperature != 0.3 || !r.Subagents {
+		t.Fatalf("the writer's runtime %+v", r)
+	}
+	check(t, "an effort the runtime has not", consoleCall(t, minh, "PATCH", settings+"/agents/"+agent.ID,
+		map[string]any{"runtime": map[string]any{"effort": "huge"}}), 400, "")
+	check(t, "hosts without egress", consoleCall(t, minh, "PATCH", settings+"/agents/"+agent.ID,
+		map[string]any{"runtime": map[string]any{"egress_hosts": []string{"api.stripe.com"}}}), 422, "ai_agent_invalid")
+	check(t, "an app agent's runtime", consoleCall(t, minh, "PATCH", settings+"/agents/0193e000-0000-7000-8000-00000000a103",
+		map[string]any{"runtime": map[string]any{"effort": "low"}}), 422, "ai_agent_invalid")
+	conv := newConversation(t, minh)
+	started := ask(t, minh, conv.ID, "Viết thử", agent.ID)
+	waitTurn(t, minh, started.TurnID)
+	if sent := agentStub.ran(started.TurnID); sent.Effort != "high" || sent.Temperature == nil || *sent.Temperature != 0.3 || !sent.Subagents {
+		t.Fatalf("the writer's turn got effort %q, temperature %v, subagents %v", sent.Effort, sent.Temperature, sent.Subagents)
 	}
 	check(t, "a caller not the agent's", consoleCall(t, minh, "PATCH", settings+"/agents/"+agent.ID,
 		map[string]any{"callers": []map[string]any{{"name": "server-trust", "requests_per_min": 1, "tokens_per_min": nil}}}),

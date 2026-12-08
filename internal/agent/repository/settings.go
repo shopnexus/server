@@ -46,6 +46,7 @@ type Agent struct {
 	InstructionsVersion int
 	Capabilities        []string
 	Limits              domain.Limits
+	Runtime             domain.AgentRuntime
 	MonthlyBudgetUSD    *float64
 	// Callers are sorted by name.
 	Callers   []Caller

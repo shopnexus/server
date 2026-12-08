@@ -97,6 +97,14 @@ type Service interface {
 	// those whose conversation is gone, and every version of a
 	// conversation idle for WorkspaceKeptFor.
 	SweepWorkspaces(ctx context.Context) error
+	// Secrets lists a conversation's secrets by name, never their values;
+	// SetSecret gives the conversation's agent one, or a new value for it,
+	// from its next turn; DeleteSecret removes one.
+	//
+	// UC-MOD-08
+	Secrets(ctx context.Context, caller authn.ConsoleMember, conversation uuid.UUID) ([]SecretView, error)
+	SetSecret(ctx context.Context, caller authn.ConsoleMember, conversation uuid.UUID, name, value string) (SecretView, error)
+	DeleteSecret(ctx context.Context, caller authn.ConsoleMember, conversation uuid.UUID, name string) error
 	// Turn reads a turn.
 	//
 	// UC-MOD-08
@@ -237,6 +245,9 @@ type Deps struct {
 	Settings      repository.Settings
 	Conversations repository.Conversations
 	Workspaces    repository.Workspaces
+	Secrets       repository.Secrets
+	// Box seals the conversations' secrets.
+	Box Sealer
 	// Files are the files members attach to messages, whose bytes are
 	// in Objects.
 	Files   repository.Files

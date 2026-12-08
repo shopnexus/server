@@ -33,7 +33,7 @@ func (s *Agent) agentViews(ctx context.Context, agents []repository.Agent) []Age
 		v := AgentView{
 			ID: a.ID, Kind: a.Kind, Name: a.Name, Slug: a.Slug, Icon: a.Icon, Purpose: a.Purpose,
 			RequiredTags: nonNil(a.RequiredTags), Model: a.Model, Fallbacks: nonNil(a.Fallbacks), Instructions: a.Instructions,
-			InstructionsVersion: a.InstructionsVersion, Capabilities: nonNil(a.Capabilities), Limits: a.Limits,
+			InstructionsVersion: a.InstructionsVersion, Capabilities: nonNil(a.Capabilities), Limits: a.Limits, Runtime: a.Runtime,
 			MonthlyBudgetUSD: a.MonthlyBudgetUSD, Callers: make([]Caller, 0, len(a.Callers)), Enabled: a.Enabled,
 			UpdatedBy: a.UpdatedBy, UpdatedAt: a.UpdatedAt,
 		}
@@ -167,6 +167,10 @@ func (s *Agent) CreateAgent(ctx context.Context, caller authn.ConsoleMember, in 
 	if err != nil {
 		return AgentView{}, err
 	}
+	runtime, err := in.Runtime.Check(domain.AgentConsole)
+	if err != nil {
+		return AgentView{}, err
+	}
 	if in.Name == "" || !domain.ValidAgentSlug(in.Slug) {
 		return AgentView{}, domain.ErrAgentInvalid
 	}
@@ -184,7 +188,7 @@ func (s *Agent) CreateAgent(ctx context.Context, caller authn.ConsoleMember, in 
 	a := repository.Agent{
 		ID: uuid.NewV7(), Kind: domain.AgentConsole, Name: in.Name, Slug: in.Slug, Icon: in.Icon, Purpose: in.Purpose,
 		RequiredTags: nonNil(in.RequiredTags), Model: in.Model, Fallbacks: nonNil(in.Fallbacks), ExtraBody: map[string]any{},
-		Instructions: in.Instructions, InstructionsVersion: 1, Capabilities: nonNil(in.Capabilities), Limits: limits,
+		Instructions: in.Instructions, InstructionsVersion: 1, Capabilities: nonNil(in.Capabilities), Limits: limits, Runtime: runtime,
 		MonthlyBudgetUSD: in.MonthlyBudgetUSD, Callers: []repository.Caller{{Name: in.Slug}}, Enabled: enabled,
 		UpdatedBy: &by, UpdatedAt: s.d.Now(), WriteID: uuid.NewV7(),
 	}
@@ -229,7 +233,7 @@ func sameAgent(stored, made repository.Agent) bool {
 		stored.Icon == made.Icon && stored.Purpose == made.Purpose && slices.Equal(stored.RequiredTags, made.RequiredTags) &&
 		stored.Model == made.Model && slices.Equal(stored.Fallbacks, made.Fallbacks) &&
 		stored.Instructions == made.Instructions && slices.Equal(stored.Capabilities, made.Capabilities) &&
-		stored.Limits == made.Limits && samePtr(stored.MonthlyBudgetUSD, made.MonthlyBudgetUSD) &&
+		stored.Limits == made.Limits && stored.Runtime.Equal(made.Runtime) && samePtr(stored.MonthlyBudgetUSD, made.MonthlyBudgetUSD) &&
 		stored.Enabled == made.Enabled
 }
 
@@ -279,6 +283,12 @@ func (s *Agent) UpdateAgent(ctx context.Context, caller authn.ConsoleMember, id 
 			return AgentView{}, err
 		}
 		details["limits"] = a.Limits
+	}
+	if in.Runtime != nil {
+		if a.Runtime, err = in.Runtime.Check(a.Kind); err != nil {
+			return AgentView{}, err
+		}
+		details["runtime"] = a.Runtime
 	}
 	if in.Enabled != nil {
 		a.Enabled, details["enabled"] = *in.Enabled, *in.Enabled
