@@ -49,6 +49,7 @@ type stubTurn struct {
 	Attachments  []stubAttachment
 	Decisions    []stubDecision
 	Secrets      map[string]string
+	Egress       *stubEgress
 	Effort       string
 	Compact      *string // the focus of a compaction the turn asked for
 	Aside        string  // the question a turn asked aside
@@ -65,6 +66,7 @@ type stubTurn struct {
 // stubCall is a call a test makes as the turn's model, and stubResult
 // what the server answered it with.
 type stubCall struct {
+	source string
 	tool   string
 	input  json.RawMessage
 	result chan stubResult
@@ -77,6 +79,9 @@ type stubResult struct {
 	Error          string          `json:"error"`
 	Pending        bool            `json:"pending"`
 	Awaiting       bool            `json:"awaiting"`
+	Declined       *struct {
+		Reason string `json:"reason"`
+	} `json:"declined"`
 }
 
 // stubDecision is a decision a turn or a steer carries: a call's outcome
@@ -114,6 +119,12 @@ type stubAttachment struct {
 	Digest string `json:"digest"`
 }
 
+// stubEgress is a turn's internet access.
+type stubEgress struct {
+	Hosts []string `json:"hosts"`
+	Ask   bool     `json:"ask"`
+}
+
 // stubTurnRequest is the part of a turn the stub reads.
 type stubTurnRequest struct {
 	ConversationID string            `json:"conversation_id"`
@@ -135,7 +146,8 @@ type stubTurnRequest struct {
 		Name  string `json:"name"`
 		Value string `json:"value"`
 	} `json:"secrets"`
-	Effort  string `json:"effort"`
+	Effort  string      `json:"effort"`
+	Egress  *stubEgress `json:"egress"`
 	Compact *struct {
 		Focus string `json:"focus"`
 	} `json:"compact"`
@@ -259,6 +271,11 @@ func (a *stubAgent) holding(id string) bool {
 // returns what the server answered. ok is false when the turn does not
 // hold.
 func (a *stubAgent) call(id, tool string, input any) (res stubResult, ok bool) {
+	return a.callOf(id, "shopnexus", tool, input)
+}
+
+// callOf is call to one of source's tools.
+func (a *stubAgent) callOf(id, source, tool string, input any) (res stubResult, ok bool) {
 	a.mu.Lock()
 	t, found := a.turns[id]
 	var calls chan stubCall
@@ -270,7 +287,7 @@ func (a *stubAgent) call(id, tool string, input any) (res stubResult, ok bool) {
 		return stubResult{}, false
 	}
 	b, _ := json.Marshal(input)
-	c := stubCall{tool: tool, input: b, result: make(chan stubResult, 1)}
+	c := stubCall{source: source, tool: tool, input: b, result: make(chan stubResult, 1)}
 	select {
 	case calls <- c:
 	case <-time.After(5 * time.Second):
@@ -344,7 +361,7 @@ func (a *stubAgent) serveTurn(w http.ResponseWriter, r *http.Request, req stubTu
 	t.Instructions, t.History, t.Tools, t.Model, t.ModelKey = req.Instructions, history, tools, req.Model, req.ModelKey
 	t.Vision, t.Attachments, t.Decisions = req.Vision, req.Attachments, req.Decisions
 	t.Effort, t.Temperature, t.Subagents = req.Effort, req.Temperature, len(req.Subagents) > 0 && string(req.Subagents) != "null"
-	t.Compact, t.Aside = nil, ""
+	t.Compact, t.Aside, t.Egress = nil, "", req.Egress
 	if req.Compact != nil {
 		t.Compact = &req.Compact.Focus
 	}
@@ -415,7 +432,7 @@ func (a *stubAgent) serveTurn(w http.ResponseWriter, r *http.Request, req stubTu
 				id := fmt.Sprint("call-", a.nextID)
 				a.waiting[req.ConversationID+"/"+id] = c.result
 				a.mu.Unlock()
-				send("call", map[string]any{"id": id, "source": "shopnexus", "tool": c.tool, "input": c.input})
+				send("call", map[string]any{"id": id, "source": c.source, "tool": c.tool, "input": c.input})
 				continue
 			case c := <-control:
 				if c.What == "steer" {

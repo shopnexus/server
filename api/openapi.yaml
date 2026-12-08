@@ -519,6 +519,12 @@ paths:
     $ref: "paths/console_agent.yaml#/conversationCompact"
   /v1/console/agent/conversations/{id}/aside:
     $ref: "paths/console_agent.yaml#/conversationAside"
+  /v1/console/agent/conversations/{id}/hosts:
+    $ref: "paths/console_agent.yaml#/conversationHosts"
+  /v1/console/agent/conversations/{id}/hosts/{host}:
+    $ref: "paths/console_agent.yaml#/conversationHost"
+  /v1/console/agent/egress-asks/{id}/answer:
+    $ref: "paths/console_agent.yaml#/egressAskAnswer"
   /v1/console/agent/conversations/{id}/secrets:
     $ref: "paths/console_agent.yaml#/conversationSecrets"
   /v1/console/agent/conversations/{id}/secrets/{name}:

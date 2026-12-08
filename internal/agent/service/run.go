@@ -79,10 +79,18 @@ func (s *Agent) start(ctx context.Context, r run) error {
 	if r.agent.Runtime.Subagents {
 		req.Subagents = &api.Subagents{}
 	}
-	tools := s.d.Tools(s.d.Ops.Granted(nonNil(r.turn.Capabilities), r.turn.Role), r.token)
+	sources := []*client.Source{s.d.Tools(s.d.Ops.Granted(nonNil(r.turn.Capabilities), r.turn.Role), r.token)}
+	egress, asks, err := s.egressOf(ctx, r)
+	if err != nil {
+		return err
+	}
+	if egress != nil {
+		req.Egress = egress
+		sources = append(sources, asks)
+	}
 	// The run outlives the request that started it, until StopRuns.
 	runCtx, cancel := context.WithCancel(s.runsCtx)
-	stream, err := s.d.Runtime.Start(runCtx, req, tools)
+	stream, err := s.d.Runtime.Start(runCtx, req, sources...)
 	if err != nil {
 		cancel()
 		if errors.Is(err, client.ErrBusy) {

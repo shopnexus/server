@@ -138,6 +138,21 @@ AgentSecretName:
     type: string
     pattern: "^[A-Z_][A-Z0-9_]*$"
     maxLength: 64
+AgentEgressAskID:
+  name: id
+  in: path
+  required: true
+  schema:
+    type: string
+    format: uuid
+AgentHost:
+  name: host
+  in: path
+  required: true
+  description: The host as GET .../hosts lists it.
+  schema:
+    type: string
+    maxLength: 260
 AgentTurnID:
   name: id
   in: path

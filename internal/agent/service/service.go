@@ -105,6 +105,14 @@ type Service interface {
 	Secrets(ctx context.Context, caller authn.ConsoleMember, conversation uuid.UUID) ([]SecretView, error)
 	SetSecret(ctx context.Context, caller authn.ConsoleMember, conversation uuid.UUID, name, value string) (SecretView, error)
 	DeleteSecret(ctx context.Context, caller authn.ConsoleMember, conversation uuid.UUID, name string) error
+	// AnswerEgress allows or declines a host a running turn asked for;
+	// Hosts lists the hosts members allowed for a conversation, and
+	// DeleteHost takes one from its later turns.
+	//
+	// UC-MOD-08
+	AnswerEgress(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID, in EgressAnswerInput) (EgressAskView, error)
+	Hosts(ctx context.Context, caller authn.ConsoleMember, conversation uuid.UUID) ([]HostView, error)
+	DeleteHost(ctx context.Context, caller authn.ConsoleMember, conversation uuid.UUID, host string) error
 	// Compact opens a turn that only compacts the conversation's history,
 	// keeping in full what focus names; Aside asks its agent a question
 	// aside of the history, answered at once and kept nowhere.
@@ -253,6 +261,7 @@ type Deps struct {
 	Conversations repository.Conversations
 	Workspaces    repository.Workspaces
 	Secrets       repository.Secrets
+	Egress        repository.Egress
 	// Box seals the conversations' secrets.
 	Box Sealer
 	// Files are the files members attach to messages, whose bytes are

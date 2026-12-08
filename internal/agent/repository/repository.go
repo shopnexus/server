@@ -431,3 +431,54 @@ type Secrets interface {
 	// DeleteSecret deletes a conversation's secret, or ErrNotFound.
 	DeleteSecret(ctx context.Context, conversation uuid.UUID, name string) error
 }
+
+// EgressAsk is a row of agent_egress_asks.
+type EgressAsk struct {
+	ID             uuid.UUID
+	TurnID         uuid.UUID
+	ConversationID uuid.UUID
+	Host           string
+	Port           int
+	Commands       []string
+	Secrets        []string
+	Status         string
+	Scope          string
+	Reason         string
+	AnsweredBy     *uuid.UUID
+	CreatedAt      time.Time
+	AnsweredAt     *time.Time
+}
+
+// EgressAnswer is a member's answer to an ask: Status allowed with its
+// Scope, or declined with a Reason; expired is the server's.
+type EgressAnswer struct {
+	Status string
+	Scope  string
+	Reason string
+	By     *uuid.UUID
+	At     time.Time
+}
+
+// Host is a row of agent_conversation_hosts.
+type Host struct {
+	ConversationID uuid.UUID
+	Host           string
+	CreatedBy      uuid.UUID
+	CreatedAt      time.Time
+}
+
+// Egress keeps agent_egress_asks and agent_conversation_hosts. Each method
+// is its own statement or transaction.
+type Egress interface {
+	AddEgressAsk(ctx context.Context, a EgressAsk) error
+	// EgressAsk reads an ask, or ErrNotFound.
+	EgressAsk(ctx context.Context, id uuid.UUID) (EgressAsk, error)
+	// AnswerEgressAsk settles an ask still asked, and with scope
+	// conversation allows its host for the conversation in the same
+	// transaction; ErrNotFound, or ErrState once it is settled.
+	AnswerEgressAsk(ctx context.Context, id uuid.UUID, ans EgressAnswer) (EgressAsk, error)
+	// Hosts lists the hosts a conversation allows, oldest first.
+	Hosts(ctx context.Context, conversation uuid.UUID) ([]Host, error)
+	// DeleteHost takes a host from a conversation, or ErrNotFound.
+	DeleteHost(ctx context.Context, conversation uuid.UUID, host string) error
+}

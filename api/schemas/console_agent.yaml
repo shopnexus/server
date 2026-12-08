@@ -348,6 +348,10 @@ AgentRunEvent:
     - subagent.step: agent; the subagent finished a step
     - subagent.ended: agent, answer, error
     - approval: approval, an AgentApproval asked for or decided
+    - egress.ask: an AgentEgressAsk; a command of the turn waits to reach
+      a host its agent does not list, until a member answers it
+    - egress.answered: the AgentEgressAsk as a member, or the turn's end,
+      settled it
     - steer: text, by; a member's steer the runtime took, which a later
       step carries as a user message once the model reads it. A turn that
       ends without such a step did not read it
@@ -379,6 +383,8 @@ AgentRunEvent:
         - subagent.step
         - subagent.ended
         - approval
+        - egress.ask
+        - egress.answered
         - steer
         - turn.pausing
         - turn.paused
@@ -565,3 +571,91 @@ AgentAsideAnswer:
     error:
       type: string
       description: Why the model gave no answer.
+AgentEgressAsk:
+  type: object
+  additionalProperties: false
+  description: A host a turn's commands tried to reach that its agent does not list.
+  required: [id, turn_id, conversation_id, host, port, commands, secrets, status, created_at]
+  properties:
+    id:
+      type: string
+      format: uuid
+    turn_id:
+      type: string
+      format: uuid
+    conversation_id:
+      type: string
+      format: uuid
+    host:
+      type: string
+    port:
+      type: integer
+    commands:
+      type: array
+      description: The turn's commands running when the connection came; one of them wants the host.
+      items:
+        type: string
+    secrets:
+      type: array
+      description: The names of the conversation's secrets, which a command could send to the host.
+      items:
+        type: string
+    status:
+      type: string
+      enum: [asked, allowed, declined, expired]
+      description: expired when the turn ended, or no member answered in 10 minutes.
+    scope:
+      type: string
+      enum: [once, conversation]
+      description: How long an allowed host is allowed; once holds for the rest of the turn.
+    reason:
+      type: string
+      description: Why it was declined or expired, as the agent reads it.
+    answered_by:
+      type: string
+      format: uuid
+    created_at:
+      type: string
+      format: date-time
+    answered_at:
+      type: string
+      format: date-time
+AgentEgressAnswer:
+  type: object
+  additionalProperties: false
+  required: [allow]
+  properties:
+    allow:
+      type: boolean
+    scope:
+      type: string
+      enum: [once, conversation]
+      description: Required to allow; left out to decline.
+    reason:
+      type: string
+      maxLength: 500
+      description: Why a decline, which the agent reads; only with allow false.
+AgentHost:
+  type: object
+  additionalProperties: false
+  description: A host a member allowed for a conversation's turns.
+  required: [host, created_by, created_at]
+  properties:
+    host:
+      type: string
+      description: A name, with ":port" for a port other than 443 and 80.
+    created_by:
+      type: string
+      format: uuid
+    created_at:
+      type: string
+      format: date-time
+AgentHostList:
+  type: object
+  additionalProperties: false
+  required: [items]
+  properties:
+    items:
+      type: array
+      items:
+        $ref: "#/AgentHost"

@@ -283,6 +283,108 @@ conversationAside:
               $ref: "../schemas/error.yaml#/Error"
       "503":
         $ref: "../responses/common.yaml#/AgentUnavailable"
+conversationHosts:
+  parameters:
+    - $ref: "../parameters/common.yaml#/ConsoleCSRF"
+    - $ref: "../parameters/common.yaml#/AgentConversationID"
+  get:
+    operationId: listConsoleAgentHosts
+    x-capability: none
+    x-uc: [UC-MOD-08]
+    summary: The hosts members allowed for a conversation's turns.
+    description: >-
+      Besides those its agent lists, every turn of the conversation reaches these without asking. A host is
+      added when a member allows an egress ask for the conversation.
+    tags: [console, internal]
+    security:
+      - consoleAuth: []
+    responses:
+      "200":
+        description: Done.
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/console_agent.yaml#/AgentHostList"
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "404":
+        $ref: "../responses/common.yaml#/AgentConversationNotFound"
+conversationHost:
+  parameters:
+    - $ref: "../parameters/common.yaml#/ConsoleCSRF"
+    - $ref: "../parameters/common.yaml#/AgentConversationID"
+    - $ref: "../parameters/common.yaml#/AgentHost"
+  delete:
+    operationId: deleteConsoleAgentHost
+    x-capability: none
+    x-uc: [UC-MOD-08]
+    summary: Take a host from a conversation's later turns, which ask for it again.
+    tags: [console, internal]
+    security:
+      - consoleAuth: []
+    responses:
+      "204":
+        description: Deleted.
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "404":
+        description: "No such conversation (agent_conversation_not_found) or host of it (agent_host_not_found)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
+egressAskAnswer:
+  parameters:
+    - $ref: "../parameters/common.yaml#/ConsoleCSRF"
+    - $ref: "../parameters/common.yaml#/AgentEgressAskID"
+  post:
+    operationId: answerConsoleAgentEgressAsk
+    x-capability: none
+    x-uc: [UC-MOD-08]
+    summary: Allow or decline a host a running turn asked to reach.
+    description: |
+      Any member who may open the conversation answers. Allowed once, the
+      turn reaches the host until it ends; for the conversation, its later
+      turns do too (GET .../hosts). A decline's reason is what the agent
+      reads. The turn's stream gets egress.answered.
+    tags: [console, internal]
+    security:
+      - consoleAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../schemas/console_agent.yaml#/AgentEgressAnswer"
+    responses:
+      "200":
+        description: Answered.
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/console_agent.yaml#/AgentEgressAsk"
+      "400":
+        $ref: "../responses/common.yaml#/BadRequest"
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "404":
+        description: "No such ask, or one of a conversation this member may not open (agent_egress_ask_not_found)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
+      "409":
+        description: "The ask was answered already, or its turn ended (agent_egress_answered)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
+      "422":
+        description: "allow without a scope, or a decline with one or an allow with a reason (agent_egress_answer_invalid)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
 conversationSecrets:
   parameters:
     - $ref: "../parameters/common.yaml#/ConsoleCSRF"
