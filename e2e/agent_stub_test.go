@@ -43,6 +43,7 @@ type stubTurn struct {
 	Instructions string
 	History      []agentMessage
 	Tools        map[string]bool // the shopnexus tools the turn got
+	ReadOnly     map[string]bool // those marked read-only, which the turn's subagents get
 	Model        string
 	ModelKey     string
 	Vision       bool
@@ -134,7 +135,8 @@ type stubTurnRequest struct {
 	Sources        []struct {
 		Name  string `json:"name"`
 		Tools []struct {
-			Name string `json:"name"`
+			Name     string `json:"name"`
+			ReadOnly bool   `json:"readOnly"` //nolint:tagliatelle // the runtime's name
 		} `json:"tools"`
 	} `json:"sources"`
 	Model       string           `json:"model"`
@@ -350,14 +352,16 @@ func (a *stubAgent) serveTurn(w http.ResponseWriter, r *http.Request, req stubTu
 	if t.runs > 1 {
 		script = ""
 	}
-	tools := map[string]bool{}
+	tools, readOnly := map[string]bool{}, map[string]bool{}
 	for _, src := range req.Sources {
 		for _, tool := range src.Tools {
 			if src.Name == "shopnexus" {
 				tools[tool.Name] = true
+				readOnly[tool.Name] = tool.ReadOnly
 			}
 		}
 	}
+	t.ReadOnly = readOnly
 	t.Instructions, t.History, t.Tools, t.Model, t.ModelKey = req.Instructions, history, tools, req.Model, req.ModelKey
 	t.Vision, t.Attachments, t.Decisions = req.Vision, req.Attachments, req.Decisions
 	t.Effort, t.Temperature, t.Subagents = req.Effort, req.Temperature, len(req.Subagents) > 0 && string(req.Subagents) != "null"

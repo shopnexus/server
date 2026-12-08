@@ -386,6 +386,10 @@ func TestConsoleAgentApprovals(t *testing.T) {
 	if !names["suspendAccount"] || !names["getAccount"] || len(names) < 3 {
 		t.Fatalf("the agent's tools: %v", names)
 	}
+	// A read is offered to the turn's subagents; a change is not.
+	if ro := agentStub.ran(started.TurnID).ReadOnly; !ro["getAccount"] || ro["suspendAccount"] {
+		t.Errorf("the read-only tools: %v", ro)
+	}
 	if res := turnCall(t, started.TurnID, "listTickets", map[string]string{}); !strings.Contains(res.Error, "has no tool listTickets") {
 		t.Errorf("a tool the agent lacks: %+v", res)
 	}

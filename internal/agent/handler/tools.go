@@ -61,6 +61,8 @@ func (h *Handler) Tools(ops []domain.Operation, token string) *client.Source {
 			h.log.Error("agent: an operation as a tool", "operation", op.Name, "err", err)
 			continue
 		}
+		// A read is offered to the turn's helpers too; they get no tool that changes something.
+		spec.ReadOnly = !op.Approval
 		tools = append(tools, client.Tool{Spec: spec, Run: func(ctx context.Context, input json.RawMessage) (client.Result, error) {
 			return h.callTool(ctx, token, call, input)
 		}})
