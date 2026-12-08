@@ -105,6 +105,13 @@ type Service interface {
 	Secrets(ctx context.Context, caller authn.ConsoleMember, conversation uuid.UUID) ([]SecretView, error)
 	SetSecret(ctx context.Context, caller authn.ConsoleMember, conversation uuid.UUID, name, value string) (SecretView, error)
 	DeleteSecret(ctx context.Context, caller authn.ConsoleMember, conversation uuid.UUID, name string) error
+	// Compact opens a turn that only compacts the conversation's history,
+	// keeping in full what focus names; Aside asks its agent a question
+	// aside of the history, answered at once and kept nowhere.
+	//
+	// UC-MOD-08
+	Compact(ctx context.Context, caller authn.ConsoleMember, conversation uuid.UUID, focus string) (TurnStarted, error)
+	Aside(ctx context.Context, caller authn.ConsoleMember, conversation uuid.UUID, question string) (AsideAnswer, error)
 	// Turn reads a turn.
 	//
 	// UC-MOD-08

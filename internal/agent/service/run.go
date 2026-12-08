@@ -35,6 +35,8 @@ type run struct {
 	reported  []uuid.UUID
 	by        uuid.UUID
 	resumed   bool
+	// compact asks the runtime for a compaction instead of an answer.
+	compact *api.Compact
 }
 
 // sees says whether every model of a's route, its fallbacks too, has the
@@ -60,21 +62,9 @@ func (s *Agent) sees(ctx context.Context, a repository.Agent) bool {
 // background until it ends, which runs the turn's calls meanwhile; an
 // error means the run did not start.
 func (s *Agent) start(ctx context.Context, r run) error {
-	stored, err := s.d.Conversations.Messages(ctx, r.conversation.ID)
+	req, err := s.request(ctx, r.conversation.ID, r.agent, r.route, r.first)
 	if err != nil {
-		return fmt.Errorf("read the history: %w", err)
-	}
-	history := make([]agent.Message, 0, len(stored)+len(r.first))
-	for _, body := range append(bodiesOf(stored), r.first...) {
-		var m agent.Message
-		if err = json.Unmarshal(body, &m); err != nil {
-			return fmt.Errorf("read the history: %w", err)
-		}
-		history = append(history, m)
-	}
-	limits, err := r.agent.Limits.Check(domain.AgentConsole)
-	if err != nil {
-		return fmt.Errorf("the turn's agent's limits: %w", err)
+		return err
 	}
 	ws, err := s.workspaceOf(ctx, r.conversation.ID, r.turn.DeadlineAt)
 	if err != nil {
@@ -84,13 +74,8 @@ func (s *Agent) start(ctx context.Context, r run) error {
 	if err != nil {
 		return err
 	}
-	req := api.TurnRequest{
-		ConversationID: r.conversation.ID.String(), TurnID: r.turn.ID.String(), Instructions: instructionsOf(r.agent),
-		History: history, Model: r.route.model, ModelKey: r.route.key, Vision: s.sees(ctx, r.agent),
-		ContextWindow: limits.ContextWindow, MaxOutputTokens: limits.MaxTokens,
-		Effort: r.agent.Runtime.Effort, Temperature: r.agent.Runtime.Temperature,
-		Attachments: r.attachments, Decisions: r.decisions, Deadline: r.turn.DeadlineAt, Workspace: ws, Secrets: secrets,
-	}
+	req.TurnID, req.Deadline, req.Workspace, req.Secrets = r.turn.ID.String(), r.turn.DeadlineAt, ws, secrets
+	req.Attachments, req.Decisions, req.Compact = r.attachments, r.decisions, r.compact
 	if r.agent.Runtime.Subagents {
 		req.Subagents = &api.Subagents{}
 	}
@@ -130,6 +115,36 @@ func (s *Agent) start(ctx context.Context, r run) error {
 		s.consume(runCtx, r.turn, stream, ws)
 	})
 	return nil
+}
+
+// request is what every turn of a's in a conversation sends: the history
+// and first after it, the agent's instructions, model and settings. The
+// turn adds the rest.
+func (s *Agent) request(ctx context.Context, conversation uuid.UUID, a repository.Agent, route gatewayRoute,
+	first []json.RawMessage,
+) (api.TurnRequest, error) {
+	stored, err := s.d.Conversations.Messages(ctx, conversation)
+	if err != nil {
+		return api.TurnRequest{}, fmt.Errorf("read the history: %w", err)
+	}
+	history := make([]agent.Message, 0, len(stored)+len(first))
+	for _, body := range append(bodiesOf(stored), first...) {
+		var m agent.Message
+		if err = json.Unmarshal(body, &m); err != nil {
+			return api.TurnRequest{}, fmt.Errorf("read the history: %w", err)
+		}
+		history = append(history, m)
+	}
+	limits, err := a.Limits.Check(domain.AgentConsole)
+	if err != nil {
+		return api.TurnRequest{}, fmt.Errorf("the turn's agent's limits: %w", err)
+	}
+	return api.TurnRequest{
+		ConversationID: conversation.String(), Instructions: instructionsOf(a),
+		History: history, Model: route.model, ModelKey: route.key, Vision: s.sees(ctx, a),
+		ContextWindow: limits.ContextWindow, MaxOutputTokens: limits.MaxTokens,
+		Effort: a.Runtime.Effort, Temperature: a.Runtime.Temperature,
+	}, nil
 }
 
 // bodiesOf is the stored messages' bodies.

@@ -50,6 +50,8 @@ type stubTurn struct {
 	Decisions    []stubDecision
 	Secrets      map[string]string
 	Effort       string
+	Compact      *string // the focus of a compaction the turn asked for
+	Aside        string  // the question a turn asked aside
 	Temperature  *float64
 	Subagents    bool
 	Steers       []stubControl
@@ -133,7 +135,13 @@ type stubTurnRequest struct {
 		Name  string `json:"name"`
 		Value string `json:"value"`
 	} `json:"secrets"`
-	Effort      string          `json:"effort"`
+	Effort  string `json:"effort"`
+	Compact *struct {
+		Focus string `json:"focus"`
+	} `json:"compact"`
+	Aside *struct {
+		Question string `json:"question"`
+	} `json:"aside"`
 	Temperature *float64        `json:"temperature"`
 	Subagents   json.RawMessage `json:"subagents"`
 	Workspace   *struct {
@@ -166,6 +174,11 @@ type agentMessage struct {
 	Content string          `json:"content,omitempty"`
 	Notice  bool            `json:"notice,omitempty"`
 	Meta    json.RawMessage `json:"meta,omitempty"`
+	// Compaction marks a compaction's marker.
+	Compaction *struct {
+		Number  int    `json:"number"`
+		Summary string `json:"summary"`
+	} `json:"compaction,omitempty"`
 }
 
 func newAgent() *stubAgent {
@@ -331,6 +344,13 @@ func (a *stubAgent) serveTurn(w http.ResponseWriter, r *http.Request, req stubTu
 	t.Instructions, t.History, t.Tools, t.Model, t.ModelKey = req.Instructions, history, tools, req.Model, req.ModelKey
 	t.Vision, t.Attachments, t.Decisions = req.Vision, req.Attachments, req.Decisions
 	t.Effort, t.Temperature, t.Subagents = req.Effort, req.Temperature, len(req.Subagents) > 0 && string(req.Subagents) != "null"
+	t.Compact, t.Aside = nil, ""
+	if req.Compact != nil {
+		t.Compact = &req.Compact.Focus
+	}
+	if req.Aside != nil {
+		t.Aside = req.Aside.Question
+	}
 	t.Secrets = map[string]string{}
 	for _, s := range req.Secrets {
 		t.Secrets[s.Name] = s.Value
@@ -356,6 +376,23 @@ func (a *stubAgent) serveTurn(w http.ResponseWriter, r *http.Request, req stubTu
 			"messages": messages, "stop": stop,
 			"usage": map[string]int{"input_tokens": 100, "output_tokens": 10, "cached_tokens": 40},
 		})
+	}
+	if req.Aside != nil {
+		// As den: one model call, no message, the answer in the result.
+		send("result", map[string]any{"stop": "done", "aside": "Bên lề: " + req.Aside.Question, "usage": map[string]int{}})
+		return
+	}
+	if req.Compact != nil {
+		send("compacting", map[string]string{"type": "compacting"})
+		send("compacted", map[string]string{"type": "compacted"})
+		marker := agentMessage{Role: "user", Notice: true, Content: "[the conversation was compacted]"}
+		marker.Compaction = &struct {
+			Number  int    `json:"number"`
+			Summary string `json:"summary"`
+		}{1, "Tóm tắt: " + req.Compact.Focus}
+		send("step", map[string]any{"type": "step", "messages": []agentMessage{marker}})
+		result("done", marker)
+		return
 	}
 	if script == "budget" {
 		send("step_failed", map[string]string{"type": "step_failed", "err": "openai: 402 Payment Required"})
@@ -428,10 +465,13 @@ func (a *stubAgent) serveControl(w http.ResponseWriter, c stubControl) {
 	switch {
 	case refused:
 		refuseAs(w, "unavailable", "down")
-	case c.What != "pause" && c.What != "stop" && c.What != "steer":
+	case c.What != "pause" && c.What != "stop" && c.What != "steer" && c.What != "aside":
 		refuseAs(w, "bad_request", "no such action")
 	case !ok || control == nil || t.id != c.TurnID:
 		refuseAs(w, "no_turn", "no turn runs")
+	case c.What == "aside":
+		// As den: answered at once, the turn goes on as it was.
+		answerJSON(w, map[string]any{"answer": "Đang làm: " + c.Content, "usage": map[string]int{}})
 	default:
 		control <- c
 		answerJSON(w, struct{}{})

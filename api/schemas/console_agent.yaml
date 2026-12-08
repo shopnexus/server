@@ -539,3 +539,29 @@ AgentSecretValue:
       type: string
       writeOnly: true
       description: 8 bytes to 4KB.
+AgentCompact:
+  type: object
+  additionalProperties: false
+  properties:
+    focus:
+      type: string
+      maxLength: 2000
+      description: What the summary is to keep in full, such as "the refunds of order SN-7"; the rest is summed up as usual.
+AgentAside:
+  type: object
+  additionalProperties: false
+  required: [question]
+  properties:
+    question:
+      type: string
+      minLength: 1
+      maxLength: 8000
+AgentAsideAnswer:
+  type: object
+  additionalProperties: false
+  properties:
+    answer:
+      type: string
+    error:
+      type: string
+      description: Why the model gave no answer.

@@ -174,6 +174,115 @@ conversation:
           application/json:
             schema:
               $ref: "../schemas/error.yaml#/Error"
+conversationCompact:
+  parameters:
+    - $ref: "../parameters/common.yaml#/ConsoleCSRF"
+    - $ref: "../parameters/common.yaml#/AgentConversationID"
+  post:
+    operationId: compactConsoleAgentConversation
+    x-capability: none
+    x-uc: [UC-MOD-08]
+    summary: Sum up a conversation's history so far, to free the agent's context.
+    description: |
+      Opens a turn of the agent of the conversation's last turn that only
+      compacts: the model writes a summary, keeping in full what focus
+      names, and the marker joins the history; later turns start from it.
+      The console follows the turn as any other (compacting, compacted,
+      step, turn.finished). A history is also compacted by itself once it
+      nears the model's context.
+    tags: [console, internal]
+    security:
+      - consoleAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../schemas/console_agent.yaml#/AgentCompact"
+    responses:
+      "202":
+        description: The compaction's turn is running.
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/console_agent.yaml#/AgentTurnStarted"
+      "400":
+        $ref: "../responses/common.yaml#/BadRequest"
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "404":
+        $ref: "../responses/common.yaml#/AgentConversationNotFound"
+      "409":
+        description: "A turn is running (agent_turn_in_progress), the conversation has no turn or ends compacted (agent_nothing_to_compact), or its agent is turned off (ai_agent_disabled)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
+      "429":
+        description: "The member asked too much in a short time (agent_rate_limited)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
+      "503":
+        $ref: "../responses/common.yaml#/AgentUnavailable"
+conversationAside:
+  parameters:
+    - $ref: "../parameters/common.yaml#/ConsoleCSRF"
+    - $ref: "../parameters/common.yaml#/AgentConversationID"
+  post:
+    operationId: askConsoleAgentAside
+    x-capability: none
+    x-uc: [UC-MOD-08]
+    summary: Ask the agent a question aside of the conversation (/btw).
+    description: |
+      The model answers from the history in one call, with no tool, and
+      nothing joins the history: the console shows the answer apart and
+      keeps it nowhere. A turn running takes the question as it works and
+      goes on as it was; with none, the agent of the last turn answers.
+      A failed model call is the answer's error.
+    tags: [console, internal]
+    security:
+      - consoleAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../schemas/console_agent.yaml#/AgentAside"
+    responses:
+      "200":
+        description: The answer.
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/console_agent.yaml#/AgentAsideAnswer"
+      "400":
+        $ref: "../responses/common.yaml#/BadRequest"
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "404":
+        $ref: "../responses/common.yaml#/AgentConversationNotFound"
+      "409":
+        description: "The conversation has no turn yet (agent_conversation_empty), or its agent is turned off (ai_agent_disabled)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
+      "422":
+        description: "The question is empty once trimmed (agent_input_rejected)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
+      "429":
+        description: "The member asked too much in a short time (agent_rate_limited)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
+      "503":
+        $ref: "../responses/common.yaml#/AgentUnavailable"
 conversationSecrets:
   parameters:
     - $ref: "../parameters/common.yaml#/ConsoleCSRF"

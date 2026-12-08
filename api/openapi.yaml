@@ -515,6 +515,10 @@ paths:
     $ref: "paths/console_agent.yaml#/conversation"
   /v1/console/agent/conversations/{id}/turns:
     $ref: "paths/console_agent.yaml#/conversationTurns"
+  /v1/console/agent/conversations/{id}/compact:
+    $ref: "paths/console_agent.yaml#/conversationCompact"
+  /v1/console/agent/conversations/{id}/aside:
+    $ref: "paths/console_agent.yaml#/conversationAside"
   /v1/console/agent/conversations/{id}/secrets:
     $ref: "paths/console_agent.yaml#/conversationSecrets"
   /v1/console/agent/conversations/{id}/secrets/{name}:

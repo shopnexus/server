@@ -37,6 +37,14 @@ var (
 		"no such turn, or not one this member may open")
 	ErrTurnState = apperr.New(apperr.KindConflict, "agent_turn_state",
 		"the turn is not in a state that takes this: pause, stop and steer a running turn, resume the last one once it ended")
+	// ErrNothingToCompact refuses a compaction of a conversation with no
+	// turn yet, or whose history ends compacted.
+	ErrNothingToCompact = apperr.New(apperr.KindConflict, "agent_nothing_to_compact",
+		"the conversation has nothing to compact: no turn yet, or compacted since its last message")
+	// ErrConversationEmpty refuses a question aside of a conversation with
+	// no turn yet.
+	ErrConversationEmpty = apperr.New(apperr.KindConflict, "agent_conversation_empty",
+		"the conversation has no turn yet to ask about; write to the agent instead")
 	ErrForbidden = apperr.New(apperr.KindForbidden, "agent_forbidden",
 		"a conversation shared by every member is an admin's to rename or delete")
 	// ErrTitleInvalid refuses an empty title for a conversation.
