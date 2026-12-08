@@ -125,6 +125,19 @@ AgentMessage:
       description: The agent runtime wrote this user message, not a member, such as where the attached files are.
     meta:
       $ref: "#/AgentMessageMeta"
+    compaction:
+      type: object
+      additionalProperties: false
+      description: Set on a compaction's marker, the user message the model's requests start from once the history was summed up.
+      required: [number, summary]
+      properties:
+        number:
+          type: integer
+          minimum: 1
+          description: Counts the conversation's compactions, from 1.
+        summary:
+          type: string
+          description: What the model wrote of the part it summed up.
 AgentMessageMeta:
   type: object
   additionalProperties: false

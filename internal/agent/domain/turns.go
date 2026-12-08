@@ -61,6 +61,15 @@ type Message struct {
 	// message's files are; Meta is the server's own data on a member's.
 	Notice bool  `json:"notice,omitempty"`
 	Meta   *Meta `json:"meta,omitempty"`
+	// Compaction is set on a compaction's marker: requests start from it.
+	Compaction *Compaction `json:"compaction,omitempty"`
+}
+
+// Compaction is what the console shows of a compaction's marker; the
+// stored message keeps the runtime's whole record.
+type Compaction struct {
+	Number  int    `json:"number"`
+	Summary string `json:"summary"`
 }
 
 // ToolCall is a command the model ran in its sandbox.

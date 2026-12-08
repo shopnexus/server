@@ -52,6 +52,12 @@ func TestConsoleAgentCompactAndAside(t *testing.T) {
 			t.Errorf("no %s in %s", typ, events)
 		}
 	}
+	detail := expect[struct {
+		Messages []agentMessage `json:"messages"`
+	}](t, consoleCall(t, lan, "GET", base, nil), http.StatusOK)
+	if m := detail.Messages[len(detail.Messages)-1]; m.Compaction == nil || m.Compaction.Number != 1 || m.Compaction.Summary != "Tóm tắt: đơn SN-7" {
+		t.Fatalf("the conversation's last message %+v", m)
+	}
 	check(t, "a compaction right after one", compact(lan, ""), 409, "agent_nothing_to_compact")
 	check(t, "a focus too long", compact(lan, strings.Repeat("x", 2001)), 400, "")
 	check(t, "another member's conversation compacted", compact(hoa, ""), 404, "agent_conversation_not_found")
