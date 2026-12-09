@@ -3,7 +3,7 @@
 # cgo on and the runtime has glibc, the two libraries in /usr/local/lib and
 # ffmpeg. The models are not in the image: /fetch-models.sh fills /models.
 # The access log's country database is in the image, /geoip/country.mmdb.
-FROM golang:1.27.3-trixie AS build
+FROM golang:1.27.5-trixie AS build
 WORKDIR /src
 COPY . .
 # The module and build caches are cache mounts, kept between local builds
