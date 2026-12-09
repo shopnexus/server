@@ -336,6 +336,10 @@ Action:
         - ai.rotation
         - ai.budgets
         - ai.guardrails
+        - ai.skill_install
+        - ai.skill_remove
+        - ai.skill_enable
+        - ai.skill_disable
         - dashboard.floor
         - feedback.status
         - feedback.reply
@@ -349,7 +353,7 @@ Action:
       properties:
         kind:
           type: string
-          enum: [account, member, ticket, listing, ai_provider, ai_model, ai_agent, ai_settings, dashboard, feedback]
+          enum: [account, member, ticket, listing, ai_provider, ai_model, ai_agent, ai_settings, ai_skill, dashboard, feedback]
         id:
           type: string
           format: uuid

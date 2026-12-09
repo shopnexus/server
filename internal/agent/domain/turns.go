@@ -50,9 +50,11 @@ func StatusOf(stop, err string) string {
 // agent.Message as it travels in JSON. The server stores it whole and reads
 // only Role and Meta.
 type Message struct {
-	Role       string     `json:"role"`
-	Context    string     `json:"context,omitempty"`
-	Content    string     `json:"content,omitempty"`
+	Role    string `json:"role"`
+	Context string `json:"context,omitempty"`
+	Content string `json:"content,omitempty"`
+	// Skills are the skills a member chose for the message, by name.
+	Skills     []string   `json:"skills,omitempty"`
 	Reasoning  string     `json:"reasoning,omitempty"`
 	ToolCalls  []ToolCall `json:"tool_calls,omitempty"`
 	ToolCallID string     `json:"tool_call_id,omitempty"`

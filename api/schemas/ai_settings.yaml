@@ -643,3 +643,144 @@ AIGuardrails:
       description: >-
         Hide customers' phones, emails, bank account and ID numbers and street addresses from the console agents,
         which read each as a name such as PHONE_1 and may use it as $PHONE_1. On by default.
+AISkill:
+  type: object
+  additionalProperties: false
+  description: A skill installed for the org, which an admin turns on per console agent.
+  required:
+    [id, name, version, description, when, requires, source, digest, size_bytes, file_count, catalog_bytes, agents,
+     installed_at, updated_at]
+  properties:
+    id:
+      type: string
+      format: uuid
+    name:
+      type: string
+      description: As its SKILL.md gives it; a member chooses it in the ask box as /name.
+    version:
+      type: string
+      description: Its SKILL.md's metadata.version, or empty. The docs skill's is the start of its bundle's digest.
+    description:
+      type: string
+    when:
+      type: string
+      description: The line the agent chooses the skill by, its metadata.when or else its description.
+    requires:
+      type: array
+      description: The commands it needs beyond the agent runtime's own.
+      items:
+        type: string
+    source:
+      type: string
+      enum: [upload, docs]
+      description: upload is an admin's; docs is the built-in skill of the system's docs, which cannot be removed.
+    digest:
+      type: string
+      description: The sha256 of its bundle.
+    size_bytes:
+      type: integer
+      format: int64
+      description: Its bundle's size.
+    file_count:
+      type: integer
+    catalog_bytes:
+      type: integer
+      description: What its line takes of an agent's skill list.
+    agents:
+      type: array
+      description: The console agents that have it on.
+      items:
+        $ref: "#/AISkillAgent"
+    installed_by:
+      type: string
+      format: uuid
+      description: The admin who installed this version; none for the docs skill.
+    installed_at:
+      type: string
+      format: date-time
+    updated_at:
+      type: string
+      format: date-time
+      description: When this version came in; for the docs skill, when the docs last changed.
+AISkillAgent:
+  type: object
+  additionalProperties: false
+  required: [id, name]
+  properties:
+    id:
+      type: string
+      format: uuid
+    name:
+      type: string
+AISkillList:
+  type: object
+  additionalProperties: false
+  required: [items, catalog_max_bytes]
+  properties:
+    items:
+      type: array
+      description: By name.
+      items:
+        $ref: "#/AISkill"
+    catalog_max_bytes:
+      type: integer
+      description: The most an agent's skills may take of its skill list, all their catalog_bytes together.
+AISkillUpload:
+  type: object
+  additionalProperties: false
+  description: An uploaded skill kept for review, as it would be installed.
+  required:
+    [id, name, version, description, when, requires, skill_md, files, size_bytes, digest, catalog_bytes, uploaded_at]
+  properties:
+    id:
+      type: string
+      format: uuid
+    name:
+      type: string
+    version:
+      type: string
+    description:
+      type: string
+    when:
+      type: string
+    requires:
+      type: array
+      items:
+        type: string
+    skill_md:
+      type: string
+      description: The SKILL.md, as the agent reads it.
+    files:
+      type: array
+      description: Every file of the skill, by path.
+      items:
+        type: object
+        additionalProperties: false
+        required: [path, size_bytes]
+        properties:
+          path:
+            type: string
+          size_bytes:
+            type: integer
+            format: int64
+    size_bytes:
+      type: integer
+      format: int64
+    digest:
+      type: string
+    catalog_bytes:
+      type: integer
+    replaces:
+      type: object
+      additionalProperties: false
+      description: The installed skill of the same name, which installing replaces.
+      required: [id, version]
+      properties:
+        id:
+          type: string
+          format: uuid
+        version:
+          type: string
+    uploaded_at:
+      type: string
+      format: date-time

@@ -158,8 +158,18 @@ func (s *Agent) Ask(ctx context.Context, caller authn.ConsoleMember, conversatio
 	if err == nil {
 		decided, reported, err = s.decisions(ctx, c.ID)
 	}
+	var refs []api.Skill
 	if err == nil {
-		msg, _ := json.Marshal(domain.Message{Role: "user", Context: facts, Content: text, Meta: files.meta})
+		refs, err = s.fixSkills(ctx, &c, a)
+	}
+	if err == nil {
+		// /name words at the start choose the conversation's skills.
+		names := make([]string, 0, len(refs))
+		for _, r := range refs {
+			names = append(names, r.Name)
+		}
+		chosen, rest := client.ParseSlash(text, names)
+		msg, _ := json.Marshal(domain.Message{Role: "user", Context: facts, Content: rest, Skills: chosen, Meta: files.meta})
 		err = s.start(ctx, run{
 			turn: t, conversation: c, agent: a, route: route, token: token, first: []json.RawMessage{msg},
 			attachments: files.attachments, decisions: decided, reported: reported, by: caller.MemberID, resumed: false,

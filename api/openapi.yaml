@@ -589,6 +589,18 @@ paths:
     $ref: "paths/ai_settings.yaml#/agent"
   /v1/console/settings/agents/{id}/versions:
     $ref: "paths/ai_settings.yaml#/agentVersions"
+  /v1/console/settings/skills:
+    $ref: "paths/ai_settings.yaml#/skills"
+  /v1/console/settings/skills/uploads:
+    $ref: "paths/ai_settings.yaml#/skillUploads"
+  /v1/console/settings/skills/uploads/{id}:
+    $ref: "paths/ai_settings.yaml#/skillUpload"
+  /v1/console/settings/skills/uploads/{id}/install:
+    $ref: "paths/ai_settings.yaml#/skillUploadInstall"
+  /v1/console/settings/skills/{id}:
+    $ref: "paths/ai_settings.yaml#/skill"
+  /v1/console/settings/skills/{id}/agents/{agent_id}:
+    $ref: "paths/ai_settings.yaml#/skillAgent"
   /v1/console/settings/spend:
     $ref: "paths/ai_settings.yaml#/spend"
   /v1/console/settings/dashboards:

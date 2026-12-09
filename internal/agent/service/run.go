@@ -58,7 +58,8 @@ func (s *Agent) sees(ctx context.Context, a repository.Agent) bool {
 
 // start sends a run to the runtime over the conversation's history and
 // r.first, with the tools the turn may call, and the member's memory notes
-// on r.first's message when the agent keeps notes. A host the run's web
+// on r.first's message when the agent keeps notes, and the skills the
+// conversation was fixed with at its first turn. A host the run's web
 // searches found is reached without asking while the turn holds no
 // secret. Once the runtime takes
 // it, r.first joins the history and the run's stream is followed in the
@@ -82,6 +83,9 @@ func (s *Agent) start(ctx context.Context, r run) error {
 		return err
 	}
 	req.TurnID, req.Deadline, req.Workspace, req.Secrets = r.turn.ID.String(), r.turn.DeadlineAt, ws, secrets
+	if req.Skills, err = s.fixSkills(ctx, &r.conversation, r.agent); err != nil {
+		return err
+	}
 	req.Attachments, req.Decisions, req.Compact = r.attachments, r.decisions, r.compact
 	if r.agent.Runtime.Subagents {
 		req.Subagents = &api.Subagents{}
@@ -97,6 +101,9 @@ func (s *Agent) start(ctx context.Context, r run) error {
 		s.d.Tools(s.d.Ops.Granted(nonNil(r.turn.Capabilities), r.turn.Role), r.token, hide),
 		filesSource(func(ctx context.Context, in sendInput) (sentFile, error) { return s.sendFile(ctx, r.turn, in) }),
 	)
+	if len(req.Skills) > 0 {
+		sources = append(sources, s.skillURLs(req.Skills))
+	}
 	var found *webHosts
 	if r.agent.Runtime.WebSearch {
 		found = newWebHosts()

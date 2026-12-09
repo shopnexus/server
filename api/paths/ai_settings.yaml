@@ -540,3 +540,238 @@ dashboards:
         $ref: "../responses/common.yaml#/Unauthorized"
       "403":
         $ref: "../responses/common.yaml#/ConsoleForbidden"
+skills:
+  parameters:
+    - $ref: "../parameters/common.yaml#/ConsoleCSRF"
+  get:
+    operationId: listAISkills
+    x-capability: none
+    x-role: admin
+    x-uc: [UC-MOD-12]
+    summary: "The org's installed skills, each with the console agents that have it on. Admins only."
+    description: >-
+      The built-in docs skill (source docs) is the system's docs, which the server reads from the docs site every
+      hour. A skill costs an agent catalog_bytes of its skill list, which holds catalog_max_bytes.
+    tags: [console, internal]
+    security:
+      - consoleAuth: []
+    responses:
+      "200":
+        description: "Done."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/ai_settings.yaml#/AISkillList"
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "403":
+        $ref: "../responses/common.yaml#/ConsoleForbidden"
+skillUploads:
+  parameters:
+    - $ref: "../parameters/common.yaml#/ConsoleCSRF"
+  post:
+    operationId: uploadAISkill
+    x-capability: none
+    x-role: admin
+    x-uc: [UC-MOD-12]
+    summary: "Upload a skill for review: a folder as a zip, or one SKILL.md. Admins only."
+    description: |
+      The body is the file's bytes, at most 20 MB, sent as
+      application/octet-stream. The server reads the SKILL.md, packs the
+      skill and keeps it for review: nothing changes until it is installed.
+      A review not installed within 24 hours is deleted.
+    tags: [console, internal]
+    security:
+      - consoleAuth: []
+    parameters:
+      - name: name
+        in: query
+        required: true
+        description: The file's name; a name ending in .zip is read as a zip, any other as a SKILL.md.
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 255
+    requestBody:
+      required: true
+      content:
+        application/octet-stream:
+          schema:
+            type: string
+            format: binary
+    responses:
+      "201":
+        description: "Kept for review."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/ai_settings.yaml#/AISkillUpload"
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "403":
+        $ref: "../responses/common.yaml#/ConsoleForbidden"
+      "413":
+        description: "The file is over 20 MB, or unpacks to more than 64 MB or 1000 files (ai_skill_too_large)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
+      "422":
+        description: >-
+          The file is no skill (ai_skill_invalid: the message says why, such as a SKILL.md without a name), or its
+          name is a built-in skill's (ai_skill_built_in).
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
+skillUpload:
+  parameters:
+    - $ref: "../parameters/common.yaml#/ConsoleCSRF"
+    - $ref: "../parameters/common.yaml#/AISkillUploadID"
+  delete:
+    operationId: discardAISkillUpload
+    x-capability: none
+    x-role: admin
+    x-uc: [UC-MOD-12]
+    summary: "Discard an uploaded skill without installing it. Admins only."
+    tags: [console, internal]
+    security:
+      - consoleAuth: []
+    responses:
+      "204":
+        description: "Discarded."
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "403":
+        $ref: "../responses/common.yaml#/ConsoleForbidden"
+      "404":
+        $ref: "../responses/common.yaml#/AISkillUploadNotFound"
+skillUploadInstall:
+  parameters:
+    - $ref: "../parameters/common.yaml#/ConsoleCSRF"
+    - $ref: "../parameters/common.yaml#/AISkillUploadID"
+  post:
+    operationId: installAISkill
+    x-capability: none
+    x-role: admin
+    x-uc: [UC-MOD-12]
+    summary: "Install an uploaded skill for the org. Admins only; each install is a console action."
+    description: >-
+      A skill of a new name is on for no agent yet. One whose name is installed replaces it as a new version, on
+      for the same agents. Either counts from each conversation's next start: a conversation keeps the skills it
+      started with.
+    tags: [console, internal]
+    security:
+      - consoleAuth: []
+    responses:
+      "200":
+        description: "Installed."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/ai_settings.yaml#/AISkill"
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "403":
+        $ref: "../responses/common.yaml#/ConsoleForbidden"
+      "404":
+        $ref: "../responses/common.yaml#/AISkillUploadNotFound"
+skill:
+  parameters:
+    - $ref: "../parameters/common.yaml#/ConsoleCSRF"
+    - $ref: "../parameters/common.yaml#/AISkillID"
+  delete:
+    operationId: removeAISkill
+    x-capability: none
+    x-role: admin
+    x-uc: [UC-MOD-12]
+    summary: "Remove a skill from the org and every agent. Admins only; each removal is a console action."
+    description: "Conversations already started keep it. The built-in docs skill cannot be removed; turn it off per agent instead."
+    tags: [console, internal]
+    security:
+      - consoleAuth: []
+    responses:
+      "204":
+        description: "Removed."
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "403":
+        $ref: "../responses/common.yaml#/ConsoleForbidden"
+      "404":
+        $ref: "../responses/common.yaml#/AISkillNotFound"
+      "409":
+        description: "The skill is built in (ai_skill_built_in)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
+skillAgent:
+  parameters:
+    - $ref: "../parameters/common.yaml#/ConsoleCSRF"
+    - $ref: "../parameters/common.yaml#/AISkillID"
+    - name: agent_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  put:
+    operationId: enableAISkill
+    x-capability: none
+    x-role: admin
+    x-uc: [UC-MOD-12]
+    summary: "Turn a skill on for a console agent. Admins only; each change is a console action."
+    description: "It counts from the agent's next conversation. A skill already on answers as it is."
+    tags: [console, internal]
+    security:
+      - consoleAuth: []
+    responses:
+      "200":
+        description: "Done."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/ai_settings.yaml#/AISkill"
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "403":
+        $ref: "../responses/common.yaml#/ConsoleForbidden"
+      "404":
+        description: "No such skill (ai_skill_not_found), or no such console agent (ai_agent_not_found)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
+      "422":
+        description: "The agent's skill list would go past catalog_max_bytes (ai_skill_list_full)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
+  delete:
+    operationId: disableAISkill
+    x-capability: none
+    x-role: admin
+    x-uc: [UC-MOD-12]
+    summary: "Turn a skill off for a console agent. Admins only; each change is a console action."
+    description: "It counts from the agent's next conversation. A skill already off answers as it is."
+    tags: [console, internal]
+    security:
+      - consoleAuth: []
+    responses:
+      "200":
+        description: "Done."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/ai_settings.yaml#/AISkill"
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "403":
+        $ref: "../responses/common.yaml#/ConsoleForbidden"
+      "404":
+        description: "No such skill (ai_skill_not_found), or no such console agent (ai_agent_not_found)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"

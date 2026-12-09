@@ -75,6 +75,23 @@ AgentConversationDetail:
       type: array
       items:
         $ref: "#/AgentTurn"
+    skills:
+      type: array
+      description: >-
+        The skills the conversation's agents may use, fixed at its first turn; none before it, when the agent's own
+        skills apply (ConsoleAgent.skills). A member chooses one as /name at the start of a message.
+      items:
+        $ref: "#/AgentSkillRef"
+AgentSkillRef:
+  type: object
+  additionalProperties: false
+  required: [name, when]
+  properties:
+    name:
+      type: string
+    when:
+      type: string
+      description: When the agent uses it.
 AgentMessage:
   type: object
   additionalProperties: false
@@ -100,6 +117,11 @@ AgentMessage:
       type: string
     content:
       type: string
+    skills:
+      type: array
+      description: On a member's message, the skills chosen for it as /name words at its start, which content no longer holds.
+      items:
+        type: string
     reasoning:
       type: string
     tool_calls:
@@ -323,7 +345,7 @@ AgentSteer:
 ConsoleAgent:
   type: object
   additionalProperties: false
-  required: [id, name, icon, purpose, default]
+  required: [id, name, icon, purpose, default, skills]
   properties:
     id:
       type: string
@@ -337,15 +359,23 @@ ConsoleAgent:
     default:
       type: boolean
       description: The agent a question goes to when it names none.
+    skills:
+      type: array
+      description: The skills the agent has on, which a new conversation with it starts with.
+      items:
+        $ref: "#/AgentSkillRef"
 ConsoleAgentList:
   type: object
   additionalProperties: false
-  required: [items]
+  required: [items, docs_url]
   properties:
     items:
       type: array
       items:
         $ref: "#/ConsoleAgent"
+    docs_url:
+      type: string
+      description: The docs site's public address; an answer's links under it are pages of the docs skill.
 AgentRunEvent:
   type: object
   description: |

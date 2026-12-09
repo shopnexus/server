@@ -62,6 +62,7 @@ type stubTurn struct {
 	Subagents    bool
 	MemoryTool   bool
 	Guard        bool // the turn asks the server to check what its model reads
+	Skills       []api.Skill
 	Steers       []stubControl
 
 	id      string
@@ -173,6 +174,7 @@ type stubTurnRequest struct {
 	Temperature *float64        `json:"temperature"`
 	Subagents   json.RawMessage `json:"subagents"`
 	MemoryTool  bool            `json:"memory_tool"`
+	Skills      []api.Skill     `json:"skills"`
 	Workspace   *struct {
 		From *struct {
 			Version string `json:"version"`
@@ -204,6 +206,7 @@ type agentMessage struct {
 	Notice  bool            `json:"notice,omitempty"`
 	Meta    json.RawMessage `json:"meta,omitempty"`
 	Memory  []stubNote      `json:"memory,omitempty"`
+	Skills  []string        `json:"skills,omitempty"`
 	// Compaction marks a compaction's marker.
 	Compaction *struct {
 		Number  int    `json:"number"`
@@ -426,8 +429,8 @@ func (a *stubAgent) serveTurn(w http.ResponseWriter, r *http.Request, req stubTu
 		history = append(history, m)
 	}
 	script := ""
-	for _, m := range slices.Backward(history) {
-		if m.Role == "user" && m.Content != "" {
+	for i := range slices.Backward(history) {
+		if m := &history[i]; m.Role == "user" && m.Content != "" {
 			script = strings.TrimSpace(m.Content)
 			break
 		}
@@ -469,6 +472,7 @@ func (a *stubAgent) serveTurn(w http.ResponseWriter, r *http.Request, req stubTu
 	t.Vision, t.Attachments, t.Decisions = req.Vision, req.Attachments, req.Decisions
 	t.Effort, t.Temperature, t.Subagents = req.Effort, req.Temperature, len(req.Subagents) > 0 && string(req.Subagents) != "null"
 	t.MemoryTool, t.Guard = req.MemoryTool, len(req.Guard) > 0 && string(req.Guard) != "null"
+	t.Skills = req.Skills
 	t.Compact, t.Aside, t.Egress = nil, "", req.Egress
 	if req.Compact != nil {
 		t.Compact = &req.Compact.Focus

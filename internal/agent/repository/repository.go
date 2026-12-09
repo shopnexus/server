@@ -11,6 +11,8 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/den-agent/den/api"
+
 	"github.com/shopnexus/server/internal/agent/domain"
 	"github.com/shopnexus/server/internal/platform/audit"
 )
@@ -73,6 +75,9 @@ type Conversation struct {
 	// RequestKey is the creator's Idempotency-Key, kept for a conversation
 	// without a subject.
 	RequestKey *uuid.UUID
+	// Skills are the skills its turns send, fixed at its first turn; nil
+	// before it.
+	Skills *[]api.Skill
 }
 
 // Message is an agent_messages row: Body is a domain.Message as JSON.

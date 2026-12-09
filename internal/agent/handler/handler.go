@@ -84,6 +84,13 @@ func (h *Handler) Register(r *httpx.Router, moderator, admin func(http.Handler) 
 	adm("GET /v1/console/settings/agents/activity", h.AgentActivity)
 	adm("GET /v1/console/settings/guardrails", h.Guardrails)
 	adm("PUT /v1/console/settings/guardrails", h.SetGuardrails)
+	adm("GET /v1/console/settings/skills", h.ListSkills)
+	adm("POST /v1/console/settings/skills/uploads", h.UploadSkill)
+	adm("DELETE /v1/console/settings/skills/uploads/{id}", h.DiscardSkillUpload)
+	adm("POST /v1/console/settings/skills/uploads/{id}/install", h.InstallSkill)
+	adm("DELETE /v1/console/settings/skills/{id}", h.RemoveSkill)
+	adm("PUT /v1/console/settings/skills/{id}/agents/{agent_id}", h.EnableSkill)
+	adm("DELETE /v1/console/settings/skills/{id}/agents/{agent_id}", h.DisableSkill)
 }
 
 // items is a list response, {items}.

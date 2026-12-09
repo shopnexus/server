@@ -21,6 +21,8 @@ const (
 	JobFiles    = "files"   // delete the files no conversation holds
 	// JobWorkspaces deletes the saved workspaces no conversation holds.
 	JobWorkspaces = "workspaces"
+	JobDocs       = "docs"   // write the docs skill anew when the docs changed
+	JobSkills     = "skills" // delete old skill uploads and unnamed bundles
 )
 
 // Jobs runs the agent's periodic jobs. Every replica sends each one keyed
@@ -56,6 +58,10 @@ func (w Jobs) Run(ctx restate.Context, job string) error {
 		run = w.Agent.SweepFiles
 	case JobWorkspaces:
 		run = w.Agent.SweepWorkspaces
+	case JobDocs:
+		run = w.Agent.SyncDocs
+	case JobSkills:
+		run = w.Agent.SweepSkills
 	default:
 		//nolint:wrapcheck // Restate must receive the terminal error itself
 		return restate.TerminalErrorf("no agent job %q", job)

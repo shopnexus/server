@@ -139,3 +139,15 @@ AISettingsRefused:
     application/json:
       schema:
         $ref: "../schemas/error.yaml#/Error"
+AISkillNotFound:
+  description: "No such skill (ai_skill_not_found)."
+  content:
+    application/json:
+      schema:
+        $ref: "../schemas/error.yaml#/Error"
+AISkillUploadNotFound:
+  description: "No such upload: it was installed, discarded or is over 24 hours old (ai_skill_upload_not_found)."
+  content:
+    application/json:
+      schema:
+        $ref: "../schemas/error.yaml#/Error"

@@ -198,6 +198,20 @@ AIAgentID:
   schema:
     type: string
     format: uuid
+AISkillID:
+  name: id
+  in: path
+  required: true
+  schema:
+    type: string
+    format: uuid
+AISkillUploadID:
+  name: id
+  in: path
+  required: true
+  schema:
+    type: string
+    format: uuid
 MonitoringWindow:
   name: window
   in: query

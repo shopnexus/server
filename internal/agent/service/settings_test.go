@@ -72,6 +72,7 @@ VALUES (@id, @email, 'Minh', 'admin', 'active', 'x', false, 1, 0, @at, @at, @id)
 	f := newBifrost(t)
 	s := service.New(service.Deps{
 		Settings: repository.NewSettings(db), Conversations: repository.NewConversations(db, slog.New(slog.DiscardHandler)),
+		Skills:  repository.NewSkills(db),
 		Ops:     catalog(t),
 		Gateway: f.Admin(), Ring: bifrost.NewRing(f.Admin(), time.Now),
 		Console: members{list: []consolesvc.MemberView{
@@ -359,7 +360,7 @@ VALUES (@id, 5, 'Stray.', now())`, pgx.StrictNamedArgs{"id": domain.ConsoleAssis
 	}
 
 	picks, err := s.ConsoleAgents(ctx)
-	if err != nil || len(picks) != 2 || !slices.ContainsFunc(picks, func(p service.ConsoleAgent) bool { return p.Default }) {
+	if err != nil || len(picks.Items) != 2 || !slices.ContainsFunc(picks.Items, func(p service.ConsoleAgent) bool { return p.Default }) {
 		t.Fatalf("the agents a member picks %+v %v", picks, err)
 	}
 	if _, err = s.UpdateAgent(ctx, admin, domain.ConsoleAssistant, service.AgentPatch{Enabled: new(false)}); err != nil {

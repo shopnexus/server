@@ -25,6 +25,8 @@ type ConversationDetail struct {
 
 	Messages []Message `json:"messages"`
 	Turns    []Turn    `json:"turns"`
+	// Skills are those fixed at its first turn; none before it.
+	Skills []SkillRef `json:"skills,omitempty"`
 }
 
 // Message is the AgentMessage schema: a domain.Message with its place,

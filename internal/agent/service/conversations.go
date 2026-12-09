@@ -95,6 +95,9 @@ func (s *Agent) Conversation(ctx context.Context, caller authn.ConsoleMember, id
 		return ConversationDetail{}, fmt.Errorf("read the conversation's sent files: %w", err)
 	}
 	out := ConversationDetail{Conversation: conversationView(c), Messages: make([]Message, 0, len(msgs)), Turns: make([]Turn, 0, len(turns))}
+	if c.Skills != nil {
+		out.Skills = skillRefs(*c.Skills)
+	}
 	var seen []agent.Note // the notes the model went by, for what a memory update forgot
 	for _, m := range msgs {
 		v := Message{Seq: m.Seq, TurnID: m.TurnID}

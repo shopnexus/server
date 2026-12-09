@@ -178,8 +178,9 @@ type Service interface {
 	Approve(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID, replay Replay) (Approval, error)
 	Reject(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID) (Approval, error)
 
-	// ConsoleAgents lists the console agents a member may pick.
-	ConsoleAgents(ctx context.Context) ([]ConsoleAgent, error)
+	// ConsoleAgents lists the console agents a member may pick, each with
+	// its skills, and the docs site's address.
+	ConsoleAgents(ctx context.Context) (ConsoleAgentList, error)
 
 	// The AI settings, an admin's. Each change is a console action.
 
@@ -244,6 +245,22 @@ type Service interface {
 	// UC-MOD-12 · UC-SHR-02
 	Guardrails(ctx context.Context) (Guardrails, error)
 	SetGuardrails(ctx context.Context, caller authn.ConsoleMember, in Guardrails) (Guardrails, error)
+	// Skills lists the org's skills. UploadSkill keeps a skill an admin
+	// uploads for review; DiscardSkillUpload drops it and InstallSkill
+	// installs it. RemoveSkill removes an uploaded skill, and
+	// SetAgentSkill turns one on or off for a console agent.
+	//
+	// UC-MOD-12 · UC-SHR-02
+	Skills(ctx context.Context) (SkillList, error)
+	UploadSkill(ctx context.Context, caller authn.ConsoleMember, file string, body io.Reader) (SkillUploadView, error)
+	DiscardSkillUpload(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID) error
+	InstallSkill(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID) (SkillView, error)
+	RemoveSkill(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID) error
+	SetAgentSkill(ctx context.Context, caller authn.ConsoleMember, skill, agent uuid.UUID, on bool) (SkillView, error)
+	// SyncDocs writes the docs skill anew when the docs site changed.
+	SyncDocs(ctx context.Context) error
+	// SweepSkills deletes the old uploads and the bundles nothing names.
+	SweepSkills(ctx context.Context) error
 	// RevealHidden reads a personal value the guard hid from a
 	// conversation's agent, for a member who may open it.
 	//
@@ -290,6 +307,7 @@ type Deps struct {
 	Guard         repository.Guard
 	Egress        repository.Egress
 	Memory        repository.Memory
+	Skills        repository.Skills
 	// Box seals the conversations' secrets and hidden values; GuardKey
 	// keys the hidden values' digests.
 	Box      Sealer
@@ -325,8 +343,12 @@ type Deps struct {
 	Tools func(ops []domain.Operation, token string, hide HideResult) *client.Source
 	// Web searches the web for a turn whose agent has web search.
 	Web WebSearch
-	Now func() time.Time
-	Log *slog.Logger
+	// Docs reads the docs site, which the docs skill is written from, on
+	// the internal network; DocsPublicURL is its address the skill links.
+	Docs          DocsSite
+	DocsPublicURL string
+	Now           func() time.Time
+	Log           *slog.Logger
 }
 
 // WebSearch searches the web (searxng.Client).

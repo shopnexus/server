@@ -117,6 +117,8 @@ func required() map[string]string {
 		"TRUST_SCAM_CHECKS":            "on",
 		"AGENT_URL":                    "http://agent.example.test:8080",
 		"SEARXNG_URL":                  "http://searxng.example.test:8080",
+		"DOCS_URL":                     "http://docs.example.test",
+		"DOCS_PUBLIC_URL":              "https://docs.example.test",
 		"MONITORING_METRICS_URL":       "http://lgtm.example.test:9090",
 		"MONITORING_LOGS_URL":          "",
 		"FCM_CREDENTIALS":              "",
@@ -228,6 +230,7 @@ func TestLoadAllSet(t *testing.T) {
 		},
 		Agent: AgentConfig{
 			RuntimeURL: "http://agent.example.test:8080", SearchURL: "http://searxng.example.test:8080",
+			DocsURL: "http://docs.example.test", DocsPublicURL: "https://docs.example.test",
 		}, Monitoring: MonitoringConfig{MetricsURL: "http://lgtm.example.test:9090", LogsURL: ""},
 
 		Firebase: FirebaseConfig{

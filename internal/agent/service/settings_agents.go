@@ -73,17 +73,29 @@ func (s *Agent) agentView(ctx context.Context, a repository.Agent) AgentView {
 
 // ConsoleAgents lists the console agents a member may pick: those turned
 // on, the Console assistant marked as the default.
-func (s *Agent) ConsoleAgents(ctx context.Context) ([]ConsoleAgent, error) {
+func (s *Agent) ConsoleAgents(ctx context.Context) (ConsoleAgentList, error) {
 	rows, err := s.d.Settings.Agents(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list the agents: %w", err)
+		return ConsoleAgentList{}, fmt.Errorf("list the agents: %w", err)
 	}
-	out := []ConsoleAgent{}
+	skills, err := s.d.Skills.Skills(ctx)
+	if err != nil {
+		return ConsoleAgentList{}, fmt.Errorf("list the skills: %w", err)
+	}
+	on := map[uuid.UUID][]SkillRef{}
+	for i := range skills {
+		x := &skills[i]
+		for _, a := range x.Agents {
+			on[a.ID] = append(on[a.ID], SkillRef{Name: x.Name, When: x.When})
+		}
+	}
+	out := ConsoleAgentList{Items: []ConsoleAgent{}, DocsURL: s.d.DocsPublicURL}
 	for i := range rows {
 		a := &rows[i]
 		if a.Kind == domain.AgentConsole && a.Enabled {
-			out = append(out, ConsoleAgent{
+			out.Items = append(out.Items, ConsoleAgent{
 				ID: a.ID, Name: a.Name, Icon: a.Icon, Purpose: a.Purpose, Default: a.ID == domain.ConsoleAssistant,
+				Skills: nonNil(on[a.ID]),
 			})
 		}
 	}

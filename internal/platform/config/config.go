@@ -298,6 +298,11 @@ type AgentConfig struct {
 	// SearchURL is SEARXNG_URL, the SearXNG instance on the internal
 	// network that a console agent's web search asks.
 	SearchURL string
+	// DocsURL is DOCS_URL, the docs site on the internal network, which
+	// the docs skill is read from; DocsPublicURL is DOCS_PUBLIC_URL, its
+	// address for people, which the skill's answers link.
+	DocsURL       string
+	DocsPublicURL string
 }
 
 // MonitoringConfig says where module monitoring reads the stack's
@@ -713,6 +718,7 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		},
 		Agent: AgentConfig{
 			RuntimeURL: need("AGENT_URL"), SearchURL: need("SEARXNG_URL"),
+			DocsURL: need("DOCS_URL"), DocsPublicURL: need("DOCS_PUBLIC_URL"),
 		},
 		Monitoring: MonitoringConfig{
 			MetricsURL: set("MONITORING_METRICS_URL"), LogsURL: set("MONITORING_LOGS_URL"),

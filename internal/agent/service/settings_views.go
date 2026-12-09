@@ -229,4 +229,14 @@ type ConsoleAgent struct {
 	Icon    string    `json:"icon"`
 	Purpose string    `json:"purpose"`
 	Default bool      `json:"default"`
+	// Skills are those it has on, which its new conversations start with.
+	Skills []SkillRef `json:"skills"`
+}
+
+// ConsoleAgentList is the ConsoleAgentList schema.
+type ConsoleAgentList struct {
+	Items []ConsoleAgent `json:"items"`
+	// DocsURL is the docs site's public address, which the docs skill's
+	// answers link under.
+	DocsURL string `json:"docs_url"`
 }

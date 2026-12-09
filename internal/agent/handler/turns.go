@@ -74,8 +74,8 @@ func (h *Handler) Events(w http.ResponseWriter, r *http.Request) {
 
 // ConsoleAgents serves GET /v1/console/agents.
 func (h *Handler) ConsoleAgents(w http.ResponseWriter, r *http.Request) {
-	httpx.ServeConsole(w, r, h.log, http.StatusOK, func(_ authn.ConsoleMember, _ httpx.None) (items[service.ConsoleAgent], error) {
-		return listOf(h.svc.ConsoleAgents(r.Context()))
+	httpx.ServeConsole(w, r, h.log, http.StatusOK, func(_ authn.ConsoleMember, _ httpx.None) (service.ConsoleAgentList, error) {
+		return h.svc.ConsoleAgents(r.Context())
 	})
 }
 

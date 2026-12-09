@@ -31,6 +31,7 @@ import (
 	"github.com/shopnexus/server/internal/platform/objectstore"
 	"github.com/shopnexus/server/internal/platform/secret"
 	"github.com/shopnexus/server/internal/provider/bifrost"
+	"github.com/shopnexus/server/internal/provider/docsite"
 	"github.com/shopnexus/server/internal/provider/searxng"
 	shippingsvc "github.com/shopnexus/server/internal/shipping/service"
 	supportsvc "github.com/shopnexus/server/internal/support/service"
@@ -49,6 +50,8 @@ const (
 	missGap = time.Minute
 	// searchFor is how long a turn's web search may take.
 	searchFor = 10 * time.Second
+	// docsReadFor is how long one read of the docs site may take.
+	docsReadFor = 30 * time.Second
 )
 
 // periodic are the agent's jobs, each with its period.
@@ -61,6 +64,8 @@ var periodic = []struct {
 	{worker.JobFiles, sweepEvery},
 	{worker.JobWorkspaces, sweepEvery},
 	{worker.JobGateway, service.ReconcileEvery},
+	{worker.JobDocs, sweepEvery},
+	{worker.JobSkills, sweepEvery},
 }
 
 // Settings is what agent's Mount takes beyond module.Deps.
@@ -118,7 +123,7 @@ func Mount(d module.Deps, s Settings, moderator, admin func(http.Handler) http.H
 		Files: repository.NewFiles(d.Pool), Workspaces: repository.NewWorkspaces(d.Pool), Objects: s.Store,
 		Secrets: repository.NewSecrets(d.Pool), Box: s.Secrets, Egress: repository.NewEgress(d.Pool),
 		Guard: repository.NewGuard(d.Pool), GuardKey: s.GuardKey,
-		Memory:  repository.NewMemory(d.Pool),
+		Memory: repository.NewMemory(d.Pool), Skills: repository.NewSkills(d.Pool),
 		Gateway: s.Gateway, Ring: s.Ring,
 		Console: consoles, Accounts: accounts, Catalog: catalog, Deals: deals, Shipping: shipping, Support: support, Trust: trust,
 		TextMin: s.TextMin, PhotoMin: s.PhotoMin,
@@ -126,9 +131,11 @@ func Mount(d module.Deps, s Settings, moderator, admin func(http.Handler) http.H
 		Tools: func(ops []domain.Operation, token string, hide service.HideResult) *client.Source {
 			return h.Tools(ops, token, hide)
 		},
-		Web: searxng.Client{URL: s.Config.SearchURL, HTTP: httpx.NewClient(searchFor)},
-		Now: d.Now,
-		Log: d.Log,
+		Web:           searxng.Client{URL: s.Config.SearchURL, HTTP: httpx.NewClient(searchFor)},
+		Docs:          docsite.Client{URL: s.Config.DocsURL, HTTP: httpx.NewClient(docsReadFor)},
+		DocsPublicURL: s.Config.DocsPublicURL,
+		Now:           d.Now,
+		Log:           d.Log,
 	})
 	h = handler.New(svc, d.Log)
 	h.Register(d.Router, moderator, admin)
