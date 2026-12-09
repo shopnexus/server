@@ -712,7 +712,7 @@ AgentEgressAsk:
     scope:
       type: string
       enum: [once, conversation]
-      description: How long an allowed host is allowed; once holds for the rest of the turn.
+      description: How long an allowed host is allowed; once holds for the rest of the turn, until the turn holds a new secret.
     reason:
       type: string
       description: Why it was declined or expired, as the agent reads it; for a host the server allowed, why.
