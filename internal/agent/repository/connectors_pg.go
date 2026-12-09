@@ -202,5 +202,5 @@ func (s pgConnectors) DeleteConnector(ctx context.Context, id uuid.UUID, e func(
 }
 
 func (s pgConnectors) SetAgentConnector(ctx context.Context, agent, connector uuid.UUID, on bool, e audit.Entry) (bool, error) {
-	return setAgentLink(ctx, s.db, "connector", "agent_connectors", "ai_agent_connectors", "connector_id", agent, connector, on, e)
+	return setAgentLink(ctx, s.db, "connector", "agent_connectors", "ai_agent_connectors", "connector_id", agent, connector, on, nil, e)
 }

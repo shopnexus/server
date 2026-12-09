@@ -20,6 +20,10 @@ import (
 // plugin has: a turn holds both in one place.
 var ErrNameTaken = errors.New("agent repository: a skill or a plugin has the name")
 
+// ErrContextFull is an agent whose plugins' accepted context would pass
+// a turn's.
+var ErrContextFull = errors.New("agent repository: the plugins' context is full")
+
 // Marketplace is an agent_plugin_marketplaces row.
 type Marketplace struct {
 	ID          uuid.UUID
@@ -84,13 +88,17 @@ type Plugin struct {
 	Hosts       []string
 	Settings    []SettingValue
 	ContextOn   []string
-	Secrets     []PluginSecret
-	InstalledBy uuid.UUID
-	InstalledAt time.Time
-	UpdatedBy   *uuid.UUID
-	UpdatedAt   time.Time
-	WriteID     uuid.UUID
-	Agents      []SkillAgent
+	// CatalogBytes and ContextBytes are what it takes of an agent's skill
+	// list and of a turn's context, its accepted context.
+	CatalogBytes int
+	ContextBytes int
+	Secrets      []PluginSecret
+	InstalledBy  uuid.UUID
+	InstalledAt  time.Time
+	UpdatedBy    *uuid.UUID
+	UpdatedAt    time.Time
+	WriteID      uuid.UUID
+	Agents       []SkillAgent
 }
 
 // SettingValue is the value an admin gave a plugin's setting.
@@ -141,19 +149,23 @@ type Plugins interface { //nolint:interfacebloat // module agent's one store of 
 	// agents. Its secrets become p's, and its connectors exactly those
 	// given, by source. It deletes the review. ErrNotFound when the review
 	// is gone; ErrConflict when the plugin of the name changed; ErrTaken
-	// when another's connector has a source; ErrNameTaken on a skill's name.
-	Install(ctx context.Context, review uuid.UUID, p Plugin, readWriteID *uuid.UUID, connectors []Connector, e audit.Entry) error
+	// when another's connector has a source; ErrNameTaken on a skill's name;
+	// ErrFull or ErrContextFull when an agent with it on would pass budget.
+	Install(ctx context.Context, review uuid.UUID, p Plugin, readWriteID *uuid.UUID, connectors []Connector, budget Budget,
+		e audit.Entry) error
 	// SavePlugin writes p's hosts, settings, contexts and secrets over the
 	// row read with readWriteID, and connectors, p's, as they were probed
-	// anew; ErrConflict when it changed or is gone.
-	SavePlugin(ctx context.Context, p Plugin, readWriteID uuid.UUID, connectors []Connector, e audit.Entry) error
+	// anew; ErrConflict when it changed or is gone; ErrContextFull when an
+	// agent with it on would pass budget's context.
+	SavePlugin(ctx context.Context, p Plugin, readWriteID uuid.UUID, connectors []Connector, budget Budget, e audit.Entry) error
 	// RemovePlugin deletes one, its connectors with it, and the entry e
 	// makes of it; ErrNotFound.
 	RemovePlugin(ctx context.Context, id uuid.UUID, e func(Plugin) audit.Entry) error
 	// SetAgentPlugin turns a plugin on or off for a console agent and says
 	// whether that changed anything; the entry is written on a change.
-	// ErrNoAgent, or ErrNotFound for the plugin.
-	SetAgentPlugin(ctx context.Context, agent, plugin uuid.UUID, on bool, e audit.Entry) (bool, error)
+	// ErrNoAgent, or ErrNotFound for the plugin; on refuses ErrFull or
+	// ErrContextFull past budget, its skills and plugins together.
+	SetAgentPlugin(ctx context.Context, agent, plugin uuid.UUID, on bool, budget Budget, e audit.Entry) (bool, error)
 	// Sweep deletes the reviews made before reviews, then the bundles kept
 	// before bundles that nothing names, as Skills.Sweep does.
 	Sweep(ctx context.Context, reviews, bundles time.Time, drop func(context.Context, string) error) ([]string, error)
@@ -299,7 +311,7 @@ func (s pgPlugins) DeleteReview(ctx context.Context, id uuid.UUID) error {
 }
 
 const pluginColumns = `p.id, p.name, p.plugin_version, p.description, p.digest, p.size_bytes, p.file_count, p.plugin,
-    p.plugin_source, p.allowed_hosts, p.setting_values, p.context_on,
+    p.plugin_source, p.allowed_hosts, p.setting_values, p.context_on, p.catalog_bytes, p.context_bytes,
     COALESCE((SELECT jsonb_agg(jsonb_build_object('name', x.name, 'sealed', encode(x.value_sealed, 'base64'),
         'hint', x.value_hint) ORDER BY x.name) FROM agent_plugin_secrets AS x WHERE x.plugin_id = p.id), '[]'),
     p.installed_by, p.installed_at, p.updated_by, p.updated_at, p.write_id,
@@ -309,7 +321,7 @@ const pluginColumns = `p.id, p.name, p.plugin_version, p.description, p.digest, 
 func scanPlugin(r pgx.CollectableRow) (Plugin, error) {
 	var p Plugin
 	return p, scanned(r.Scan(&p.ID, &p.Name, &p.Version, &p.Description, &p.Digest, &p.SizeBytes, &p.FileCount, &p.Plugin,
-		&p.Origin, &p.Hosts, &p.Settings, &p.ContextOn, &p.Secrets, &p.InstalledBy, &p.InstalledAt, &p.UpdatedBy,
+		&p.Origin, &p.Hosts, &p.Settings, &p.ContextOn, &p.CatalogBytes, &p.ContextBytes, &p.Secrets, &p.InstalledBy, &p.InstalledAt, &p.UpdatedBy,
 		&p.UpdatedAt, &p.WriteID, &p.Agents))
 }
 
@@ -357,7 +369,8 @@ func pluginArgs(p Plugin) pgx.StrictNamedArgs {
 	return pgx.StrictNamedArgs{
 		"id": p.ID, "name": p.Name, "version": p.Version, "description": p.Description, "digest": p.Digest,
 		"size": p.SizeBytes, "files": p.FileCount, "plugin": p.Plugin, "source": p.Origin, "hosts": nonNil(p.Hosts),
-		"settings": nonNil(p.Settings), "context_on": nonNil(p.ContextOn), "installed_by": p.InstalledBy,
+		"settings": nonNil(p.Settings), "context_on": nonNil(p.ContextOn), "catalog_bytes": p.CatalogBytes,
+		"context_bytes": p.ContextBytes, "installed_by": p.InstalledBy,
 		"installed_at": p.InstalledAt, "updated_by": p.UpdatedBy, "updated_at": p.UpdatedAt, "write_id": p.WriteID,
 	}
 }
@@ -375,7 +388,7 @@ SELECT @plugin, n, v, h FROM unnest(@names::text[], @sealed::bytea[], @hints::te
 }
 
 func (s pgPlugins) Install(ctx context.Context, review uuid.UUID, p Plugin, readWriteID *uuid.UUID, connectors []Connector,
-	e audit.Entry,
+	budget Budget, e audit.Entry,
 ) error {
 	return inTx(ctx, s.db, "install agent plugin", func(tx pgx.Tx) error {
 		var name string
@@ -384,6 +397,12 @@ func (s pgPlugins) Install(ctx context.Context, review uuid.UUID, p Plugin, read
 			return ErrNotFound
 		} else if err != nil {
 			return fmt.Errorf("delete the review: %w", err)
+		}
+		if err := lockName(ctx, tx, p.Name); err != nil {
+			return err
+		}
+		if err := lockPluginAgents(ctx, tx, p.ID); err != nil {
+			return err
 		}
 		var clash bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM agent_skills WHERE name = @name)`,
@@ -395,14 +414,16 @@ func (s pgPlugins) Install(ctx context.Context, review uuid.UUID, p Plugin, read
 		}
 		args := pluginArgs(p)
 		q := `INSERT INTO agent_plugins (id, name, plugin_version, description, digest, size_bytes, file_count, plugin,
-    plugin_source, allowed_hosts, setting_values, context_on, installed_by, installed_at, updated_by, updated_at, write_id)
+    plugin_source, allowed_hosts, setting_values, context_on, catalog_bytes, context_bytes, installed_by, installed_at,
+    updated_by, updated_at, write_id)
 VALUES (@id, @name, @version, @description, @digest, @size, @files, @plugin, @source, @hosts, @settings, @context_on,
-    @installed_by, @installed_at, @updated_by, @updated_at, @write_id)
+    @catalog_bytes, @context_bytes, @installed_by, @installed_at, @updated_by, @updated_at, @write_id)
 ON CONFLICT DO NOTHING`
 		if readWriteID != nil {
 			q = `UPDATE agent_plugins SET plugin_version = @version, description = @description, digest = @digest,
     size_bytes = @size, file_count = @files, plugin = @plugin, plugin_source = @source, allowed_hosts = @hosts,
-    setting_values = @settings, context_on = @context_on, installed_by = @installed_by, installed_at = @installed_at,
+    setting_values = @settings, context_on = @context_on, catalog_bytes = @catalog_bytes,
+    context_bytes = @context_bytes, installed_by = @installed_by, installed_at = @installed_at,
     updated_by = @updated_by, updated_at = @updated_at, write_id = @write_id
 WHERE id = @id AND name = @name AND write_id = @read_write_id`
 			args["read_write_id"] = *readWriteID
@@ -412,8 +433,30 @@ WHERE id = @id AND name = @name AND write_id = @read_write_id`
 		queueSecrets(b, p.ID, p.Secrets)
 		queueConnectors(b, p.ID, connectors)
 		audit.Queue(b, e)
-		return tx.SendBatch(ctx, b).Close()
+		if err := tx.SendBatch(ctx, b).Close(); err != nil {
+			return err //nolint:wrapcheck // inTx wraps it
+		}
+		// A new version must still fit each agent that has it on.
+		return overBudget(ctx, tx, pluginAgents, pgx.StrictNamedArgs{"plugin": p.ID}, budget)
 	})
+}
+
+// pluginAgents is the agents that have the plugin @plugin on.
+const pluginAgents = `SELECT agent_id FROM ai_agent_plugins WHERE plugin_id = @plugin`
+
+// lockPluginAgents locks the agents with the plugin id on, as a turn-on
+// does, so the sums of their lists hold until commit.
+func lockPluginAgents(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
+	rows, err := tx.Query(ctx, `SELECT a.id FROM ai_agents AS a WHERE a.id IN (`+pluginAgents+`) ORDER BY a.id FOR UPDATE OF a`,
+		pgx.StrictNamedArgs{"plugin": id})
+	if err != nil {
+		return fmt.Errorf("lock the plugin's agents: %w", err)
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return fmt.Errorf("lock the plugin's agents: %w", err)
+	}
+	return nil
 }
 
 // queueConnectors queues making connectors the plugin's: others of it are
@@ -443,22 +486,31 @@ WHERE agent_connectors.plugin_id = excluded.plugin_id`, args).Fn = postgres.Exec
 	}
 }
 
-func (s pgPlugins) SavePlugin(ctx context.Context, p Plugin, readWriteID uuid.UUID, connectors []Connector, e audit.Entry) error {
+func (s pgPlugins) SavePlugin(ctx context.Context, p Plugin, readWriteID uuid.UUID, connectors []Connector, budget Budget,
+	e audit.Entry,
+) error {
 	args := pluginArgs(p)
 	args["read_write_id"] = readWriteID
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if err := lockPluginAgents(ctx, tx, p.ID); err != nil {
+			return err
+		}
 		b := &pgx.Batch{}
 		b.Queue(`UPDATE agent_plugins SET allowed_hosts = @hosts, setting_values = @settings, context_on = @context_on,
-    updated_by = @updated_by, updated_at = @updated_at, write_id = @write_id
+    context_bytes = @context_bytes, updated_by = @updated_by, updated_at = @updated_at, write_id = @write_id
 WHERE id = @id AND (write_id = @read_write_id OR write_id = @write_id)`, pgx.StrictNamedArgs{
 			"id": args["id"], "hosts": args["hosts"], "settings": args["settings"], "context_on": args["context_on"],
-			"updated_by": args["updated_by"], "updated_at": args["updated_at"], "write_id": args["write_id"],
-			"read_write_id": readWriteID,
+			"context_bytes": args["context_bytes"], "updated_by": args["updated_by"], "updated_at": args["updated_at"],
+			"write_id": args["write_id"], "read_write_id": readWriteID,
 		}).Fn = postgres.ExecAs("update agent plugin", ErrConflict)
 		queueSecrets(b, p.ID, p.Secrets)
 		queueConnectors(b, p.ID, connectors)
 		audit.Queue(b, e)
-		return tx.SendBatch(ctx, b).Close()
+		if err := tx.SendBatch(ctx, b).Close(); err != nil {
+			return err //nolint:wrapcheck // wrapped below
+		}
+		// Accepted context must still fit each agent that has it on.
+		return overBudget(ctx, tx, pluginAgents, pgx.StrictNamedArgs{"plugin": p.ID}, Budget{Context: budget.Context})
 	})
 	if err != nil {
 		return fmt.Errorf("save agent plugin: %w", err)
@@ -471,8 +523,11 @@ func (s pgPlugins) RemovePlugin(ctx context.Context, id uuid.UUID, e func(Plugin
 		`DELETE FROM agent_plugins WHERE id = @id`, id, scanPlugin, e)
 }
 
-func (s pgPlugins) SetAgentPlugin(ctx context.Context, agent, id uuid.UUID, on bool, e audit.Entry) (bool, error) {
-	return setAgentLink(ctx, s.db, "plugin", "agent_plugins", "ai_agent_plugins", "plugin_id", agent, id, on, e)
+func (s pgPlugins) SetAgentPlugin(ctx context.Context, agent, id uuid.UUID, on bool, budget Budget, e audit.Entry) (bool, error) {
+	return setAgentLink(ctx, s.db, "plugin", "agent_plugins", "ai_agent_plugins", "plugin_id", agent, id, on,
+		func(tx pgx.Tx) error {
+			return overBudget(ctx, tx, `@agent::uuid`, pgx.StrictNamedArgs{"agent": agent}, budget)
+		}, e)
 }
 
 // pluginBundleUnnamed is the condition that nothing names the bundle b.

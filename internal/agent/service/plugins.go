@@ -163,8 +163,10 @@ type chosen struct {
 	hosts     []string
 	settings  []repository.SettingValue
 	contextOn []string
-	secrets   []repository.PluginSecret
-	vars      map[string]string
+	// contextBytes is the accepted context's size.
+	contextBytes int
+	secrets      []repository.PluginSecret
+	vars         map[string]string
 }
 
 // choose checks in for p, installed or to be as id, whose secrets kept
@@ -262,7 +264,7 @@ func (s *Agent) choose(p plugin.Plugin, id uuid.UUID, kept []repository.PluginSe
 	if refused {
 		return chosen{}, bad
 	}
-	out.vars = varsOf(p, out.settings, plain)
+	out.vars, out.contextBytes = varsOf(p, out.settings, plain), size
 	return out, nil
 }
 
@@ -287,6 +289,9 @@ func varsOf(p plugin.Plugin, settings []repository.SettingValue, secrets map[str
 	}
 	return out
 }
+
+// pluginBudget is what an agent's skills and plugins may take together.
+var pluginBudget = repository.Budget{List: domain.MaxSkillList, Context: api.MaxPluginContext}
 
 // pluginSecretAAD binds a plugin's sealed secret to it and its name.
 func pluginSecretAAD(id uuid.UUID, name string) []byte {
@@ -393,11 +398,12 @@ func (s *Agent) InstallPlugin(ctx context.Context, caller authn.ConsoleMember, r
 	p := repository.Plugin{
 		ID: id, Name: r.Name, Version: r.Version, Description: r.Description, Digest: r.Digest, SizeBytes: r.SizeBytes,
 		FileCount: r.FileCount, Plugin: r.Plugin, Origin: r.Origin, Hosts: c.hosts, Settings: c.settings,
-		ContextOn: c.contextOn, Secrets: c.secrets, InstalledBy: caller.MemberID, InstalledAt: now, UpdatedAt: now,
+		ContextOn: c.contextOn, CatalogBytes: r.Plugin.CatalogBytes(r.Name), ContextBytes: c.contextBytes, Secrets: c.secrets,
+		InstalledBy: caller.MemberID, InstalledAt: now, UpdatedAt: now,
 		WriteID: uuid.NewV7(),
 	}
 	connectors := s.pluginConnectors(ctx, caller, r.Plugin, id, had, c.vars, now)
-	err = s.d.Plugins.Install(ctx, review, p, read, connectors, audit.Entry{
+	err = s.d.Plugins.Install(ctx, review, p, read, connectors, pluginBudget, audit.Entry{
 		Actor: audit.ByMember(caller), Action: audit.AIPluginInstall, Target: audit.AIPlugin(p.Name),
 		Details: map[string]any{
 			"name": p.Name, "version": p.Version, "digest": p.Digest, "source": p.Origin, "hosts": p.Hosts,
@@ -414,6 +420,10 @@ func (s *Agent) InstallPlugin(ctx context.Context, caller authn.ConsoleMember, r
 		return PluginView{}, domain.ErrPluginConnectorTaken
 	case errors.Is(err, repository.ErrConflict):
 		return PluginView{}, apperr.ErrTryAgain
+	case errors.Is(err, repository.ErrFull):
+		return PluginView{}, domain.ErrSkillListFull
+	case errors.Is(err, repository.ErrContextFull):
+		return PluginView{}, domain.ErrPluginContextFull
 	case err != nil:
 		return PluginView{}, fmt.Errorf("install the plugin: %w", err)
 	}
@@ -473,13 +483,13 @@ func (s *Agent) UpdatePlugin(ctx context.Context, caller authn.ConsoleMember, id
 		return PluginView{}, err
 	}
 	now, prev, by := s.d.Now().UTC().Truncate(time.Microsecond), p.WriteID, caller.MemberID
-	p.Hosts, p.Settings, p.ContextOn, p.Secrets = c.hosts, c.settings, c.contextOn, c.secrets
+	p.Hosts, p.Settings, p.ContextOn, p.ContextBytes, p.Secrets = c.hosts, c.settings, c.contextOn, c.contextBytes, c.secrets
 	p.UpdatedBy, p.UpdatedAt, p.WriteID = &by, now, uuid.NewV7()
 	connectors := had
 	if in.Secrets != nil || in.Settings != nil {
 		connectors = s.pluginConnectors(ctx, caller, p.Plugin, id, had, c.vars, now)
 	}
-	err = s.d.Plugins.SavePlugin(ctx, p, prev, connectors, audit.Entry{
+	err = s.d.Plugins.SavePlugin(ctx, p, prev, connectors, pluginBudget, audit.Entry{
 		Actor: audit.ByMember(caller), Action: audit.AIPluginUpdate, Target: audit.AIPlugin(p.Name), Details: details, At: now,
 	})
 	switch {
@@ -487,6 +497,8 @@ func (s *Agent) UpdatePlugin(ctx context.Context, caller authn.ConsoleMember, id
 		return PluginView{}, apperr.ErrTryAgain
 	case errors.Is(err, repository.ErrTaken):
 		return PluginView{}, domain.ErrPluginConnectorTaken
+	case errors.Is(err, repository.ErrContextFull):
+		return PluginView{}, domain.ErrPluginContextFull
 	case err != nil:
 		return PluginView{}, fmt.Errorf("save the plugin: %w", err)
 	}
@@ -546,7 +558,7 @@ func (s *Agent) SetAgentPlugin(ctx context.Context, caller authn.ConsoleMember, 
 	if on {
 		action = audit.AIPluginEnable
 	}
-	_, err = s.d.Plugins.SetAgentPlugin(ctx, agent, id, on, audit.Entry{
+	_, err = s.d.Plugins.SetAgentPlugin(ctx, agent, id, on, pluginBudget, audit.Entry{
 		Actor: audit.ByMember(caller), Action: action, Target: audit.AIPlugin(p.Name),
 		Details: map[string]any{"name": p.Name, "agent_id": agent, "agent_name": a.Name}, At: s.d.Now().UTC(),
 	})
@@ -555,6 +567,10 @@ func (s *Agent) SetAgentPlugin(ctx context.Context, caller authn.ConsoleMember, 
 		return PluginView{}, domain.ErrPluginNotFound
 	case errors.Is(err, repository.ErrNoAgent):
 		return PluginView{}, domain.ErrAgentNotFound
+	case errors.Is(err, repository.ErrFull):
+		return PluginView{}, domain.ErrSkillListFull
+	case errors.Is(err, repository.ErrContextFull):
+		return PluginView{}, domain.ErrPluginContextFull
 	case err != nil:
 		return PluginView{}, fmt.Errorf("set the agent's plugin: %w", err)
 	}

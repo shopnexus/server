@@ -1,5 +1,9 @@
 {
   "name": "tickets",
   "version": "1.0.0",
-  "description": "Triage and close the shop's support tickets."
+  "description": "Triage and close the shop's support tickets.",
+  "userConfig": {
+    "region": {"type": "string", "title": "Region", "default": "vn"},
+    "a_very_long_key_for_the_ticket_desk_api_secret": {"type": "string", "title": "Desk key", "sensitive": true}
+  }
 }

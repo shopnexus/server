@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"time"
 	"uuid"
 
@@ -90,13 +91,18 @@ WHERE b.digest = ANY(@locked) AND b.created_at < @before AND `+unnamed,
 }
 
 // setAgentLink turns the row id of table on or off for a console agent in
-// links, whose column names it, and records e when that changed it.
+// links, whose column names it, and records e when that changed it. A
+// turn-on that changed it runs check after, under the agent's row lock.
 func setAgentLink(ctx context.Context, db *pgxpool.Pool, what, table, links, column string, agent, id uuid.UUID, on bool,
-	e audit.Entry,
+	check func(pgx.Tx) error, e audit.Entry,
 ) (bool, error) {
 	changed := false
+	lock := "FOR SHARE"
+	if check != nil {
+		lock = "FOR UPDATE"
+	}
 	err := inTx(ctx, db, "set agent "+what, func(tx pgx.Tx) error {
-		if err := tx.QueryRow(ctx, `SELECT id FROM ai_agents WHERE id = @agent AND agent_kind = 'console' FOR SHARE`,
+		if err := tx.QueryRow(ctx, `SELECT id FROM ai_agents WHERE id = @agent AND agent_kind = 'console' `+lock,
 			pgx.StrictNamedArgs{"agent": agent}).Scan(&agent); errors.Is(err, pgx.ErrNoRows) {
 			return ErrNoAgent
 		} else if err != nil {
@@ -119,9 +125,66 @@ func setAgentLink(ctx context.Context, db *pgxpool.Pool, what, table, links, col
 		if changed = tag.RowsAffected() > 0; !changed {
 			return nil
 		}
+		if on && check != nil {
+			if err = check(tx); err != nil {
+				return err
+			}
+		}
 		b := &pgx.Batch{}
 		audit.Queue(b, e)
 		return tx.SendBatch(ctx, b).Close()
 	})
 	return changed, err
+}
+
+// Budget is what an agent's skills and plugins may take: List bytes of
+// its skill list, and Context bytes of a turn's plugin context (0 leaves
+// it unchecked).
+type Budget struct {
+	List    int
+	Context int
+}
+
+// listBytes is what the skills and plugins of the agent a take of its
+// skill list, a skill's line being "- name: when\n" as skills.CatalogBytes
+// counts it; contextBytes is its plugins' accepted context.
+const (
+	listBytes = `((SELECT COALESCE(sum(octet_length(s.name) + octet_length(s.use_when) + 5), 0)
+        FROM agent_skills AS s JOIN ai_agent_skills AS x ON x.skill_id = s.id WHERE x.agent_id = a.id)
+    + (SELECT COALESCE(sum(p.catalog_bytes), 0)
+        FROM agent_plugins AS p JOIN ai_agent_plugins AS y ON y.plugin_id = p.id WHERE y.agent_id = a.id))`
+	contextBytes = `(SELECT COALESCE(sum(p.context_bytes), 0)
+        FROM agent_plugins AS p JOIN ai_agent_plugins AS y ON y.plugin_id = p.id WHERE y.agent_id = a.id)`
+)
+
+// overBudget is ErrFull, or ErrContextFull, when an agent of agents, a
+// query of ids taking args, holds more than b.
+func overBudget(ctx context.Context, tx pgx.Tx, agents string, args pgx.StrictNamedArgs, b Budget) error {
+	q := pgx.StrictNamedArgs{"max_list": b.List, "max_context": b.Context}
+	maps.Copy(q, args)
+	var list, extra bool
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(bool_or(`+listBytes+` > @max_list), false),
+    COALESCE(bool_or(@max_context > 0 AND `+contextBytes+` > @max_context), false)
+FROM ai_agents AS a WHERE a.id IN (`+agents+`)`, q).Scan(&list, &extra); err != nil {
+		return fmt.Errorf("sum the agents' skill lists: %w", err)
+	}
+	switch {
+	case list:
+		return ErrFull
+	case extra:
+		return ErrContextFull
+	default:
+		return nil
+	}
+}
+
+// lockName holds the name of a skill or plugin for the transaction, so an
+// install of one and of the other by that name do not both pass.
+func lockName(ctx context.Context, tx pgx.Tx, name string) error {
+	b := &pgx.Batch{}
+	postgres.QueueLock(b, "agent_kit_name", name)
+	if err := tx.SendBatch(ctx, b).Close(); err != nil {
+		return fmt.Errorf("lock the name: %w", err)
+	}
+	return nil
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 	"uuid"
 
@@ -86,9 +87,10 @@ func (s *Agent) DeleteSecret(ctx context.Context, caller authn.ConsoleMember, co
 
 // secretsOf are a conversation's secrets as a turn sends them: the
 // members', then the turn's plugins' (plugins), then the values the guard
-// hid, the last seen first, in half the room left, so values found in the
-// turn still get one. One that does not open under the key is left out
-// and logged.
+// hid. The hidden values, the last seen first, take up to half the room
+// the members leave; the plugins half of what is left after them, so
+// values found in the turn always keep room. One that does not open under
+// the key is left out and logged.
 func (s *Agent) secretsOf(ctx context.Context, conversation uuid.UUID, plugins []repository.Plugin) ([]api.Secret, error) {
 	rows, err := s.d.Secrets.Secrets(ctx, conversation)
 	if err != nil {
@@ -103,10 +105,10 @@ func (s *Agent) secretsOf(ctx context.Context, conversation uuid.UUID, plugins [
 		}
 		out = append(out, api.Secret{Name: rows[i].Name, Value: string(plain)})
 	}
-	out = append(out, s.pluginSecrets(ctx, plugins, out, domain.MaxSecrets-len(out))...)
 	hidden, err := s.hiddenOf(ctx, conversation, (domain.MaxSecrets-len(out))/2)
 	if err != nil {
 		return nil, err
 	}
+	out = append(out, s.pluginSecrets(ctx, plugins, slices.Concat(out, hidden), (domain.MaxSecrets-len(out)-len(hidden))/2)...)
 	return append(out, hidden...), nil
 }

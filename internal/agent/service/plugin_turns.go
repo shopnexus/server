@@ -41,20 +41,22 @@ func (k turnKit) names() []string {
 // context that fits api.MaxPluginContext; left names what does not fit,
 // and a plugin whose name a skill has, which are left out while later
 // ones go on.
-func fitKit(skillRows []repository.Skill, pluginRows []repository.Plugin) (refs []api.Skill, plugins []api.Plugin, left []string) {
+func fitKit(skillRows []repository.Skill, pluginRows []repository.Plugin) (refs []api.Skill, plugins []repository.FixedPlugin,
+	left []string,
+) {
 	refs, left = fitSkills(skillRows)
 	used, extra := 0, 0
 	for i := range refs {
 		used += skills.CatalogBytes(refs[i])
 	}
-	plugins = []api.Plugin{}
+	plugins = []repository.FixedPlugin{}
 	for i := range pluginRows {
 		row := &pluginRows[i]
 		if slices.ContainsFunc(refs, func(r api.Skill) bool { return r.Name == row.Name }) {
 			left = append(left, row.Name)
 			continue
 		}
-		p := api.Plugin{Name: row.Name, Digest: row.Digest}
+		p := repository.FixedPlugin{ID: row.ID, Name: row.Name, Digest: row.Digest}
 		for _, sk := range row.Plugin.Skills {
 			if n := sk.CatalogBytes(row.Name); used+n <= domain.MaxSkillList {
 				p.Skills, used = append(p.Skills, api.PluginSkill{Name: sk.Name, When: sk.When, Requires: sk.Requires}), used+n
@@ -77,16 +79,18 @@ func fitKit(skillRows []repository.Skill, pluginRows []repository.Plugin) (refs 
 	return refs, plugins, left
 }
 
-// pluginsStillOn is the fixed plugins whose plugin the agent still has on,
-// with their rows: one removed or turned off leaves the conversation.
-func pluginsStillOn(fixed []api.Plugin, on []repository.Plugin) (plugins []api.Plugin, rows []repository.Plugin) {
-	out, rows := []api.Plugin{}, []repository.Plugin{}
-	for _, p := range fixed {
-		if i := slices.IndexFunc(on, func(x repository.Plugin) bool { return x.Name == p.Name }); i >= 0 {
-			out, rows = append(out, p), append(rows, on[i])
+// pluginsStillOn is the fixed plugins whose install the agent still has
+// on, by id, with their rows: one removed, even if installed again under
+// its name, or turned off leaves the conversation. A new version of the
+// same install keeps the bundle fixed, as a skill's does.
+func pluginsStillOn(fixed []repository.FixedPlugin, on []repository.Plugin) (plugins []api.Plugin, rows []repository.Plugin) {
+	plugins, rows = []api.Plugin{}, []repository.Plugin{}
+	for i := range fixed {
+		if j := slices.IndexFunc(on, func(x repository.Plugin) bool { return x.ID == fixed[i].ID }); j >= 0 {
+			plugins, rows = append(plugins, fixed[i].Plugin), append(rows, on[j])
 		}
 	}
-	return out, rows
+	return plugins, rows
 }
 
 // turnKitOf is what a's turn in a conversation has: the skills and plugins
@@ -189,6 +193,15 @@ func pluginSkillRefs(plugins []api.Plugin) []SkillRef {
 		for _, sk := range p.Skills {
 			out = append(out, SkillRef{Name: p.Name + ":" + sk.Name, When: sk.When})
 		}
+	}
+	return out
+}
+
+// namedPlugins is fixed as its turns name them.
+func namedPlugins(fixed []repository.FixedPlugin) []api.Plugin {
+	out := make([]api.Plugin, 0, len(fixed))
+	for i := range fixed {
+		out = append(out, fixed[i].Plugin)
 	}
 	return out
 }

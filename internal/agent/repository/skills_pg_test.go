@@ -98,3 +98,44 @@ VALUES (@id, 'filler', '', 'Filler.', @when, '{}', @d, 1, 1, 'upload', @m, @at, 
 		t.Fatalf("an older run's write: %v", err)
 	}
 }
+
+// First turns that start together on a new conversation all read the one
+// fixed set the first of them wrote.
+func TestFixSkillsTogether(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := pgtest.New(t)
+	skills := repository.NewSkills(db)
+	member, conversation := uuid.NewV7(), uuid.NewV7()
+	for _, q := range []struct {
+		sql  string
+		args pgx.StrictNamedArgs
+	}{
+		{
+			`INSERT INTO console_members (id, email, display_name, console_role, status, password_hash, must_change_password,
+    credentials_version, totp_last_step, created_at, updated_at, write_id)
+VALUES (@m, @email, 'Minh', 'admin', 'active', 'x', false, 1, 0, @at, @at, @m)`,
+			pgx.StrictNamedArgs{"m": member, "email": member.String() + "@console.test", "at": now},
+		},
+		{
+			`INSERT INTO agent_conversations (id, member_id, created_at, updated_at, last_activity_at) VALUES (@c, @m, @at, @at, @at)`,
+			pgx.StrictNamedArgs{"c": conversation, "m": member, "at": now},
+		},
+	} {
+		if _, err := db.Exec(ctx, q.sql, q.args); err != nil {
+			t.Fatal(err)
+		}
+	}
+	errs := make(chan error, 8)
+	for range 8 {
+		go func() {
+			_, err := skills.FixSkills(ctx, conversation, domain.ConsoleAssistant, nil, nil)
+			errs <- err
+		}()
+	}
+	for range 8 {
+		if err := <-errs; err != nil {
+			t.Fatalf("a first turn together: %v", err)
+		}
+	}
+}

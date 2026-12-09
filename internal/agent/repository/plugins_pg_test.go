@@ -53,9 +53,10 @@ VALUES (@m, @email, 'Minh', 'admin', 'active', 'x', false, 1, 0, @at, @at, @m)`,
 		ID: uuid.NewV7(), Name: "tickets", Version: "1", Digest: bundle("a"), SizeBytes: 1, FileCount: 1,
 		Origin: repository.PluginOrigin{Kind: repository.OriginUpload, File: "tickets.zip"}, Hosts: []string{"api.example.com"},
 		Settings: []repository.SettingValue{}, ContextOn: []string{},
-		Secrets:     []repository.PluginSecret{{Name: "TOKEN", Sealed: []byte("sealed"), Hint: "5678"}},
-		InstalledBy: member, InstalledAt: now, UpdatedAt: now, WriteID: uuid.NewV7(),
+		Secrets:      []repository.PluginSecret{{Name: "TOKEN", Sealed: []byte("sealed"), Hint: "5678"}},
+		CatalogBytes: 100, ContextBytes: 50, InstalledBy: member, InstalledAt: now, UpdatedAt: now, WriteID: uuid.NewV7(),
 	}
+	wide := repository.Budget{List: 1 << 20, Context: 1 << 20}
 	connector := func(source string) repository.Connector {
 		return repository.Connector{
 			ID: uuid.NewV7(), Name: "tickets crm", Source: source, URL: "https://mcp.example.com/mcp", Transport: domain.TransportHTTP,
@@ -63,7 +64,7 @@ VALUES (@m, @email, 'Minh', 'admin', 'active', 'x', false, 1, 0, @at, @at, @m)`,
 			PluginID: &p.ID, Headers: []repository.ConnectorHeader{{Name: "Authorization", Value: "Bearer ${TOKEN}"}},
 		}
 	}
-	if err := plugins.Install(ctx, review(), p, nil, []repository.Connector{connector("tickets-crm")}, entry); err != nil {
+	if err := plugins.Install(ctx, review(), p, nil, []repository.Connector{connector("tickets-crm")}, wide, entry); err != nil {
 		t.Fatal(err)
 	}
 	got, err := plugins.PluginNamed(ctx, "tickets")
@@ -78,7 +79,7 @@ VALUES (@m, @email, 'Minh', 'admin', 'active', 'x', false, 1, 0, @at, @at, @m)`,
 	}
 
 	stale := uuid.NewV7()
-	if err = plugins.Install(ctx, review(), p, &stale, nil, entry); !errors.Is(err, repository.ErrConflict) {
+	if err = plugins.Install(ctx, review(), p, &stale, nil, wide, entry); !errors.Is(err, repository.ErrConflict) {
 		t.Fatalf("a stale write_id: %v", err)
 	}
 	admins := repository.Connector{
@@ -90,8 +91,48 @@ VALUES (@m, @email, 'Minh', 'admin', 'active', 'x', false, 1, 0, @at, @at, @m)`,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err = plugins.Install(ctx, review(), p, &got.WriteID, []repository.Connector{connector("crm")}, entry); !errors.Is(err, repository.ErrTaken) {
+	if err = plugins.Install(ctx, review(), p, &got.WriteID, []repository.Connector{connector("crm")}, wide, entry); !errors.Is(err, repository.ErrTaken) {
 		t.Fatalf("an admin's connector's source: %v", err)
+	}
+
+	// On for an agent, its bytes count with the agent's skills'.
+	agent := domain.ConsoleAssistant
+	if _, err = plugins.SetAgentPlugin(ctx, agent, p.ID, true, repository.Budget{List: 99, Context: 1 << 20}, entry); !errors.Is(err, repository.ErrFull) {
+		t.Fatalf("past the skill list: %v", err)
+	}
+	if _, err = plugins.SetAgentPlugin(ctx, agent, p.ID, true, repository.Budget{List: 1 << 20, Context: 49}, entry); !errors.Is(err, repository.ErrContextFull) {
+		t.Fatalf("past the context: %v", err)
+	}
+	var used int
+	if err = db.QueryRow(ctx, `SELECT COALESCE(sum(octet_length(s.name) + octet_length(s.use_when) + 5), 0) FROM agent_skills AS s
+JOIN ai_agent_skills AS x ON x.skill_id = s.id WHERE x.agent_id = @a`, pgx.StrictNamedArgs{"a": agent}).Scan(&used); err != nil {
+		t.Fatal(err)
+	}
+	if on, onErr := plugins.SetAgentPlugin(ctx, agent, p.ID, true, repository.Budget{List: used + 100, Context: 50}, entry); onErr != nil || !on {
+		t.Fatalf("on within the budget: %v %v", on, onErr)
+	}
+	skill, skills := uuid.NewV7(), repository.NewSkills(db)
+	if err = skills.KeepBundle(ctx, repository.SkillBundle{Digest: bundle("c"), SizeBytes: 1, At: now}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(ctx, `INSERT INTO agent_skills (id, name, skill_version, description, use_when, requires, digest,
+    size_bytes, file_count, skill_source, installed_by, installed_at, updated_at)
+VALUES (@id, 'filler', '', 'Filler.', 'Short.', '{}', @d, 1, 1, 'upload', @m, @at, @at)`,
+		pgx.StrictNamedArgs{"id": skill, "d": bundle("c"), "m": member, "at": now}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = skills.SetAgentSkill(ctx, agent, skill, true, used+100+len("filler")+len("Short.")+4, entry); !errors.Is(err, repository.ErrFull) {
+		t.Fatalf("a skill past a list the plugin shares: %v", err)
+	}
+	got, _ = plugins.Plugin(ctx, p.ID)
+	bigger := got
+	bigger.CatalogBytes, bigger.WriteID = 200, uuid.NewV7()
+	if err = plugins.Install(ctx, review(), bigger, &got.WriteID, []repository.Connector{connector("tickets-crm")},
+		repository.Budget{List: used + 150, Context: 50}, entry); !errors.Is(err, repository.ErrFull) {
+		t.Fatalf("a new version past an agent's list: %v", err)
+	}
+	if _, err = db.Exec(ctx, `DELETE FROM agent_skills WHERE id = @id`, pgx.StrictNamedArgs{"id": skill}); err != nil {
+		t.Fatal(err)
 	}
 
 	gone, err := plugins.Sweep(ctx, now.Add(domain.PluginReviewKeptFor), now.Add(time.Minute), func(context.Context, string) error { return nil })

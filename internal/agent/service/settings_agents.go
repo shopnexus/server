@@ -108,7 +108,7 @@ func (s *Agent) ConsoleAgents(ctx context.Context) (ConsoleAgentList, error) {
 // its plugins' as plugin:skill.
 func agentSkillRefs(all []repository.Skill, plugins []repository.Plugin, agent uuid.UUID) []SkillRef {
 	refs, fit, _ := fitKit(onFor(all, agent), pluginsOnFor(plugins, agent))
-	return append(skillRefs(refs), pluginSkillRefs(fit)...)
+	return append(skillRefs(refs), pluginSkillRefs(namedPlugins(fit))...)
 }
 
 // agentConnectorRefs is the connectors agent has on, by name.

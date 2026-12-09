@@ -92,7 +92,15 @@ type SkillBundle struct {
 type FixedSkills struct {
 	AgentID uuid.UUID
 	Skills  []api.Skill
-	Plugins []api.Plugin
+	Plugins []FixedPlugin
+}
+
+// FixedPlugin is a plugin a conversation was fixed with: the install it
+// came from, by id, and the plugin as its turns name it.
+type FixedPlugin struct {
+	api.Plugin
+
+	ID uuid.UUID `json:"id"`
 }
 
 // Skills keeps the org's skills, their uploads and bundles, the agents
@@ -119,7 +127,7 @@ type Skills interface { //nolint:interfacebloat // module agent's one store of t
 	RemoveSkill(ctx context.Context, id uuid.UUID, e func(Skill) audit.Entry) error
 	// SetAgentSkill turns a skill on or off for a console agent and says
 	// whether that changed anything; on refuses ErrFull past maxList
-	// bytes of the agent's skill list. The entry is written on a change.
+	// bytes of the agent's skill list, its plugins' too. The entry is written on a change.
 	SetAgentSkill(ctx context.Context, agent, skill uuid.UUID, on bool, maxList int, e audit.Entry) (bool, error)
 	// DocsDigest is the docs skill's digest, "" before the first.
 	DocsDigest(ctx context.Context) (string, error)
@@ -134,7 +142,7 @@ type Skills interface { //nolint:interfacebloat // module agent's one store of t
 	Sweep(ctx context.Context, uploads, bundles time.Time, drop func(context.Context, string) error) ([]string, error)
 	// FixSkills gives a conversation's turns on agent refs and plugins
 	// unless they have theirs, and returns those they have.
-	FixSkills(ctx context.Context, conversation, agent uuid.UUID, refs []api.Skill, plugins []api.Plugin) (FixedSkills, error)
+	FixSkills(ctx context.Context, conversation, agent uuid.UUID, refs []api.Skill, plugins []FixedPlugin) (FixedSkills, error)
 	// ConversationSkills lists the skills and plugins a conversation was
 	// fixed with, per agent.
 	ConversationSkills(ctx context.Context, conversation uuid.UUID) ([]FixedSkills, error)
@@ -229,20 +237,11 @@ ORDER BY a.id FOR UPDATE OF a`, pgx.StrictNamedArgs{"name": name, "also": also})
 	return nil
 }
 
-// listFull is ErrFull when an agent with skill on holds a skill list past
-// maxList bytes, a line being "- name: when\n" as skills.CatalogBytes counts.
+// listFull is ErrFull when an agent with skill on holds a skill list,
+// its plugins' skills too, past maxList bytes.
 func listFull(ctx context.Context, tx pgx.Tx, skill uuid.UUID, maxList int) error {
-	var full bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM ai_agent_skills AS x JOIN agent_skills AS s ON s.id = x.skill_id
-WHERE x.agent_id IN (SELECT y.agent_id FROM ai_agent_skills AS y WHERE y.skill_id = @skill)
-GROUP BY x.agent_id HAVING sum(octet_length(s.name) + octet_length(s.use_when) + 5) > @max)`,
-		pgx.StrictNamedArgs{"skill": skill, "max": maxList}).Scan(&full); err != nil {
-		return fmt.Errorf("sum the agents' skill lists: %w", err)
-	}
-	if full {
-		return ErrFull
-	}
-	return nil
+	return overBudget(ctx, tx, `SELECT agent_id FROM ai_agent_skills WHERE skill_id = @skill`,
+		pgx.StrictNamedArgs{"skill": skill}, Budget{List: maxList})
 }
 
 func (s pgSkills) Upload(ctx context.Context, id uuid.UUID) (SkillUpload, error) {
@@ -280,6 +279,9 @@ func (s pgSkills) Install(ctx context.Context, upload, id, by uuid.UUID, at time
 			return ErrNotFound
 		} else if err != nil {
 			return fmt.Errorf("lock the upload: %w", err)
+		}
+		if err := lockName(ctx, tx, name); err != nil {
+			return err
 		}
 		if err := lockAgentsOf(ctx, tx, name, nil); err != nil {
 			return err
@@ -363,21 +365,16 @@ func (s pgSkills) SetAgentSkill(ctx context.Context, agent, skill uuid.UUID, on 
 		}
 		var tag pgconn.CommandTag
 		if on {
-			// A line is "- name: when\n", as skills.CatalogBytes counts it.
-			var used int
-			if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(octet_length(s.name) + octet_length(s.use_when) + 5), 0)
-FROM agent_skills AS s WHERE s.id = @skill
-    OR s.id IN (SELECT x.skill_id FROM ai_agent_skills AS x WHERE x.agent_id = @agent)`,
-				pgx.StrictNamedArgs{"skill": skill, "agent": agent}).Scan(&used); err != nil {
-				return fmt.Errorf("sum the agent's skill list: %w", err)
-			}
-			if used > maxList {
-				return ErrFull
-			}
 			t, err := tx.Exec(ctx, `INSERT INTO ai_agent_skills (agent_id, skill_id) VALUES (@agent, @skill) ON CONFLICT DO NOTHING`,
 				pgx.StrictNamedArgs{"agent": agent, "skill": skill})
 			if err != nil {
 				return fmt.Errorf("insert agent skill: %w", err)
+			}
+			// Its skills and plugins together must fit its list.
+			if t.RowsAffected() > 0 {
+				if err = overBudget(ctx, tx, `@agent::uuid`, pgx.StrictNamedArgs{"agent": agent}, Budget{List: maxList}); err != nil {
+					return err
+				}
 			}
 			tag = t
 		} else {
@@ -444,9 +441,8 @@ WHERE name = @name AND skill_source = 'docs' AND digest = @prev RETURNING id`
 		if prev == "" {
 			// On only within agent's list; else an admin frees room and turns it on.
 			t, err := tx.Exec(ctx, `INSERT INTO ai_agent_skills (agent_id, skill_id)
-SELECT @agent, @id WHERE (SELECT COALESCE(sum(octet_length(s.name) + octet_length(s.use_when) + 5), 0)
-    FROM agent_skills AS s WHERE s.id = @id
-        OR s.id IN (SELECT x.skill_id FROM ai_agent_skills AS x WHERE x.agent_id = @agent)) <= @max
+SELECT @agent, @id WHERE (SELECT octet_length(s.name) + octet_length(s.use_when) + 5 FROM agent_skills AS s WHERE s.id = @id)
+    + (SELECT `+listBytes+` FROM ai_agents AS a WHERE a.id = @agent) <= @max
 ON CONFLICT DO NOTHING`, pgx.StrictNamedArgs{"agent": agent, "id": id, "max": maxList})
 			if err != nil {
 				return fmt.Errorf("turn the docs skill on: %w", err)
@@ -475,7 +471,7 @@ func (s pgSkills) Sweep(ctx context.Context, uploads, bundles time.Time, drop fu
 	return sweepBundles(ctx, s.db, "agent_skill_bundles", bundleUnnamed, bundles, drop)
 }
 
-func (s pgSkills) FixSkills(ctx context.Context, conversation, agent uuid.UUID, refs []api.Skill, plugins []api.Plugin,
+func (s pgSkills) FixSkills(ctx context.Context, conversation, agent uuid.UUID, refs []api.Skill, plugins []FixedPlugin,
 ) (FixedSkills, error) {
 	got := FixedSkills{AgentID: agent}
 	err := inTx(ctx, s.db, "fix the conversation's skills", func(tx pgx.Tx) error {
@@ -512,7 +508,7 @@ func (s pgSkills) FixSkills(ctx context.Context, conversation, agent uuid.UUID, 
 				live = append(live, refs[i])
 			}
 		}
-		livePlugins := make([]api.Plugin, 0, len(plugins))
+		livePlugins := make([]FixedPlugin, 0, len(plugins))
 		for i := range plugins {
 			if slices.Contains(keptPlugins, plugins[i].Digest) {
 				livePlugins = append(livePlugins, plugins[i])
@@ -526,14 +522,11 @@ func (s pgSkills) FixSkills(ctx context.Context, conversation, agent uuid.UUID, 
 		if err != nil {
 			return fmt.Errorf("encode the plugins: %w", err)
 		}
-		return tx.QueryRow(ctx, `WITH fixed AS (
-    INSERT INTO agent_conversation_skills (conversation_id, agent_id, skills, plugins)
-    VALUES (@conversation, @agent, @skills, @plugins)
-    ON CONFLICT DO NOTHING RETURNING skills, plugins)
-SELECT skills, plugins FROM fixed
-UNION ALL
-SELECT skills, plugins FROM agent_conversation_skills
-WHERE conversation_id = @conversation AND agent_id = @agent AND NOT EXISTS (SELECT 1 FROM fixed)`,
+		// A no-op update returns the row a concurrent first turn committed.
+		return tx.QueryRow(ctx, `INSERT INTO agent_conversation_skills (conversation_id, agent_id, skills, plugins)
+VALUES (@conversation, @agent, @skills, @plugins)
+ON CONFLICT (conversation_id, agent_id) DO UPDATE SET skills = agent_conversation_skills.skills
+RETURNING skills, plugins`,
 			pgx.StrictNamedArgs{"conversation": conversation, "agent": agent, "skills": sb, "plugins": pb}).
 			Scan(&got.Skills, &got.Plugins)
 	})

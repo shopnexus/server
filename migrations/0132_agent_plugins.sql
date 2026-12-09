@@ -54,6 +54,8 @@ CREATE INDEX agent_plugin_reviews_created_at ON agent_plugin_reviews (created_at
 -- agent_plugins: the org's plugins, one per name, each an accepted review.
 -- allowed_hosts are reached without asking; setting_values [{key, value}] are the
 -- settings that are not secret; context_on the contexts (by from) accepted.
+-- catalog_bytes and context_bytes are what it takes of an agent's skill list
+-- and of a turn's context.
 CREATE TABLE agent_plugins (
     id             uuid PRIMARY KEY,
     name           text NOT NULL UNIQUE -- noqa: RF04
@@ -68,6 +70,8 @@ CREATE TABLE agent_plugins (
     allowed_hosts  text[] NOT NULL,
     setting_values jsonb NOT NULL CHECK (jsonb_typeof(setting_values) = 'array'),
     context_on     text[] NOT NULL,
+    catalog_bytes  integer NOT NULL CHECK (catalog_bytes >= 0),
+    context_bytes  integer NOT NULL CHECK (context_bytes >= 0),
     installed_by   uuid NOT NULL REFERENCES console_members (id),
     installed_at   timestamptz NOT NULL,
     updated_by     uuid REFERENCES console_members (id),

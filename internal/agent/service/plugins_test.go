@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"slices"
@@ -139,6 +140,11 @@ func TestPluginInstall(t *testing.T) {
 		r.Source.Repo != "acme/tools" || r.Source.SHA != fakeSHA {
 		t.Fatalf("the review %+v", r)
 	}
+	// A sensitive setting whose secret name would be too long is left out.
+	if len(r.Settings) != 1 || r.Settings[0].Key != "region" ||
+		!slices.Contains(unsupported, "setting a_very_long_key_for_the_ticket_desk_api_secret") {
+		t.Fatalf("the settings %+v, left out %v", r.Settings, unsupported)
+	}
 
 	token := "tok-fake-12345678" //gitleaks:allow (a test token)
 	_, err = s.InstallPlugin(ctx, admin, r.ID, PluginChoices{
@@ -262,5 +268,30 @@ func TestFitKit(t *testing.T) {
 	if len(refs) != 1 || len(fit) != 1 || fit[0].Name != "tickets" || len(fit[0].Skills) != 1 || len(fit[0].Context) != 1 ||
 		!slices.Equal(left, []string{"report", "tickets:big", "tickets b.md"}) {
 		t.Fatalf("fit %v %+v, left out %v", refs, fit, left)
+	}
+}
+
+// A download that breaks inside a file's bytes is GitHub's, not the
+// plugin's.
+func TestExtractRepoBroken(t *testing.T) {
+	t.Parallel()
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(zw)
+	// Bytes that do not compress, so the cut falls inside the file.
+	body := make([]byte, 1<<16)
+	r := rand.New(rand.NewPCG(1, 2))
+	for i := range body {
+		body[i] = byte(r.Uint32())
+	}
+	if err := tw.WriteHeader(&tar.Header{Name: "top/a.md", Mode: 0o644, Size: int64(len(body)), Typeflag: tar.TypeReg}); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = tw.Write(body)
+	_ = tw.Close()
+	_ = zw.Close()
+	cut := buf.Bytes()[:buf.Len()/2]
+	if _, _, _, err := extractRepo(bytes.NewReader(cut), t.TempDir(), ""); !errors.Is(err, domain.ErrGitHubUnavailable) {
+		t.Fatalf("a broken download: %v", err)
 	}
 }

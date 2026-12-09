@@ -23,6 +23,7 @@ import (
 
 	"github.com/shopnexus/server/internal/agent/domain"
 	"github.com/shopnexus/server/internal/agent/repository"
+	"github.com/shopnexus/server/internal/platform/apperr"
 	"github.com/shopnexus/server/internal/platform/authn"
 	"github.com/shopnexus/server/internal/provider/github"
 )
@@ -397,6 +398,15 @@ func (s *Agent) keepReview(ctx context.Context, caller authn.ConsoleMember, root
 	for _, l := range links {
 		p.Unsupported = append(p.Unsupported, plugin.Unsupported{Part: l, Why: "a link: the server leaves links out"})
 	}
+	p.Settings = slices.DeleteFunc(p.Settings, func(st plugin.Setting) bool {
+		if !st.Sensitive || domain.PluginSecretName(domain.OptionSecret(st.Key)) {
+			return false
+		}
+		p.Unsupported = append(p.Unsupported, plugin.Unsupported{Part: "setting " + st.Key, Why: fmt.Sprintf(
+			"a sensitive setting is the secret %s, which is no secret name a turn takes (at most %d capitals, digits and _)",
+			domain.OptionSecret(st.Key), domain.MaxSecretName)})
+		return true
+	})
 	var bundle bytes.Buffer
 	digest, err := plugin.Pack(ctx, p, &bundle)
 	if err != nil {
@@ -464,8 +474,12 @@ func (s *Agent) fetchPlugin(ctx context.Context, src domain.PluginSource, dir st
 // pluginLimits. Links are left out and returned by path.
 func extractRepo(r io.Reader, dir, sub string) (files int, size int64, links []string, err error) {
 	broken := func(err error) error {
-		if errors.Is(err, errRepoTooLarge) {
+		var known *apperr.Error
+		switch {
+		case errors.Is(err, errRepoTooLarge):
 			return domain.ErrPluginTooLarge
+		case errors.As(err, &known):
+			return err
 		}
 		return domain.ErrGitHubUnavailable.WithCause(fmt.Errorf("read the repo's download: %w", err))
 	}
@@ -474,6 +488,9 @@ func extractRepo(r io.Reader, dir, sub string) (files int, size int64, links []s
 		return 0, 0, nil, broken(err)
 	}
 	tr := tar.NewReader(zr)
+	// A file that stops reading is the download breaking, as a header is.
+	lim := pluginLimits
+	lim.broken = broken
 	files, total, links := 0, int64(0), []string(nil)
 	if err = os.MkdirAll(dir, 0o700); err != nil {
 		return 0, 0, nil, fmt.Errorf("make the plugin's directory: %w", err)
@@ -509,10 +526,7 @@ func extractRepo(r io.Reader, dir, sub string) (files int, size int64, links []s
 				return 0, 0, nil, domain.ErrPluginTooLarge
 			}
 			n, writeErr := writeFile(tr, filepath.Join(dir, filepath.FromSlash(rel)), h.FileInfo().Mode(), rel,
-				domain.MaxPluginBytes-total, pluginLimits)
-			if errors.Is(writeErr, errRepoTooLarge) {
-				return 0, 0, nil, domain.ErrPluginTooLarge
-			}
+				domain.MaxPluginBytes-total, lim)
 			if writeErr != nil {
 				return 0, 0, nil, writeErr
 			}

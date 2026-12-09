@@ -17,6 +17,8 @@ import (
 // unpackLimits are what an upload may unpack to, and the errors that
 // refuse it.
 type unpackLimits struct {
+	// broken, when set, is the error of a file whose bytes stop reading.
+	broken   func(error) error
 	files    int
 	bytes    int64
 	invalid  *apperr.Error
@@ -83,6 +85,8 @@ func writeFile(r io.Reader, to string, mode fs.FileMode, name string, room int64
 	switch {
 	case n > room:
 		return 0, lim.tooLarge
+	case err != nil && lim.broken != nil:
+		return 0, lim.broken(err)
 	case err != nil:
 		return 0, lim.invalid.WithReason(fmt.Sprintf("%q does not read: %v", name, err)).WithCause(err)
 	}
