@@ -22,16 +22,21 @@ import (
 )
 
 // connectorPool keeps an MCP session per connector on this replica, with
-// the source built on it, so a turn lists the tools once per session.
+// the source built on it, so a turn lists the tools once per session. A
+// session no turn used for domain.SessionIdleFor is closed, so one of a
+// connector changed or removed on another replica does not stay open.
 type connectorPool struct {
 	mu    sync.Mutex
 	slots map[uuid.UUID]*connectorSlot
 }
 
 // connectorSlot is one connector's session, for the version of the row
-// (updated_at) it was opened for.
+// (updated_at) it was opened for. A slot out of the pool is closed for good.
 type connectorSlot struct {
+	used time.Time // guarded by the pool's mu
+
 	mu      sync.Mutex
+	closed  bool
 	version time.Time
 	session *mcp.ClientSession
 	source  *client.Source
@@ -41,14 +46,31 @@ func newConnectorPool() *connectorPool {
 	return &connectorPool{slots: map[uuid.UUID]*connectorSlot{}}
 }
 
-func (p *connectorPool) slot(id uuid.UUID) *connectorSlot {
+// slot is id's slot, used at now; it takes the idle slots out of the pool
+// and closes them in the background, since a close may wait on a server.
+func (p *connectorPool) slot(id uuid.UUID, now time.Time) *connectorSlot {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	var idle []*connectorSlot
+	for other, sl := range p.slots {
+		if other != id && now.Sub(sl.used) > domain.SessionIdleFor {
+			idle = append(idle, sl)
+			delete(p.slots, other)
+		}
+	}
+	if len(idle) > 0 {
+		go func() {
+			for _, sl := range idle {
+				sl.shut()
+			}
+		}()
+	}
 	sl, ok := p.slots[id]
 	if !ok {
 		sl = &connectorSlot{}
 		p.slots[id] = sl
 	}
+	sl.used = now
 	return sl
 }
 
@@ -59,9 +81,7 @@ func (p *connectorPool) drop(id uuid.UUID) {
 	delete(p.slots, id)
 	p.mu.Unlock()
 	if ok {
-		sl.mu.Lock()
-		sl.close()
-		sl.mu.Unlock()
+		sl.shut()
 	}
 }
 
@@ -78,6 +98,15 @@ func (p *connectorPool) closeAll() {
 	}
 }
 
+// shut closes a slot taken out of the pool: a caller that holds it takes a
+// fresh one.
+func (sl *connectorSlot) shut() {
+	sl.mu.Lock()
+	defer sl.mu.Unlock()
+	sl.closed = true
+	sl.close()
+}
+
 func (sl *connectorSlot) close() {
 	if sl.session != nil {
 		_ = sl.session.Close()
@@ -85,11 +114,23 @@ func (sl *connectorSlot) close() {
 	sl.session, sl.source = nil, nil
 }
 
+// lockedSlot is id's slot in the pool, locked: one dropped between the
+// lookup and the lock is passed over for the fresh one.
+func (s *Agent) lockedSlot(id uuid.UUID) *connectorSlot {
+	for {
+		sl := s.pool.slot(id, s.d.Now())
+		sl.mu.Lock()
+		if !sl.closed {
+			return sl
+		}
+		sl.mu.Unlock()
+	}
+}
+
 // connectorSource is c's source on the pool's session: a kept one that
 // answers a ping, else one connected anew within connectFor.
 func (s *Agent) connectorSource(ctx context.Context, c repository.Connector, connectFor time.Duration) (*client.Source, error) {
-	sl := s.pool.slot(c.ID)
-	sl.mu.Lock()
+	sl := s.lockedSlot(c.ID)
 	defer sl.mu.Unlock()
 	if sl.session != nil && sl.version.Equal(c.UpdatedAt) {
 		pingCtx, cancel := context.WithTimeout(ctx, domain.PingFor)

@@ -29,6 +29,7 @@ type ConnectorView struct {
 	URL       string                        `json:"url"`
 	Transport string                        `json:"transport"`
 	Header    string                        `json:"header"`
+	HasToken  bool                          `json:"has_token"`
 	TokenHint string                        `json:"token_hint,omitempty"`
 	Status    string                        `json:"status"`
 	Error     string                        `json:"error,omitempty"`
@@ -81,7 +82,7 @@ func connectorView(c repository.Connector) ConnectorView {
 	}
 	return ConnectorView{
 		ID: c.ID, Name: c.Name, Source: c.Source, URL: c.URL, Transport: c.Transport, Header: c.Header,
-		TokenHint: c.TokenHint, Status: c.Status, Error: c.Error, CheckedAt: c.CheckedAt, Tools: tools,
+		HasToken: c.TokenSealed != nil, TokenHint: c.TokenHint, Status: c.Status, Error: c.Error, CheckedAt: c.CheckedAt, Tools: tools,
 		Skipped: nonNil(c.Skipped), Agents: nonNil(c.Agents), CreatedBy: c.CreatedBy, CreatedAt: c.CreatedAt,
 		UpdatedBy: c.UpdatedBy, UpdatedAt: c.UpdatedAt,
 	}
@@ -89,6 +90,8 @@ func connectorView(c repository.Connector) ConnectorView {
 
 // Connectors lists the org's connectors by name, each with the agents it
 // is on for.
+//
+// UC-MOD-12.
 func (s *Agent) Connectors(ctx context.Context) (ConnectorList, error) {
 	rows, err := s.d.Connectors.Connectors(ctx)
 	if err != nil {
@@ -102,6 +105,8 @@ func (s *Agent) Connectors(ctx context.Context) (ConnectorList, error) {
 }
 
 // Connector reads one connector.
+//
+// UC-MOD-12.
 func (s *Agent) Connector(ctx context.Context, id uuid.UUID) (ConnectorView, error) {
 	c, err := s.connectorOf(ctx, id)
 	if err != nil {
@@ -124,10 +129,15 @@ func (s *Agent) connectorOf(ctx context.Context, id uuid.UUID) (repository.Conne
 // CreateConnector adds a remote MCP server for the org, on for no agent:
 // it connects and lists the tools at once, and saves the connector however
 // that went, with its status.
+//
+// UC-MOD-12.
 func (s *Agent) CreateConnector(ctx context.Context, caller authn.ConsoleMember, in NewConnector) (ConnectorView, error) {
 	// The source the name gives, which no built-in command has.
 	src := domain.SourceName(in.Name)
 	if err := domain.CheckSource(src); err != nil {
+		return ConnectorView{}, err
+	}
+	if err := domain.CheckURL(in.URL); err != nil {
 		return ConnectorView{}, err
 	}
 	now := s.d.Now().UTC().Truncate(time.Microsecond)
@@ -155,6 +165,8 @@ func (s *Agent) CreateConnector(ctx context.Context, caller authn.ConsoleMember,
 
 // UpdateConnector changes a connector: a new address or credentials
 // connect and list again; tools_off must name listed tools.
+//
+// UC-MOD-12.
 func (s *Agent) UpdateConnector(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID, in ConnectorPatch,
 ) (ConnectorView, error) {
 	c, err := s.connectorOf(ctx, id)
@@ -171,6 +183,9 @@ func (s *Agent) UpdateConnector(ctx context.Context, caller authn.ConsoleMember,
 		details["name"] = c.Name
 	}
 	if in.URL != nil && *in.URL != c.URL {
+		if err = domain.CheckURL(*in.URL); err != nil {
+			return ConnectorView{}, err
+		}
 		c.URL, reconnect, details["url"] = *in.URL, true, *in.URL
 	}
 	if in.Transport != nil && *in.Transport != c.Transport {
@@ -183,6 +198,12 @@ func (s *Agent) UpdateConnector(ctx context.Context, caller authn.ConsoleMember,
 		s.setToken(&c, *in.Token)
 		reconnect, details["token"] = true, "changed"
 	}
+	now := s.d.Now().UTC().Truncate(time.Microsecond)
+	if reconnect {
+		s.probe(ctx, &c, now)
+		details["status"] = c.Status
+	}
+	// tools_off names tools of the list as it is now, relisted or not.
 	if in.ToolsOff != nil {
 		for _, name := range *in.ToolsOff {
 			if !slices.ContainsFunc(c.Tools, func(t repository.ConnectorTool) bool { return t.Name == name }) {
@@ -192,16 +213,13 @@ func (s *Agent) UpdateConnector(ctx context.Context, caller authn.ConsoleMember,
 		c.ToolsOff = slices.Compact(slices.Sorted(slices.Values(*in.ToolsOff)))
 		details["tools_off"] = c.ToolsOff
 	}
-	now := s.d.Now().UTC().Truncate(time.Microsecond)
-	if reconnect {
-		s.probe(ctx, &c, now)
-		details["status"] = c.Status
-	}
 	return s.saveConnector(ctx, caller, c, read, audit.AIConnectorUpdate, details, now)
 }
 
 // RefreshConnector connects to a connector again and lists its tools; a
 // failure is its status, not an error.
+//
+// UC-MOD-12.
 func (s *Agent) RefreshConnector(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID) (ConnectorView, error) {
 	c, err := s.connectorOf(ctx, id)
 	if err != nil {
@@ -232,6 +250,8 @@ func (s *Agent) saveConnector(ctx context.Context, caller authn.ConsoleMember, c
 }
 
 // DeleteConnector removes a connector from the org and its agents.
+//
+// UC-MOD-12.
 func (s *Agent) DeleteConnector(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID) error {
 	now := s.d.Now().UTC()
 	err := s.d.Connectors.DeleteConnector(ctx, id, func(c repository.Connector) audit.Entry {
@@ -252,6 +272,8 @@ func (s *Agent) DeleteConnector(ctx context.Context, caller authn.ConsoleMember,
 
 // SetAgentConnector turns a connector on or off for a console agent, from
 // its next turn.
+//
+// UC-MOD-12.
 func (s *Agent) SetAgentConnector(ctx context.Context, caller authn.ConsoleMember, connector, agent uuid.UUID, on bool,
 ) (ConnectorView, error) {
 	c, err := s.connectorOf(ctx, connector)
@@ -295,22 +317,25 @@ func (s *Agent) setToken(c *repository.Connector, token string) {
 func tokenAAD(id uuid.UUID) []byte { return []byte(id.String() + "token") }
 
 // openSession connects to c's server with its token, through the client
-// that reaches only public addresses.
+// that reaches only public addresses. The header is a template the
+// transport fills with the token, so the token itself is never expanded.
 func (s *Agent) openSession(ctx context.Context, c repository.Connector) (*mcp.ClientSession, error) {
-	headers := map[string]string{}
+	headers, token := map[string]string{}, ""
 	if c.TokenSealed != nil {
-		token, err := s.d.Box.Open(c.TokenSealed, tokenAAD(c.ID))
+		open, err := s.d.Box.Open(c.TokenSealed, tokenAAD(c.ID))
 		if err != nil {
 			return nil, fmt.Errorf("open the connector's token: %w", err)
 		}
+		token = string(open)
 		if c.Header == "" {
-			headers["Authorization"] = "Bearer " + string(token)
+			headers["Authorization"] = "Bearer ${TOKEN}"
 		} else {
-			headers[c.Header] = string(token)
+			headers[c.Header] = "${TOKEN}"
 		}
 	}
+	vars := func(name string) (string, bool) { return token, name == "TOKEN" && c.TokenSealed != nil }
 	t, err := mcpsource.Transport(ctx, plugin.MCPServer{Name: c.Source, Transport: c.Transport, URL: c.URL, Headers: headers},
-		mcpsource.Options{HTTP: s.d.MCPHTTP})
+		mcpsource.Options{HTTP: s.d.MCPHTTP, Vars: vars})
 	if err != nil {
 		return nil, fmt.Errorf("the connector's transport: %w", err)
 	}

@@ -118,18 +118,18 @@ func (s *Agent) Approvals(ctx context.Context, caller authn.ConsoleMember, turn 
 }
 
 // visibleApproval reads an approval of a conversation caller may open.
-func (s *Agent) visibleApproval(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID) error {
+func (s *Agent) visibleApproval(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID) (repository.Approval, error) {
 	a, err := s.d.Conversations.Approval(ctx, id)
 	if errors.Is(err, repository.ErrNotFound) {
-		return domain.ErrApprovalNotFound
+		return a, domain.ErrApprovalNotFound
 	}
 	if err != nil {
-		return fmt.Errorf("read the approval: %w", err)
+		return a, fmt.Errorf("read the approval: %w", err)
 	}
 	if _, err = s.visibleConversation(ctx, caller, a.ConversationID); errors.Is(err, domain.ErrConversationNotFound) {
-		return domain.ErrApprovalNotFound
+		return a, domain.ErrApprovalNotFound
 	}
-	return err
+	return a, err
 }
 
 // Approve is UC-MOD-08's approval of a change: the stored request runs
@@ -140,6 +140,13 @@ func (s *Agent) visibleApproval(ctx context.Context, caller authn.ConsoleMember,
 // it, any other fails it; the answer is kept for the console and the agent.
 // A connector's tool call runs as runApproved says.
 func (s *Agent) Approve(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID, replay Replay) (Approval, error) {
+	a, err := s.visibleApproval(ctx, caller, id)
+	if err != nil {
+		return Approval{}, err
+	}
+	if a.Kind == domain.ApprovalMCP {
+		return s.runApproved(ctx, caller, a)
+	}
 	return s.decide(ctx, caller, id, func(a repository.Approval) (repository.Decision, error) {
 		asker, err := s.d.Console.ActiveMember(ctx, a.MemberID)
 		switch {
@@ -148,8 +155,6 @@ func (s *Agent) Approve(ctx context.Context, caller authn.ConsoleMember, id uuid
 			return repository.Decision{}, domain.ErrApprovalRequesterForbidden
 		case err != nil:
 			return repository.Decision{}, fmt.Errorf("read the member the agent asked for: %w", err)
-		case a.Kind == domain.ApprovalMCP:
-			return s.runApproved(ctx, a)
 		}
 		op, known := s.d.Ops.Named(a.Operation)
 		switch {
@@ -172,65 +177,136 @@ func (s *Agent) Approve(ctx context.Context, caller authn.ConsoleMember, id uuid
 	})
 }
 
-// runApproved runs an approved call of a connector's tool, while its
-// connector is there, on for the turn's agent, with the tool on; else it
-// stays pending. The tool's answer approves it, its error fails it.
-func (s *Agent) runApproved(ctx context.Context, a repository.Approval) (repository.Decision, error) {
-	if a.ConnectorID == nil {
-		return repository.Decision{}, domain.ErrApprovalConnectorOff
+// runApproved runs an approved call of a connector's tool, while the member
+// it was asked for is active and its connector is there, on for the turn's
+// agent, with the tool on; else it stays pending. The approval is claimed
+// first, so the call runs once and outside any transaction; the tool's
+// answer approves it, its error fails it. A claim whose answer never came
+// fails as lost and does not run again.
+//
+// UC-MOD-08 and UC-MOD-12.
+func (s *Agent) runApproved(ctx context.Context, caller authn.ConsoleMember, a repository.Approval) (Approval, error) {
+	now := s.d.Now().UTC().Truncate(time.Microsecond)
+	if lost, err := s.settleLost(ctx, a, now); err != nil {
+		return Approval{}, err
+	} else if lost {
+		return Approval{}, domain.ErrApprovalDecided
+	}
+	if a.Status != domain.ApprovalPending || a.ClaimedAt != nil {
+		return Approval{}, domain.ErrApprovalDecided
+	}
+	_, err := s.d.Console.ActiveMember(ctx, a.MemberID)
+	switch {
+	case errors.Is(err, authn.ErrUnauthenticated):
+		// E9
+		return Approval{}, domain.ErrApprovalRequesterForbidden
+	case err != nil:
+		return Approval{}, fmt.Errorf("read the member the agent asked for: %w", err)
+	case a.ConnectorID == nil:
+		return Approval{}, domain.ErrApprovalConnectorOff
 	}
 	c, err := s.d.Connectors.Connector(ctx, *a.ConnectorID)
 	if errors.Is(err, repository.ErrNotFound) {
-		return repository.Decision{}, domain.ErrApprovalConnectorOff
+		return Approval{}, domain.ErrApprovalConnectorOff
 	}
 	if err != nil {
-		return repository.Decision{}, fmt.Errorf("read the approval's connector: %w", err)
+		return Approval{}, fmt.Errorf("read the approval's connector: %w", err)
 	}
 	turn, err := s.d.Conversations.Turn(ctx, a.TurnID)
 	if err != nil {
-		return repository.Decision{}, fmt.Errorf("read the approval's turn: %w", err)
+		return Approval{}, fmt.Errorf("read the approval's turn: %w", err)
 	}
 	if !slices.ContainsFunc(c.Agents, func(x repository.SkillAgent) bool { return x.ID == turn.AgentID }) ||
 		!slices.Contains(toolsOn(c), a.Operation) {
-		return repository.Decision{}, domain.ErrApprovalConnectorOff
+		return Approval{}, domain.ErrApprovalConnectorOff
 	}
 	src, err := s.connectorSource(ctx, c, domain.ConnectFor)
 	if err != nil {
-		return repository.Decision{}, domain.ErrUnavailable.WithCause(err)
+		return Approval{}, domain.ErrUnavailable.WithCause(err)
 	}
+	_, err = s.d.Conversations.ClaimApproval(ctx, a.ID, caller.MemberID, now)
+	switch {
+	case errors.Is(err, repository.ErrState):
+		return Approval{}, domain.ErrApprovalDecided
+	case errors.Is(err, repository.ErrNotFound):
+		return Approval{}, domain.ErrApprovalNotFound
+	case err != nil:
+		return Approval{}, fmt.Errorf("claim the approval: %w", err)
+	}
+	// The call and its decision go on when the member's request ends.
+	ctx = context.WithoutCancel(ctx)
 	run := &approvedRun{conversation: a.ConversationID, member: a.MemberID, files: map[string]repository.ResultFile{}}
-	callCtx, cancel := context.WithTimeout(context.WithValue(ctx, approvedKey{}, run), approvedCallFor)
-	defer cancel()
+	callCtx, cancel := context.WithTimeout(context.WithValue(ctx, approvedKey{}, run), domain.ApprovedCallFor)
 	res, err := src.Run(callCtx, a.Operation, a.CallInput)
+	cancel()
+	d := repository.Decision{Status: domain.ApprovalApproved, By: caller.MemberID, At: now}
 	if err != nil {
-		text, _ := json.Marshal(err.Error())
-		return repository.Decision{Status: domain.ApprovalFailed, ResultBody: text}, nil
-	}
-	d := repository.Decision{Status: domain.ApprovalApproved, ResultBody: res.JSON}
-	for _, f := range res.Attachments {
-		if kept, ok := run.files[f.URL]; ok {
-			d.ResultAttachments = append(d.ResultAttachments, kept)
+		d.Status, d.ResultBody = domain.ApprovalFailed, jsonString(err.Error())
+	} else {
+		d.ResultBody = res.JSON
+		for _, f := range res.Attachments {
+			if kept, ok := run.files[f.URL]; ok {
+				d.ResultAttachments = append(d.ResultAttachments, kept)
+			}
 		}
 	}
-	return d, nil
+	settled, err := s.d.Conversations.SettleClaim(ctx, a.ID, now, d)
+	if errors.Is(err, repository.ErrState) {
+		// The claim was failed as lost while the call ran.
+		s.d.Log.WarnContext(ctx, "agent: an approved call ended after its claim was lost", "approval_id", a.ID)
+		return Approval{}, domain.ErrApprovalDecided
+	}
+	if err != nil {
+		return Approval{}, fmt.Errorf("store the approved call's answer: %w", err)
+	}
+	return s.told(ctx, settled), nil
 }
 
-// approvedCallFor bounds an approved call of a connector's tool.
-const approvedCallFor = 2 * time.Minute
+// settleLost fails a claimed approval whose call's answer can no longer
+// come, and tells it; false when a has no such claim.
+func (s *Agent) settleLost(ctx context.Context, a repository.Approval, now time.Time) (bool, error) {
+	before := now.Add(-domain.ClaimLostAfter)
+	if a.Status != domain.ApprovalPending || a.ClaimedAt == nil || !a.ClaimedAt.Before(before) {
+		return false, nil
+	}
+	lost, ok, err := s.d.Conversations.SettleLost(ctx, a.ID, before, now, jsonString(domain.LostAnswer))
+	if err != nil {
+		return false, fmt.Errorf("fail a lost approval: %w", err)
+	}
+	if !ok {
+		return false, nil
+	}
+	s.told(ctx, lost)
+	return true, nil
+}
 
-// Reject is UC-MOD-08's rejection of a change: nothing runs.
+// jsonString is text as a JSON string.
+func jsonString(text string) json.RawMessage {
+	b, _ := json.Marshal(text)
+	return b
+}
+
+// Reject is UC-MOD-08's rejection of a change: nothing runs. A change
+// whose approved call is running cannot be rejected.
 func (s *Agent) Reject(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID) (Approval, error) {
+	a, err := s.visibleApproval(ctx, caller, id)
+	if err != nil {
+		return Approval{}, err
+	}
+	if lost, err := s.settleLost(ctx, a, s.d.Now().UTC().Truncate(time.Microsecond)); err != nil {
+		return Approval{}, err
+	} else if lost {
+		return Approval{}, domain.ErrApprovalDecided
+	}
 	return s.decide(ctx, caller, id, func(repository.Approval) (repository.Decision, error) {
 		return repository.Decision{Status: domain.ApprovalRejected}, nil
 	})
 }
 
+// decide stores a decision on a pending approval no call has claimed.
 func (s *Agent) decide(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID,
 	decide func(repository.Approval) (repository.Decision, error),
 ) (Approval, error) {
-	if err := s.visibleApproval(ctx, caller, id); err != nil {
-		return Approval{}, err
-	}
 	a, err := s.d.Conversations.Decide(ctx, id, func(a repository.Approval) (repository.Decision, error) {
 		d, err := decide(a)
 		d.By, d.At = caller.MemberID, s.d.Now().UTC().Truncate(time.Microsecond)
@@ -244,10 +320,16 @@ func (s *Agent) decide(ctx context.Context, caller authn.ConsoleMember, id uuid.
 	case err != nil:
 		return Approval{}, fmt.Errorf("decide the approval: %w", err)
 	}
+	return s.told(ctx, a), nil
+}
+
+// told puts a decided approval on its turn's stream and hands it to the
+// running turn.
+func (s *Agent) told(ctx context.Context, a repository.Approval) Approval {
 	v := approvalView(a)
 	s.noteApproval(ctx, v)
 	s.tellRunning(context.WithoutCancel(ctx), a)
-	return v, nil
+	return v
 }
 
 // asJSON is body as JSON: itself when it is JSON, else a JSON string of

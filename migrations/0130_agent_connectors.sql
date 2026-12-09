@@ -1,7 +1,7 @@
 -- agent_connectors: the org's remote MCP servers, whose tools console agents
--- call as `<source_name> <tool>`. The token is sealed; tools and skipped are
--- the server's tools as last listed: [{name, summary, read_only}] and
--- [{name, why}].
+-- call as `<source_name> <tool>`. The token is sealed, a short one with no
+-- hint; tools and skipped are the server's tools as last listed:
+-- [{name, summary, read_only}] and [{name, why}].
 CREATE TABLE agent_connectors (
     id             uuid PRIMARY KEY,
     display_name   text NOT NULL CHECK (display_name <> '' AND char_length(display_name) <= 80),
@@ -22,7 +22,7 @@ CREATE TABLE agent_connectors (
     updated_by     uuid REFERENCES console_members (id),
     updated_at     timestamptz NOT NULL,
     write_id       uuid NOT NULL,
-    CHECK ((token_sealed IS NULL) = (token_hint = '')),
+    CHECK (token_sealed IS NOT NULL OR token_hint = ''),
     CHECK ((connect_status = 'failed') = (connect_error <> ''))
 );
 

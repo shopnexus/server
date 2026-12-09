@@ -789,8 +789,8 @@ AIConnector:
   additionalProperties: false
   description: A remote MCP server for the whole org, whose tools an admin turns on per console agent.
   required:
-    [id, name, source, url, transport, header, status, checked_at, tools, skipped, agents, created_by, created_at,
-     updated_at]
+    [id, name, source, url, transport, header, has_token, status, checked_at, tools, skipped, agents, created_by,
+     created_at, updated_at]
   properties:
     id:
       type: string
@@ -807,9 +807,12 @@ AIConnector:
     header:
       type: string
       description: The header the token goes in as it is; empty means Authorization as Bearer <token>.
+    has_token:
+      type: boolean
+      description: Whether the connector sends a token.
     token_hint:
       type: string
-      description: The token's last 4 characters; absent when the connector has no token.
+      description: The token's last 4 characters; absent when there is no token or it is under 12 characters.
     status:
       type: string
       enum: [connected, failed]
@@ -901,6 +904,7 @@ AIConnectorNew:
       minLength: 9
       maxLength: 2000
       pattern: "^https://"
+      description: An https address with no `${`, which is refused (422).
     transport:
       $ref: "#/AIConnectorTransport"
     token:
@@ -927,6 +931,7 @@ AIConnectorPatch:
       minLength: 9
       maxLength: 2000
       pattern: "^https://"
+      description: An https address with no `${`, which is refused (422).
     transport:
       $ref: "#/AIConnectorTransport"
     token:

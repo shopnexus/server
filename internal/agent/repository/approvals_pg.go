@@ -13,7 +13,8 @@ import (
 
 const approvalColumns = `a.id, a.conversation_id, a.turn_id, a.member_id, a.operation, a.method, a.path, a.headers, a.body,
     a.status, a.decided_by, a.decided_at, a.result_status, a.result_body, a.created_at, coalesce(a.call_id, ''), a.call_input,
-    a.kind, a.connector_id, k.display_name, coalesce(a.call_source, ''), coalesce(a.result_attachments, '[]')`
+    a.kind, a.connector_id, k.display_name, coalesce(a.call_source, ''), coalesce(a.result_attachments, '[]'),
+    a.claimed_by, a.claimed_at`
 
 // approvalFrom is the approvals with their connectors.
 const approvalFrom = ` FROM agent_approvals AS a LEFT JOIN agent_connectors AS k ON k.id = a.connector_id`
@@ -22,7 +23,8 @@ func scanApproval(r pgx.CollectableRow) (Approval, error) {
 	var a Approval
 	if err := r.Scan(&a.ID, &a.ConversationID, &a.TurnID, &a.MemberID, &a.Operation, &a.Method, &a.Path, &a.Headers,
 		&a.Body, &a.Status, &a.DecidedBy, &a.DecidedAt, &a.ResultStatus, &a.ResultBody, &a.CreatedAt, &a.CallID,
-		&a.CallInput, &a.Kind, &a.ConnectorID, &a.ConnectorName, &a.CallSource, &a.ResultAttachments); err != nil {
+		&a.CallInput, &a.Kind, &a.ConnectorID, &a.ConnectorName, &a.CallSource, &a.ResultAttachments,
+		&a.ClaimedBy, &a.ClaimedAt); err != nil {
 		return a, fmt.Errorf("scan agent approval: %w", err)
 	}
 	return a, nil
@@ -108,7 +110,7 @@ func (s pgConversations) Decide(ctx context.Context, id uuid.UUID, decide func(A
 			return ErrNotFound
 		case err != nil:
 			return fmt.Errorf("read agent approval: %w", err)
-		case a.Status != "pending":
+		case a.Status != "pending" || a.ClaimedAt != nil:
 			return ErrState
 		}
 		d, err := decide(a)
@@ -129,6 +131,55 @@ WHERE id = @id`, pgx.StrictNamedArgs{
 		return nil
 	})
 	return out, err
+}
+
+func (s pgConversations) ClaimApproval(ctx context.Context, id, by uuid.UUID, at time.Time) (Approval, error) {
+	tag, err := s.db.Exec(ctx, `UPDATE agent_approvals SET claimed_by = @by, claimed_at = @at
+WHERE id = @id AND status = 'pending' AND claimed_at IS NULL`, pgx.StrictNamedArgs{"id": id, "by": by, "at": at})
+	if err != nil {
+		return Approval{}, fmt.Errorf("claim agent approval: %w", err)
+	}
+	return s.settled(ctx, id, tag.RowsAffected())
+}
+
+func (s pgConversations) SettleClaim(ctx context.Context, id uuid.UUID, claimedAt time.Time, d Decision) (Approval, error) {
+	tag, err := s.db.Exec(ctx, `UPDATE agent_approvals SET status = @status, decided_by = @by, decided_at = @at,
+    result_status = @result_status, result_body = @result_body, result_attachments = @attachments
+WHERE id = @id AND status = 'pending' AND claimed_by = @by AND claimed_at = @claimed`, pgx.StrictNamedArgs{
+		"id": id, "status": d.Status, "by": d.By, "at": d.At, "result_status": d.ResultStatus,
+		"result_body": jsonOrNil(d.ResultBody), "attachments": filesOrNil(d.ResultAttachments), "claimed": claimedAt,
+	})
+	if err != nil {
+		return Approval{}, fmt.Errorf("settle agent approval: %w", err)
+	}
+	return s.settled(ctx, id, tag.RowsAffected())
+}
+
+func (s pgConversations) SettleLost(ctx context.Context, id uuid.UUID, before, at time.Time, body json.RawMessage,
+) (Approval, bool, error) {
+	tag, err := s.db.Exec(ctx, `UPDATE agent_approvals SET status = 'failed', decided_by = claimed_by, decided_at = @at,
+    result_body = @body
+WHERE id = @id AND status = 'pending' AND claimed_at < @before`, pgx.StrictNamedArgs{
+		"id": id, "at": at, "body": jsonOrNil(body), "before": before,
+	})
+	if err != nil {
+		return Approval{}, false, fmt.Errorf("fail a lost agent approval: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return Approval{}, false, nil
+	}
+	a, err := s.Approval(ctx, id)
+	return a, err == nil, err
+}
+
+// settled is approval id after a write of n rows: ErrState when it wrote
+// none to a row that is there.
+func (s pgConversations) settled(ctx context.Context, id uuid.UUID, n int64) (Approval, error) {
+	a, err := s.Approval(ctx, id)
+	if err == nil && n == 0 {
+		return Approval{}, ErrState
+	}
+	return a, err
 }
 
 func (s pgConversations) Unreported(ctx context.Context, conversation uuid.UUID) ([]Approval, error) {

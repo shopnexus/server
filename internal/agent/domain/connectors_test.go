@@ -27,7 +27,15 @@ func TestSourceName(t *testing.T) {
 	if err := domain.CheckSource("crm"); err != nil {
 		t.Errorf("CheckSource(crm) = %v", err)
 	}
-	if got := domain.TokenHint("ab"); got != "ab" {
-		t.Errorf("TokenHint(ab) = %q", got)
+	for token, want := range map[string]string{"ab": "", "12345678901": "", "123456789012": "9012", "ááááááááđđđđ": "đđđđ"} {
+		if got := domain.TokenHint(token); got != want {
+			t.Errorf("TokenHint(%q) = %q, want %q", token, got, want)
+		}
+	}
+	if err := domain.CheckURL("https://x.test/${HOME}"); !errors.Is(err, domain.ErrConnectorInvalid) {
+		t.Errorf("CheckURL with ${ = %v", err)
+	}
+	if err := domain.CheckURL("https://x.test/$a{b}"); err != nil {
+		t.Errorf("CheckURL = %v", err)
 	}
 }

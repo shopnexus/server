@@ -109,6 +109,7 @@ type aiConnector struct {
 	Source    string            `json:"source"`
 	URL       string            `json:"url"`
 	Transport string            `json:"transport"`
+	HasToken  bool              `json:"has_token"`
 	TokenHint string            `json:"token_hint"`
 	Status    string            `json:"status"`
 	Error     string            `json:"error"`
@@ -143,6 +144,7 @@ type mcpApproval struct {
 // An admin adds a remote MCP server as a connector and turns it on for an
 // agent: its read-only tool runs in the turn, any other waits for a
 // member, whose approval runs it while the connector is there and on.
+// UC-MOD-12 and UC-MOD-08.
 func TestConsoleAgentConnectors(t *testing.T) {
 	t.Parallel()
 	lan := signInMember(t, consoledomain.RoleModerator)
@@ -176,6 +178,9 @@ func TestConsoleAgentConnectors(t *testing.T) {
 	check(t, "a plain http url", consoleCall(t, minh, "POST", connectors, map[string]any{
 		"name": "x", "url": "http://crm.example/mcp", "transport": "http",
 	}), 400, "")
+	check(t, "a url with ${", consoleCall(t, minh, "POST", connectors, map[string]any{
+		"name": "x", "url": mcpStub.url() + "/${HOME}", "transport": "http",
+	}), 422, "ai_connector_invalid")
 	check(t, "a built-in command", consoleCall(t, minh, "POST", connectors, map[string]any{
 		"name": "Files", "url": mcpStub.url(), "transport": "http",
 	}), 422, "ai_connector_invalid")
@@ -184,7 +189,7 @@ func TestConsoleAgentConnectors(t *testing.T) {
 		"name": name, "url": mcpStub.url(), "transport": "http", "token": "tok-" + suffix,
 	}), 201)
 	src := "crm-" + suffix
-	if c.Source != src || c.Status != "connected" || c.TokenHint != suffix[4:] || len(c.Tools) != 2 || len(c.Skipped) != 1 ||
+	if c.Source != src || c.Status != "connected" || !c.HasToken || c.TokenHint != suffix[4:] || len(c.Tools) != 2 || len(c.Skipped) != 1 ||
 		c.Skipped[0].Name != "9lives" || mcpStub.auth.Load() != "Bearer tok-"+suffix {
 		t.Fatalf("the connector %+v, the server saw %v", c, mcpStub.auth.Load())
 	}
@@ -206,6 +211,14 @@ func TestConsoleAgentConnectors(t *testing.T) {
 		t.Fatalf("close_ticket off %+v", off.Tools)
 	}
 	expectStatus(t, consoleCall(t, minh, "PATCH", one, map[string]any{"tools_off": []string{}}), 200)
+	// A short token shows no hint and goes in its header as it is.
+	short := expect[aiConnector](t, consoleCall(t, minh, "PATCH", one, map[string]any{"token": "a${HOME}b"}), 200)
+	if !short.HasToken || short.TokenHint != "" || mcpStub.auth.Load() != "Bearer a${HOME}b" {
+		t.Fatalf("a short token %+v, the server saw %v", short, mcpStub.auth.Load())
+	}
+	if gone := expect[aiConnector](t, consoleCall(t, minh, "PATCH", one, map[string]any{"token": ""}), 200); gone.HasToken || gone.TokenHint != "" {
+		t.Fatalf("no token %+v", gone)
+	}
 	check(t, "a refresh of no connector", consoleCall(t, minh, "POST", connectors+"/"+some+"/refresh", nil), 404, "ai_connector_not_found")
 	expectStatus(t, consoleCall(t, minh, "POST", one+"/refresh", nil), 200)
 

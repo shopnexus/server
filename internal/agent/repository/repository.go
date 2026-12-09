@@ -181,6 +181,10 @@ type Approval struct {
 	ConnectorName     *string
 	CallSource        string
 	ResultAttachments []ResultFile
+	// ClaimedBy and ClaimedAt are the member whose approval runs an mcp
+	// call, from when it started.
+	ClaimedBy *uuid.UUID
+	ClaimedAt *time.Time
 }
 
 // ResultFile is a file an approved call returned, kept as an object.
@@ -294,8 +298,17 @@ type Conversations interface {
 	Approvals(ctx context.Context, f ApprovalFilter) ([]Approval, error)
 	// Decide locks a pending approval, calls decide and stores its
 	// decision, so two members never both decide one; ErrState when it was
-	// decided.
+	// decided or is claimed.
 	Decide(ctx context.Context, id uuid.UUID, decide func(Approval) (Decision, error)) (Approval, error)
+	// ClaimApproval claims a pending, unclaimed approval for by at at, so
+	// its call runs once outside any transaction; ErrState when it is not.
+	ClaimApproval(ctx context.Context, id, by uuid.UUID, at time.Time) (Approval, error)
+	// SettleClaim stores the decision of the call claimed at claimedAt;
+	// ErrState when the claim is no longer the row's.
+	SettleClaim(ctx context.Context, id uuid.UUID, claimedAt time.Time, d Decision) (Approval, error)
+	// SettleLost fails a pending approval claimed earlier than before with
+	// body, decided by its claim at at; false when it has no such claim.
+	SettleLost(ctx context.Context, id uuid.UUID, before, at time.Time, body json.RawMessage) (Approval, bool, error)
 	// Unreported lists a conversation's decided approvals no turn has
 	// told the agent of, oldest first.
 	Unreported(ctx context.Context, conversation uuid.UUID) ([]Approval, error)

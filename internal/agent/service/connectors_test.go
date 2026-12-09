@@ -36,7 +36,7 @@ var connectorsNow = time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
 
 // mcpServer is a remote MCP server on TLS: find_ticket only reads,
 // close_ticket and snapshot change things, and 9lives has a name den
-// cannot run.
+// cannot run. At /v2 it has reopen_ticket alone.
 type mcpServer struct {
 	srv    *httptest.Server
 	auth   atomic.Value // the last Authorization header
@@ -71,7 +71,17 @@ func newMCPServer(t *testing.T) *mcpServer {
 		func(context.Context, *mcp.CallToolRequest, ticketIn) (*mcp.CallToolResult, any, error) {
 			return text("ok"), nil, nil
 		})
-	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, nil)
+	v2 := mcp.NewServer(&mcp.Implementation{Name: "crm", Version: "2"}, nil)
+	mcp.AddTool(v2, &mcp.Tool{Name: "reopen_ticket", Description: "Reopen a ticket."},
+		func(_ context.Context, _ *mcp.CallToolRequest, in ticketIn) (*mcp.CallToolResult, any, error) {
+			return text(fmt.Sprintf("reopened %d", in.ID)), nil, nil
+		})
+	h := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
+		if r.URL.Path == "/v2" {
+			return v2
+		}
+		return server
+	}, nil)
 	m.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		m.auth.Store(r.Header.Get("Authorization"))
 		h.ServeHTTP(w, r)
@@ -144,7 +154,7 @@ VALUES (@t, @c, @m, @a, 'Console assistant', 'm', '{}', 'admin', 'succeeded', @a
 // An admin adds a connector: it connects with the token, lists the tools
 // den takes with their read-only hints and skips the one it cannot run; a
 // built-in or taken name is refused, tools_off names listed tools, and a
-// server that cannot be reached is saved as failed.
+// server that cannot be reached is saved as failed. UC-MOD-12.
 func TestConnectorSettings(t *testing.T) {
 	t.Parallel()
 	ctx, m := context.Background(), newMCPServer(t)
@@ -183,6 +193,28 @@ func TestConnectorSettings(t *testing.T) {
 	if _, err = s.UpdateConnector(ctx, admin, c.ID, ConnectorPatch{ToolsOff: &unknown}); !errors.Is(err, domain.ErrConnectorInvalid) {
 		t.Fatalf("an unknown tool off: %v", err)
 	}
+	// A new address relists before tools_off is checked.
+	v2, reopen, find := m.srv.URL+"/v2", []string{"reopen_ticket"}, []string{"find_ticket"}
+	if _, err = s.UpdateConnector(ctx, admin, c.ID, ConnectorPatch{URL: &v2, ToolsOff: &find}); !errors.Is(err, domain.ErrConnectorInvalid) {
+		t.Fatalf("a tool the new address does not list off: %v", err)
+	}
+	if c, err = s.UpdateConnector(ctx, admin, c.ID, ConnectorPatch{URL: &v2, ToolsOff: &reopen}); err != nil ||
+		len(c.Tools) != 1 || c.Tools[0].Name != "reopen_ticket" || c.Tools[0].On {
+		t.Fatalf("a new address with its tool off: %+v %v", c.Tools, err)
+	}
+	// The token goes in its header as it is, ${...} and all; a short one
+	// shows no hint.
+	v1, short, none := m.srv.URL, "a${HOME}b", []string{}
+	if c, err = s.UpdateConnector(ctx, admin, c.ID, ConnectorPatch{URL: &v1, Token: &short, ToolsOff: &none}); err != nil ||
+		c.Status != domain.ConnectorConnected || !c.HasToken || c.TokenHint != "" || m.auth.Load() != "Bearer a${HOME}b" {
+		t.Fatalf("a short token %+v %v, the server saw %q", c, err, m.auth.Load())
+	}
+	if c, err = s.UpdateConnector(ctx, admin, c.ID, ConnectorPatch{ToolsOff: &off}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.CreateConnector(ctx, admin, NewConnector{Name: "Vars", URL: m.srv.URL + "/${HOME}", Transport: domain.TransportHTTP}); !errors.Is(err, domain.ErrConnectorInvalid) {
+		t.Fatalf("an address with ${: %v", err)
+	}
 	if c, err = s.SetAgentConnector(ctx, admin, c.ID, domain.ConsoleAssistant, true); err != nil || len(c.Agents) != 1 {
 		t.Fatalf("on for the assistant: %+v %v", c.Agents, err)
 	}
@@ -201,7 +233,10 @@ func TestConnectorSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	kinds, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil || !slices.Equal(kinds, []string{"ai.connector_create", "ai.connector_update", "ai.connector_enable", "ai.connector_create"}) {
+	if err != nil || !slices.Equal(kinds, []string{
+		"ai.connector_create", "ai.connector_update", "ai.connector_update", "ai.connector_update", "ai.connector_update",
+		"ai.connector_enable", "ai.connector_create",
+	}) {
 		t.Fatalf("the actions %v %v", kinds, err)
 	}
 }
@@ -269,7 +304,7 @@ func runTurn(t *testing.T, s *Agent, turn repository.Turn, calls ...api.Call) ma
 
 // A read-only tool runs in the turn; any other waits as an mcp approval.
 // Approved, it runs with its result and files as the decision; rejected or
-// with its connector gone, it does not run.
+// with its connector gone, it does not run. UC-MOD-08 and UC-MOD-12.
 func TestConnectorCallWaitsForApproval(t *testing.T) {
 	t.Parallel()
 	ctx, m := context.Background(), newMCPServer(t)
@@ -349,5 +384,103 @@ func TestConnectorCallWaitsForApproval(t *testing.T) {
 	left, err := s.Approvals(ctx, admin, nil, ApprovalQuery{ConversationID: &turn.ConversationID, Status: domain.ApprovalPending})
 	if err != nil || len(left) != 1 || left[0].Connector != nil || left[0].Kind != domain.ApprovalMCP {
 		t.Fatalf("the approval left %+v %v", left, err)
+	}
+}
+
+// An approved call claims its approval: while the call runs the approval
+// cannot be approved or rejected again, and a claim too old for its answer
+// to come fails as lost, which the agent is told, and never runs again.
+// UC-MOD-08 and UC-MOD-12.
+func TestConnectorApprovalClaims(t *testing.T) {
+	t.Parallel()
+	ctx, m := context.Background(), newMCPServer(t)
+	s, db, admin, turn := connectorsOn(t, m.srv)
+	c, err := s.CreateConnector(ctx, admin, NewConnector{Name: "CRM", URL: m.srv.URL, Transport: domain.TransportHTTP})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.SetAgentConnector(ctx, admin, c.ID, domain.ConsoleAssistant, true); err != nil {
+		t.Fatal(err)
+	}
+	calls := make([]api.Call, 0, 3)
+	for _, id := range []string{"c1", "c2", "c3"} {
+		calls = append(calls, api.Call{ID: id, Source: "crm", Tool: "close_ticket", Input: json.RawMessage(`{"id":7}`)})
+	}
+	runTurn(t, s, turn, calls...)
+	pending, err := s.Approvals(ctx, admin, nil, ApprovalQuery{ConversationID: &turn.ConversationID})
+	if err != nil || len(pending) != 3 {
+		t.Fatalf("the approvals %+v %v", pending, err)
+	}
+	claim := func(id uuid.UUID, ago time.Duration) {
+		t.Helper()
+		if _, execErr := db.Exec(ctx, `UPDATE agent_approvals SET claimed_by = @m, claimed_at = @at WHERE id = @id`,
+			pgx.StrictNamedArgs{"id": id, "m": admin.MemberID, "at": connectorsNow.Add(-ago)}); execErr != nil {
+			t.Fatal(execErr)
+		}
+	}
+	noReplay := func(Request) (int, []byte, error) { return 0, nil, errors.New("an mcp approval replays no request") }
+
+	running := pending[0].ID
+	claim(running, time.Minute)
+	if _, err = s.Reject(ctx, admin, running); !errors.Is(err, domain.ErrApprovalDecided) {
+		t.Fatalf("a rejection of a running call: %v", err)
+	}
+	if _, err = s.Approve(ctx, admin, running, noReplay); !errors.Is(err, domain.ErrApprovalDecided) {
+		t.Fatalf("a second approval of a running call: %v", err)
+	}
+	for _, id := range []uuid.UUID{pending[1].ID, pending[2].ID} {
+		claim(id, domain.ClaimLostAfter+time.Second)
+	}
+	if _, err = s.Approve(ctx, admin, pending[1].ID, noReplay); !errors.Is(err, domain.ErrApprovalDecided) {
+		t.Fatalf("an approval of a lost call: %v", err)
+	}
+	if _, err = s.Reject(ctx, admin, pending[2].ID); !errors.Is(err, domain.ErrApprovalDecided) {
+		t.Fatalf("a rejection of a lost call: %v", err)
+	}
+	for _, id := range []uuid.UUID{pending[1].ID, pending[2].ID} {
+		row, err := s.d.Conversations.Approval(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d := s.decisionOf(ctx, row); row.Status != domain.ApprovalFailed || d.Error != domain.LostAnswer ||
+			row.DecidedBy == nil || *row.DecidedBy != admin.MemberID {
+			t.Fatalf("a lost call %+v, told %+v", row, d)
+		}
+	}
+	if row, _ := s.d.Conversations.Approval(ctx, running); row.Status != domain.ApprovalPending || m.closed.Load() != 0 {
+		t.Fatalf("the running call %+v, %d closed", row, m.closed.Load())
+	}
+}
+
+// A slot dropped while a caller waits for it is passed over for a fresh
+// one, and a slot no turn used for SessionIdleFor leaves the pool closed.
+func TestConnectorPoolSlots(t *testing.T) {
+	t.Parallel()
+	p, a, b := newConnectorPool(), uuid.NewV7(), uuid.NewV7()
+	old := p.slot(a, connectorsNow)
+	p.drop(a)
+	if !old.closed || p.slot(a, connectorsNow) == old {
+		t.Fatal("a dropped slot is handed out again")
+	}
+	idle := p.slot(a, connectorsNow)
+	p.slot(b, connectorsNow.Add(domain.SessionIdleFor+time.Second))
+	p.mu.Lock()
+	_, kept := p.slots[a]
+	p.mu.Unlock()
+	if kept {
+		t.Fatal("an idle slot stays in the pool")
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		idle.mu.Lock()
+		closed := idle.closed
+		idle.mu.Unlock()
+		if closed {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("an idle slot is never closed")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }

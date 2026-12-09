@@ -260,18 +260,28 @@ type Service interface {
 	SetAgentSkill(ctx context.Context, caller authn.ConsoleMember, skill, agent uuid.UUID, on bool) (SkillView, error)
 	// Connectors lists the org's connectors, remote MCP servers, each with
 	// the console agents that have it on; Connector reads one.
+	//
+	// UC-MOD-12
 	Connectors(ctx context.Context) (ConnectorList, error)
 	Connector(ctx context.Context, id uuid.UUID) (ConnectorView, error)
 	// CreateConnector adds a connector, on for no agent: it connects and
 	// lists the server's tools at once, and saves it however that went.
+	//
+	// UC-MOD-12 · UC-SHR-02
 	CreateConnector(ctx context.Context, caller authn.ConsoleMember, in NewConnector) (ConnectorView, error)
 	// UpdateConnector changes one; a new address or credentials connect
 	// again. RefreshConnector connects again and relists.
+	//
+	// UC-MOD-12 · UC-SHR-02 · NFR-CONC-01
 	UpdateConnector(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID, in ConnectorPatch) (ConnectorView, error)
 	RefreshConnector(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID) (ConnectorView, error)
 	// DeleteConnector removes one from the org and its agents.
+	//
+	// UC-MOD-12 · UC-SHR-02
 	DeleteConnector(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID) error
 	// SetAgentConnector turns a connector on or off for a console agent.
+	//
+	// UC-MOD-12 · UC-SHR-02
 	SetAgentConnector(ctx context.Context, caller authn.ConsoleMember, connector, agent uuid.UUID, on bool) (ConnectorView, error)
 	// SyncDocs writes the docs skill anew when the docs site changed.
 	SyncDocs(ctx context.Context) error

@@ -38,9 +38,20 @@ const (
 	TurnConnectFor = 10 * time.Second
 	// PingFor bounds the ping of a kept session before a turn uses it.
 	PingFor = 3 * time.Second
+	// SessionIdleFor is how long a replica keeps a session no turn used.
+	SessionIdleFor = 15 * time.Minute
+	// ApprovedCallFor bounds an approved call of a connector's tool.
+	ApprovedCallFor = 2 * time.Minute
+	// ClaimLostAfter is when a claimed call's answer can no longer come:
+	// its approval fails with LostAnswer and is never run again.
+	ClaimLostAfter = ApprovedCallFor + time.Minute
 	// maxSourceName is the longest source a name gives.
 	maxSourceName = 64
 )
+
+// LostAnswer is the error of an approved call whose answer was lost, as
+// the console and the agent are told it.
+const LostAnswer = "the call's outcome is not known: it was approved but its answer was lost"
 
 // builtInSources are the commands a turn has beside its connectors'.
 var builtInSources = []string{
@@ -91,10 +102,26 @@ func CheckSource(src string) error {
 	}
 }
 
-// TokenHint is the end of a token a connector's view shows.
+// hintFrom is the shortest token whose end a connector's view shows.
+const hintFrom = 12
+
+// TokenHint is the last 4 characters of a token, which a connector's view
+// shows; none for a short token, whose end would give much of it away.
 func TokenHint(token string) string {
 	r := []rune(token)
-	return string(r[max(0, len(r)-4):])
+	if len(r) < hintFrom {
+		return ""
+	}
+	return string(r[len(r)-4:])
+}
+
+// CheckURL refuses an address with a ${...}, which the transport would
+// fill as a variable.
+func CheckURL(url string) error {
+	if strings.Contains(url, "${") {
+		return ErrConnectorInvalid.WithField("url", apperr.Invalid, "the address may not have ${")
+	}
+	return nil
 }
 
 var (
