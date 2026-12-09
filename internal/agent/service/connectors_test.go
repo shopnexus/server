@@ -26,6 +26,7 @@ import (
 	"github.com/shopnexus/server/internal/agent/domain"
 	"github.com/shopnexus/server/internal/agent/repository"
 	consolesvc "github.com/shopnexus/server/internal/console/service"
+	"github.com/shopnexus/server/internal/platform/apperr"
 	"github.com/shopnexus/server/internal/platform/authn"
 	"github.com/shopnexus/server/internal/platform/objectstore/objectstoretest"
 	"github.com/shopnexus/server/internal/platform/postgres/pgtest"
@@ -262,6 +263,13 @@ func TestConnectorBackgroundTools(t *testing.T) {
 			t.Fatalf("%v in the background: %v", bad, err)
 		}
 	}
+	// Every bad name is in the one refusal.
+	off, bg := []string{"gone", "lost"}, []string{"nope", "close_ticket", "snapshot"}
+	_, err = s.UpdateConnector(ctx, admin, c.ID, ConnectorPatch{ToolsOff: &off, ToolsBackground: &bg})
+	if e := apperr.From(err); !errors.Is(err, domain.ErrConnectorInvalid) || e.Fields["tools_off"] != "no such tool: gone, lost" ||
+		e.Fields["tools_background"] != "no such tool: nope; not read-only: close_ticket, snapshot" {
+		t.Fatalf("the refusal %+v", e)
+	}
 	find := []string{"find_ticket", "find_ticket"}
 	if c, err = s.UpdateConnector(ctx, admin, c.ID, ConnectorPatch{ToolsBackground: &find}); err != nil ||
 		!c.Tools[1].Background || c.Tools[0].Background {
@@ -270,10 +278,27 @@ func TestConnectorBackgroundTools(t *testing.T) {
 	if got := turnBackground(t, s, turn); !slices.Equal(got, []string{"find_ticket"}) {
 		t.Fatalf("the turn's background tools %v", got)
 	}
+	// A turn runs in the background only a tool listed read-only.
+	if _, err = db.Exec(ctx, `UPDATE agent_connectors SET tools_background = '{close_ticket,find_ticket}', updated_at = updated_at + interval '1 second'
+WHERE id = @id`, pgx.StrictNamedArgs{"id": c.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if got := turnBackground(t, s, turn); !slices.Equal(got, []string{"find_ticket"}) {
+		t.Fatalf("the turn's background tools with a change among them %v", got)
+	}
 	var details string
 	if err = db.QueryRow(ctx, `SELECT details->>'tools_background' FROM console_actions
 WHERE action_kind = 'ai.connector_update' ORDER BY id DESC LIMIT 1`).Scan(&details); err != nil || details != `["find_ticket"]` {
 		t.Fatalf("the change's details %q %v", details, err)
+	}
+	// A tool turned off leaves the background.
+	findOff := []string{"find_ticket"}
+	if c, err = s.UpdateConnector(ctx, admin, c.ID, ConnectorPatch{ToolsOff: &findOff}); err != nil || c.Tools[1].Background {
+		t.Fatalf("find_ticket off %+v %v", c.Tools, err)
+	}
+	none := []string{}
+	if c, err = s.UpdateConnector(ctx, admin, c.ID, ConnectorPatch{ToolsOff: &none, ToolsBackground: &find}); err != nil || !c.Tools[1].Background {
+		t.Fatalf("find_ticket on, in the background %+v %v", c.Tools, err)
 	}
 	// A relist drops a tool no longer listed; back again, it is in the foreground.
 	v2, v1 := m.srv.URL+"/v2", m.srv.URL

@@ -271,6 +271,12 @@ func TestSpecRoles(t *testing.T) {
 	}
 }
 
+// granted says whether an x-capability gives the operation to an agent.
+func granted(capability any) bool {
+	c, ok := capability.(string)
+	return ok && c != "" && c != "none"
+}
+
 // x-background: true marks a console read an agent calls in the background:
 // the call returns at once and its answer comes after the agent's answer,
 // for a slow read the answer does not need. A change never is one, since
@@ -289,7 +295,7 @@ func TestSpecBackground(t *testing.T) {
 			case !ok:
 			case !isBool || !on:
 				t.Errorf("%s %s: x-background %v is not true", method, path, raw)
-			case method != http.MethodGet || op.Extensions["x-capability"] == "none":
+			case method != http.MethodGet || !strings.HasPrefix(path, "/v1/console/") || !granted(op.Extensions["x-capability"]):
 				t.Errorf("%s %s: x-background on an operation no agent reads", method, path)
 			default:
 			}

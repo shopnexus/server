@@ -90,7 +90,7 @@ func connectorView(c repository.Connector) ConnectorView {
 	for _, t := range c.Tools {
 		tools = append(tools, ConnectorTool{
 			Name: t.Name, Summary: t.Summary, ReadOnly: t.ReadOnly, On: !slices.Contains(c.ToolsOff, t.Name),
-			Background: slices.Contains(c.ToolsBackground, t.Name),
+			Background: slices.Contains(backgroundOn(c), t.Name),
 		})
 	}
 	v := ConnectorView{
@@ -224,29 +224,48 @@ func (s *Agent) UpdateConnector(ctx context.Context, caller authn.ConsoleMember,
 		s.probe(ctx, &c, now, nil)
 		details["status"] = c.Status
 	}
-	// tools_off names tools of the list as it is now, relisted or not.
+	// The tool lists name tools of the list as it is now, relisted or not;
+	// a change waits for a member, so only a read-only tool runs in the background.
+	var bad *apperr.Error
 	if in.ToolsOff != nil {
-		for _, name := range *in.ToolsOff {
-			if !slices.ContainsFunc(c.Tools, func(t repository.ConnectorTool) bool { return t.Name == name }) {
-				return ConnectorView{}, domain.ErrConnectorInvalid.WithField("tools_off", apperr.Unknown, "no such tool: "+name)
-			}
+		if unknown := slices.DeleteFunc(slices.Clone(*in.ToolsOff), func(name string) bool { return listed(c, name, false) }); len(unknown) > 0 {
+			bad = cmp.Or(bad, domain.ErrConnectorInvalid).WithField("tools_off", apperr.Unknown, "no such tool: "+strings.Join(unknown, ", "))
 		}
 		c.ToolsOff = slices.Compact(slices.Sorted(slices.Values(*in.ToolsOff)))
 		details["tools_off"] = c.ToolsOff
 	}
-	// A change waits for a member, so only a read-only tool runs in the background.
 	if in.ToolsBackground != nil {
+		var unknown, changes []string
 		for _, name := range *in.ToolsBackground {
-			i := slices.IndexFunc(c.Tools, func(t repository.ConnectorTool) bool { return t.Name == name })
-			if i < 0 {
-				return ConnectorView{}, domain.ErrConnectorInvalid.WithField("tools_background", apperr.Unknown, "no such tool: "+name)
-			}
-			if !c.Tools[i].ReadOnly {
-				return ConnectorView{}, domain.ErrConnectorInvalid.WithField("tools_background", apperr.NotAllowed,
-					"only a read-only tool runs in the background: "+name)
+			switch {
+			case !listed(c, name, false):
+				unknown = append(unknown, name)
+			case !listed(c, name, true):
+				changes = append(changes, name)
+			default:
 			}
 		}
+		switch {
+		case len(unknown) > 0:
+			problem := "no such tool: " + strings.Join(unknown, ", ")
+			if len(changes) > 0 {
+				problem += "; not read-only: " + strings.Join(changes, ", ")
+			}
+			bad = cmp.Or(bad, domain.ErrConnectorInvalid).WithField("tools_background", apperr.Unknown, problem)
+		case len(changes) > 0:
+			bad = cmp.Or(bad, domain.ErrConnectorInvalid).WithField("tools_background", apperr.NotAllowed,
+				"only a read-only tool runs in the background: "+strings.Join(changes, ", "))
+		default:
+		}
 		c.ToolsBackground = slices.Compact(slices.Sorted(slices.Values(*in.ToolsBackground)))
+	}
+	if bad != nil {
+		return ConnectorView{}, bad
+	}
+	// A tool turned off leaves the background.
+	had := len(c.ToolsBackground)
+	c.ToolsBackground = slices.DeleteFunc(c.ToolsBackground, func(name string) bool { return slices.Contains(c.ToolsOff, name) })
+	if in.ToolsBackground != nil || len(c.ToolsBackground) != had {
 		details["tools_background"] = c.ToolsBackground
 	}
 	return s.saveConnector(ctx, caller, c, read, audit.AIConnectorUpdate, details, now)
@@ -408,6 +427,18 @@ func (s *Agent) openSession(ctx context.Context, c repository.Connector, vars ma
 	return session, nil
 }
 
+// listed says whether c lists a tool called name, read-only when readOnly.
+func listed(c repository.Connector, name string, readOnly bool) bool {
+	return slices.ContainsFunc(c.Tools, func(t repository.ConnectorTool) bool { return t.Name == name && (t.ReadOnly || !readOnly) })
+}
+
+// backgroundOn is c's tools_background that are listed read-only and on.
+func backgroundOn(c repository.Connector) []string {
+	return slices.DeleteFunc(slices.Clone(c.ToolsBackground), func(name string) bool {
+		return !listed(c, name, true) || slices.Contains(c.ToolsOff, name)
+	})
+}
+
 // probe connects to c's server and lists its tools into c, with its
 // status: tools_off keeps only listed names, tools_background only listed
 // read-only ones. vars are a plugin's, as openSession takes them.
@@ -419,12 +450,8 @@ func (s *Agent) probe(ctx context.Context, c *repository.Connector, now time.Tim
 		return
 	}
 	c.Status, c.Error, c.Tools, c.Skipped = domain.ConnectorConnected, "", tools, skipped
-	c.ToolsOff = slices.DeleteFunc(slices.Clone(c.ToolsOff), func(name string) bool {
-		return !slices.ContainsFunc(tools, func(t repository.ConnectorTool) bool { return t.Name == name })
-	})
-	c.ToolsBackground = slices.DeleteFunc(slices.Clone(c.ToolsBackground), func(name string) bool {
-		return !slices.ContainsFunc(tools, func(t repository.ConnectorTool) bool { return t.Name == name && t.ReadOnly })
-	})
+	c.ToolsOff = slices.DeleteFunc(slices.Clone(c.ToolsOff), func(name string) bool { return !listed(*c, name, false) })
+	c.ToolsBackground = slices.DeleteFunc(slices.Clone(c.ToolsBackground), func(name string) bool { return !listed(*c, name, true) })
 }
 
 // listTools lists the tools of c's server as den takes them, and those it

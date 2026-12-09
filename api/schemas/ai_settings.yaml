@@ -889,7 +889,7 @@ AIConnectorTool:
       type: boolean
       description: >-
         A call returns at once and its result reaches the agent after it has answered, for a slow tool whose result
-        the answer does not need; set when tools_background names it. Only a read-only tool may be.
+        the answer does not need; set when tools_background names it and it is on. Only a read-only tool may be.
 AIConnectorSkipped:
   type: object
   additionalProperties: false

@@ -148,7 +148,7 @@ func (s *Agent) connectorSource(ctx context.Context, c repository.Connector, con
 		return nil, err
 	}
 	src, _, err := mcpsource.New(ctx, c.Source, session, mcpsource.Gate(s.connectorGate(c)), mcpsource.Upload(s.uploadResult),
-		mcpsource.Background(c.ToolsBackground...))
+		mcpsource.Background(backgroundOn(c)...))
 	if err != nil {
 		_ = session.Close()
 		return nil, fmt.Errorf("list the tools: %w", err)

@@ -884,8 +884,9 @@ connector:
     description: >-
       A new url, transport, token or header connects again and lists the tools, as an add does. tools_off names
       every tool turned off and tools_background every read-only tool that runs in the background; a tool the
-      server no longer lists drops out of both, one no longer read-only out of tools_background, and a new tool
-      is on, in the foreground. Turns that start after the change use it.
+      server no longer lists drops out of both, one no longer read-only or turned off out of tools_background, and
+      a new tool is on, in the foreground. Every bad name is refused at once (422). Turns that start after the
+      change use it.
     tags: [console, internal]
     security:
       - consoleAuth: []
