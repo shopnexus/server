@@ -216,3 +216,20 @@ func TestHiddenOfRoom(t *testing.T) {
 		t.Fatalf("hidden %+v %v", got, err)
 	}
 }
+
+// A web search query that holds a personal value, or a secret's value as
+// $NAME expands to, is caught; a plain one is not.
+func TestGuardHolds(t *testing.T) {
+	t.Parallel()
+	g, _ := newGuardOf(t, 1)
+	for q, want := range map[string]bool{
+		"lịch nghỉ Tết GHTK 2027":       false,
+		"khách lan@example.com":         true,
+		"số 0912 345 678 lừa đảo":       true,
+		"token value-0123456789 leaked": true,
+	} {
+		if got := g.holds(q); got != want {
+			t.Errorf("%q: got %v", q, got)
+		}
+	}
+}

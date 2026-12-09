@@ -24,6 +24,10 @@ const (
 	EgressConversation = "conversation"
 )
 
+// EgressWebReason is why the server allowed a host of a turn's web search
+// results without a member.
+const EgressWebReason = "a web search result"
+
 // EgressWaitFor is how long a turn's connection waits for a member to
 // answer an egress ask before it is declined.
 const EgressWaitFor = 10 * time.Minute

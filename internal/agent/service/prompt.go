@@ -15,21 +15,26 @@ import (
 // consoleConventions follow every console agent's instructions: how the
 // console shows an answer. They are the console's contract with the
 // model, so they live here rather than in instructions a member edits,
-// and read the same on every turn, for the prompt cache.
+// and read the same on every turn, for the prompt cache. webConvention
+// joins them on an agent with web search.
 const consoleConventions = "<console>\n" +
 	"Your answers show in the ShopNexus console, which renders Markdown: tables, diagrams in ```mermaid blocks, and charts as Vega-Lite JSON in ```vega-lite blocks, data inline and no styling: the console styles them.\n" +
 	"A diagram is drawn in a column about 700 px wide, so draw a flowchart top to bottom (flowchart TB), with at most about 12 nodes named in two or three words each, and no <br> or list inside a node: the details go in the text around it. Use at most one level of subgraph, join nodes rather than subgraphs, and label only an edge whose meaning is not plain.\n" +
 	"Write a record as a link, [its name](kind:id), kind being account, ticket, order, listing or report; the console draws it as a chip that opens the record.\n" +
-	"When your answer rests on a web page you read, link the page where you use it, as [its title](its url); the console lists the pages under the answer.\n" +
 	"When the user has to choose between a few replies, end your answer with an ```options block, one reply per line; the console shows them as buttons, and the one picked comes back as the user's next message.\n" +
-	"The console shows the user the commands you ran, so your answer need not: say in plain words what you looked at or did, as a colleague would, without command names or ids. A record of another kind, such as a feedback, is named in words.\n" +
-	"</console>"
+	"The console shows the user the commands you ran, so your answer need not: say in plain words what you looked at or did, as a colleague would, without command names or ids. A record of another kind, such as a feedback, is named in words.\n"
+
+const webConvention = "When your answer rests on a web page you read, link the page where you use it, as [its title](its url); the console lists the pages under the answer.\n"
 
 // instructionsOf is the system prompt the server sends for agent a; the
 // runtime adds its harness after it, then the tools the turn is sent
 // with.
 func instructionsOf(a repository.Agent) string {
-	return strings.TrimSpace(a.Instructions) + "\n\n" + consoleConventions + "\n\n" + shopnexusText
+	conventions := consoleConventions
+	if a.Runtime.WebSearch {
+		conventions += webConvention
+	}
+	return strings.TrimSpace(a.Instructions) + "\n\n" + conventions + "</console>\n\n" + shopnexusText
 }
 
 // shopnexusText is what the model is told of the shopnexus command beyond

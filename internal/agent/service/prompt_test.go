@@ -33,6 +33,13 @@ func TestPromptText(t *testing.T) {
 		!strings.Contains(s, "</console>\n\n<shopnexus>\n") || !strings.HasSuffix(s, "</shopnexus>") {
 		t.Errorf("instructions %q", s)
 	}
+	if strings.Contains(instructionsOf(repository.Agent{}), "web page") {
+		t.Error("an agent without web search is told to link web pages")
+	}
+	web := repository.Agent{Runtime: domain.AgentRuntime{Egress: true, WebSearch: true}}
+	if s := instructionsOf(web); !strings.Contains(s, webConvention+"</console>\n\n<shopnexus>") {
+		t.Errorf("web search instructions %q", s)
+	}
 }
 
 // A decided approval reaches the model as its call's outcome: the output

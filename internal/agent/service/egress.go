@@ -60,8 +60,9 @@ type HostView struct {
 }
 
 // egressOf is the turn's internet access, and the source that asks a
-// member about a host the agent does not list and found does not hold;
-// none when the agent has no internet.
+// member about a host the agent does not list; a host found holds goes
+// without asking while the turn holds no secret. None when the agent has
+// no internet.
 func (s *Agent) egressOf(ctx context.Context, r run, found *webHosts) (*api.Egress, *client.Source, error) {
 	if !r.agent.Runtime.Egress {
 		return nil, nil, nil
@@ -75,8 +76,9 @@ func (s *Agent) egressOf(ctx context.Context, r run, found *webHosts) (*api.Egre
 		hosts = append(hosts, allowed[i].Host)
 	}
 	src := client.Egress(func(ctx context.Context, a api.EgressAsk) error {
-		if found.has(a.Host, a.Port) {
-			return nil
+		// a.Secrets are the turn's secrets as they stand, the guard's too.
+		if len(a.Secrets) == 0 && found.has(a.Host, a.Port) {
+			return s.allowFound(ctx, r.turn, a)
 		}
 		return s.askEgress(ctx, r.turn, a)
 	})
@@ -89,6 +91,22 @@ func (s *Agent) emitEvent(ctx context.Context, turn uuid.UUID, typ string, body 
 	if _, err := s.d.Conversations.AppendEvent(ctx, turn, typ, b, s.d.Now().UTC()); err != nil {
 		s.d.Log.WarnContext(ctx, "agent: store a turn's event", "turn_id", turn, "type", typ, "err", err)
 	}
+}
+
+// allowFound allows a host of the turn's web search results for the rest
+// of the turn, and records it as an ask the server answered, so the chat
+// and the audit trail show it.
+func (s *Agent) allowFound(ctx context.Context, t repository.Turn, a api.EgressAsk) error {
+	now := s.d.Now().UTC().Truncate(time.Microsecond)
+	ask := repository.EgressAsk{
+		ID: uuid.NewV7(), TurnID: t.ID, ConversationID: t.ConversationID, Host: a.Host, Port: a.Port, Commands: a.Commands,
+		Status: domain.EgressAllowed, Scope: domain.EgressOnce, Reason: domain.EgressWebReason, CreatedAt: now, AnsweredAt: &now,
+	}
+	if err := s.d.Egress.AddEgressAsk(ctx, ask); err != nil {
+		return fmt.Errorf("store the egress ask: %w", err)
+	}
+	s.emitEvent(ctx, t.ID, "egress.answered", egressAskView(ask))
+	return nil
 }
 
 // askEgress holds a turn's connection to a host its agent does not list

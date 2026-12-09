@@ -35,10 +35,16 @@ func (e pgEgress) AddEgressAsk(ctx context.Context, a EgressAsk) error {
 	if secrets == nil {
 		secrets = []string{}
 	}
-	if _, err := e.db.Exec(ctx, `INSERT INTO agent_egress_asks (id, turn_id, conversation_id, host, port, commands, secrets, created_at)
-VALUES (@id, @turn, @conversation, @host, @port, @commands, @secrets, @at)`, pgx.StrictNamedArgs{
+	var scope *string
+	if a.Scope != "" {
+		scope = &a.Scope
+	}
+	if _, err := e.db.Exec(ctx, `INSERT INTO agent_egress_asks
+(id, turn_id, conversation_id, host, port, commands, secrets, status, scope, reason, created_at, answered_at)
+VALUES (@id, @turn, @conversation, @host, @port, @commands, @secrets, @status, @scope, @reason, @at, @answered)`, pgx.StrictNamedArgs{
 		"id": a.ID, "turn": a.TurnID, "conversation": a.ConversationID, "host": a.Host, "port": a.Port,
-		"commands": commands, "secrets": secrets, "at": a.CreatedAt,
+		"commands": commands, "secrets": secrets, "status": a.Status, "scope": scope, "reason": a.Reason,
+		"at": a.CreatedAt, "answered": a.AnsweredAt,
 	}); err != nil {
 		return fmt.Errorf("insert agent egress ask: %w", err)
 	}

@@ -265,8 +265,8 @@ AIAgentRuntime:
     web_search:
       type: boolean
       description: >-
-        The agent may search the web, and its commands reach the hosts of a turn's results without asking; needs
-        egress.
+        The agent may search the web; while a turn holds no secret, its commands reach the hosts of the turn's
+        results on 443 and 80 without asking. Needs egress.
 AIAgentCaller:
   type: object
   additionalProperties: false

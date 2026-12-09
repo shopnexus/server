@@ -211,6 +211,42 @@ func (g *turnGuard) hide(ctx context.Context, output []byte, give bool) ([]byte,
 	return []byte(marked(text, list)), secrets, nil
 }
 
+// holds says whether text holds a personal value, or the value of one of
+// the turn's secrets, as a command's input does once it expands $NAME.
+func (g *turnGuard) holds(text string) bool {
+	if len(domain.FindPersonal(text)) > 0 {
+		return true
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for _, v := range g.given {
+		if len(v) >= domain.MinSecretBytes && strings.Contains(text, v) {
+			return true
+		}
+	}
+	return false
+}
+
+// maskPersonal is a tool's JSON with each personal value in a string as a
+// mark of its kind alone, such as [hidden: EMAIL]: nothing is named, kept
+// or given as a secret.
+func maskPersonal(output []byte) []byte {
+	text := string(output)
+	found := domain.FindPersonalJSON(text)
+	if len(found) == 0 {
+		return output
+	}
+	var b strings.Builder
+	last := 0
+	for _, p := range found {
+		b.WriteString(text[last:p.Start])
+		b.WriteString(domain.GuardMark(p.Kind.Prefix()))
+		last = p.End
+	}
+	b.WriteString(text[last:])
+	return []byte(b.String())
+}
+
 // marked is a text with each named value as its mark.
 func marked(text string, list []named) string {
 	var b strings.Builder

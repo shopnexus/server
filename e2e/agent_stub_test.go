@@ -74,6 +74,7 @@ type stubTurn struct {
 // what the server answered it with.
 type stubCall struct {
 	id     string // "" for a new call; a call's id runs it again
+	agent  string // the subagent that makes it; "" for the turn's model
 	source string
 	tool   string
 	input  json.RawMessage
@@ -314,6 +315,18 @@ func (a *stubAgent) callOf(id, source, tool string, input any) (res stubResult, 
 // callAs is callOf as the call callID, so a call it names runs again, as
 // den runs one again after a crash; "" makes a new call.
 func (a *stubAgent) callAs(id, callID, source, tool string, input any) (res stubResult, ok bool) {
+	b, _ := json.Marshal(input)
+	return a.send(id, stubCall{id: callID, source: source, tool: tool, input: b})
+}
+
+// callBy is callOf as subagent agent makes it.
+func (a *stubAgent) callBy(id, agent, source, tool string, input any) (res stubResult, ok bool) {
+	b, _ := json.Marshal(input)
+	return a.send(id, stubCall{agent: agent, source: source, tool: tool, input: b})
+}
+
+// send makes call c of turn id's held run and waits for its answer.
+func (a *stubAgent) send(id string, c stubCall) (res stubResult, ok bool) {
 	a.mu.Lock()
 	t, found := a.turns[id]
 	var calls chan stubCall
@@ -324,8 +337,7 @@ func (a *stubAgent) callAs(id, callID, source, tool string, input any) (res stub
 	if calls == nil {
 		return stubResult{}, false
 	}
-	b, _ := json.Marshal(input)
-	c := stubCall{id: callID, source: source, tool: tool, input: b, result: make(chan stubResult, 1)}
+	c.result = make(chan stubResult, 1)
 	select {
 	case calls <- c:
 	case <-time.After(5 * time.Second):
@@ -531,7 +543,7 @@ func (a *stubAgent) serveTurn(w http.ResponseWriter, r *http.Request, req stubTu
 				}
 				a.waiting[req.ConversationID+"/"+id] = c.result
 				a.mu.Unlock()
-				send("call", map[string]any{"id": id, "source": c.source, "tool": c.tool, "input": c.input})
+				send("call", map[string]any{"id": id, "source": c.source, "tool": c.tool, "input": c.input, "agent": c.agent})
 				continue
 			case c := <-control:
 				if c.What == "steer" {

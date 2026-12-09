@@ -59,7 +59,8 @@ func (s *Agent) sees(ctx context.Context, a repository.Agent) bool {
 // start sends a run to the runtime over the conversation's history and
 // r.first, with the tools the turn may call, and the member's memory notes
 // on r.first's message when the agent keeps notes. A host the run's web
-// searches found is reached without asking. Once the runtime takes
+// searches found is reached without asking while the turn holds no
+// secret. Once the runtime takes
 // it, r.first joins the history and the run's stream is followed in the
 // background until it ends, which runs the turn's calls meanwhile; an
 // error means the run did not start.
@@ -87,8 +88,8 @@ func (s *Agent) start(ctx context.Context, r run) error {
 	}
 	var hide HideResult
 	var sources []*client.Source
+	g := s.newTurnGuard(r.conversation.ID, secrets)
 	if guardrails.HidePersonalData {
-		g := s.newTurnGuard(r.conversation.ID, secrets)
 		hide = g.hide
 		sources = append(sources, client.Guard(g.check))
 	}
@@ -100,8 +101,8 @@ func (s *Agent) start(ctx context.Context, r run) error {
 	if r.agent.Runtime.WebSearch {
 		found = newWebHosts()
 		sources = append(sources, webSource(func(ctx context.Context, in webSearchInput) (webResults, error) {
-			return s.searchWeb(ctx, found, in)
-		}, hide))
+			return s.searchWeb(ctx, found, g, in)
+		}, guardrails.HidePersonalData))
 	}
 	egress, asks, err := s.egressOf(ctx, r, found)
 	if err != nil {
