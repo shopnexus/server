@@ -127,10 +127,10 @@ func TestConsoleAgentMemory(t *testing.T) {
 	if mem = expect[agentMemory](t, consoleCall(t, lan, "GET", agentPath+"/memory", nil), http.StatusOK); len(mem.Items) != 0 || mem.UsedBytes != 0 {
 		t.Fatalf("the memory after forget all %+v", mem)
 	}
-	if ids, ctx := firstNotes(t, lan, fresh); len(ids) != 0 || !strings.Contains(ctx, "all forgotten") {
+	if ids, ctx := firstNotes(t, lan, fresh); len(ids) != 0 || !strings.Contains(ctx, "no longer hold") {
 		t.Fatalf("the message after forget all: %v, %q", ids, ctx)
 	}
-	if _, ctx := firstNotes(t, lan, fresh); strings.Contains(ctx, "forgotten") {
+	if _, ctx := firstNotes(t, lan, fresh); strings.Contains(ctx, "no longer hold") {
 		t.Fatalf("the cleared notes told again: %q", ctx)
 	}
 
