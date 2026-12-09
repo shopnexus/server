@@ -41,6 +41,7 @@ func TestEnsure(t *testing.T) {
 	t.Parallel()
 	admin, b := newBucket(t)
 	b.Website, b.UploadOrigins, b.ExpireDays = true, []string{"https://shop.example.test"}, 7
+	b.Aliases = []string{b.Name + "-web"}
 	for range 2 {
 		if err := admin.Ensure(t.Context(), b); err != nil {
 			t.Fatal(err)
@@ -50,7 +51,7 @@ func TestEnsure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !info.WebsiteAccess || len(info.CORSRules) != 1 || len(info.LifecycleRules) != 1 {
+	if !info.WebsiteAccess || len(info.CORSRules) != 1 || len(info.LifecycleRules) != 1 || len(info.GlobalAliases) != 2 {
 		t.Fatalf("settings %+v", info)
 	}
 	if len(info.Keys) != 1 || info.Keys[0].AccessKeyID != b.AccessKey ||

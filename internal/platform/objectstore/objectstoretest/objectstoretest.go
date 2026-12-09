@@ -4,6 +4,7 @@ package objectstoretest
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"sync"
 	"testing"
 
@@ -13,7 +14,9 @@ import (
 	"github.com/shopnexus/server/internal/platform/testenv"
 )
 
-// prepare readies the test stack's bucket once per process.
+// prepare readies the test stack's bucket once per process. Clients read
+// media/ from Garage's web endpoint at TEST_MEDIA_PUBLIC_URL, which finds
+// the bucket by its host, so that host is an alias of the bucket.
 var prepare = sync.OnceValue(func() error {
 	cfg, err := Config()
 	if err != nil {
@@ -23,9 +26,15 @@ var prepare = sync.OnceValue(func() error {
 	if err != nil {
 		return err
 	}
-	err = admin.Ensure(context.Background(), garage.Bucket{
-		Name: cfg.Bucket, AccessKey: cfg.AccessKey, SecretKey: cfg.SecretKey, Website: true,
-	})
+	u, err := url.Parse(cfg.PublicURL)
+	if err != nil || u.Hostname() == "" || u.Path != "" {
+		return fmt.Errorf("TEST_MEDIA_PUBLIC_URL=%q: want the web endpoint's origin", cfg.PublicURL)
+	}
+	b := garage.Bucket{Name: cfg.Bucket, AccessKey: cfg.AccessKey, SecretKey: cfg.SecretKey, Website: true}
+	if u.Hostname() != cfg.Bucket {
+		b.Aliases = []string{u.Hostname()}
+	}
+	err = admin.Ensure(context.Background(), b)
 	if err != nil {
 		return fmt.Errorf("prepare test bucket: %w", err)
 	}

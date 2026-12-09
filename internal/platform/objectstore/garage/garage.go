@@ -39,7 +39,10 @@ func New(endpoint, token string) (*Admin, error) {
 
 // Bucket is what Ensure makes true of one bucket.
 type Bucket struct {
-	Name      string // the bucket's global alias
+	Name string // the bucket's global alias
+	// Aliases are more global aliases. The web endpoint finds a bucket by
+	// the Host header, so an alias lets a host read it without a proxy.
+	Aliases   []string
 	AccessKey string // a key that may read and write the bucket, nothing else
 	SecretKey string
 	// Website opens the bucket on Garage's web endpoint, which reads any
@@ -70,6 +73,12 @@ func (a *Admin) Ensure(ctx context.Context, b Bucket) error {
 	}
 	if err != nil {
 		return fmt.Errorf("bucket %s: %w", b.Name, err)
+	}
+
+	for _, alias := range b.Aliases {
+		if err = a.call(ctx, http.MethodPost, "/v2/AddBucketAlias", map[string]any{"bucketId": bucket.ID, "globalAlias": alias}, nil); err != nil {
+			return fmt.Errorf("bucket %s alias %s: %w", b.Name, alias, err)
+		}
 	}
 
 	var key struct {
@@ -126,6 +135,7 @@ func (a *Admin) Ensure(ctx context.Context, b Bucket) error {
 //
 //nolint:tagliatelle // Garage's field names.
 type Info struct {
+	GlobalAliases  []string          `json:"globalAliases"`
 	WebsiteAccess  bool              `json:"websiteAccess"`
 	CORSRules      []json.RawMessage `json:"corsRules"`
 	LifecycleRules []json.RawMessage `json:"lifecycleRules"`
