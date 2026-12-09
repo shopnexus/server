@@ -4,7 +4,7 @@
 UPDATE ai_agents SET model_id = 'google/gemini-3.6-flash'
 WHERE model_provider = 'openrouter' AND model_id = 'google/gemini-2.5-flash';
 UPDATE ai_agents
-SET fallbacks = array_replace(fallbacks, 'openrouter/google/gemini-2.5-flash', 'openrouter/google/gemini-3.6-flash')
+SET fallbacks = ARRAY_REPLACE(fallbacks, 'openrouter/google/gemini-2.5-flash', 'openrouter/google/gemini-3.6-flash')
 WHERE 'openrouter/google/gemini-2.5-flash' = ANY(fallbacks);
 
 -- A price an admin already set stays.
@@ -17,10 +17,16 @@ INSERT INTO ai_model_prices (
 )
 ON CONFLICT DO NOTHING;
 
-INSERT INTO ai_model_tags (provider, model_id, tag_name)
-SELECT provider, 'google/gemini-3.6-flash', tag_name FROM ai_model_tags
+INSERT INTO ai_model_tags (provider, tag_name, model_id)
+SELECT
+    provider,
+    tag_name,
+    'google/gemini-3.6-flash' AS model_id
+FROM ai_model_tags
 WHERE provider = 'openrouter' AND model_id = 'google/gemini-2.5-flash'
 ON CONFLICT DO NOTHING;
 
-DELETE FROM ai_model_tags WHERE provider = 'openrouter' AND model_id = 'google/gemini-2.5-flash';
-DELETE FROM ai_model_prices WHERE provider = 'openrouter' AND model_id = 'google/gemini-2.5-flash';
+DELETE FROM ai_model_tags
+WHERE provider = 'openrouter' AND model_id = 'google/gemini-2.5-flash';
+DELETE FROM ai_model_prices
+WHERE provider = 'openrouter' AND model_id = 'google/gemini-2.5-flash';
