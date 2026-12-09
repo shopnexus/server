@@ -48,7 +48,8 @@ func TestNotesSeen(t *testing.T) {
 func TestWithNotesOff(t *testing.T) {
 	t.Parallel()
 	var s Agent
-	read := []agent.Message{{Role: agent.RoleUser, Content: "?", Memory: []agent.Note{{ID: "na", Text: "A"}}}, {Role: agent.RoleUser, Content: "again"}}
+	read := make([]agent.Message, 0, 3)
+	read = append(read, agent.Message{Role: agent.RoleUser, Content: "?", Memory: []agent.Note{{ID: "na", Text: "A"}}}, agent.Message{Role: agent.RoleUser, Content: "again"})
 	if _, err := s.withNotes(t.Context(), [16]byte{}, false, read, 1); err != nil || read[1].Context != memoryCleared {
 		t.Fatalf("after notes, context %q, err %v", read[1].Context, err)
 	}
