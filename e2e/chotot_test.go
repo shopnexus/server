@@ -97,7 +97,9 @@ func TestChototLink(t *testing.T) {
 	check(t, "signed out", call(t, "DELETE", "/v1/me/chotot", nil), 401, "")
 	check(t, "signed out", call(t, "GET", "/v1/me/chotot/ads", nil), 401, "")
 	check(t, "signed out", call(t, "POST", "/v1/me/chotot/imports", map[string]any{"list_ids": []int64{1}}), 401, "")
-	check(t, "signed out", call(t, "POST", "/v1/me/chotot/ads/1/listing", listingBody(nil)), 401, "")
+	check(t, "signed out", call(t, "GET", "/v1/me/chotot/drafts", nil), 401, "")
+	check(t, "signed out", call(t, "DELETE", "/v1/me/chotot/drafts/1", nil), 401, "")
+	check(t, "signed out", call(t, "POST", "/v1/me/chotot/drafts/1/listing", listingBody(nil)), 401, "")
 
 	state := expect[struct {
 		Link *chototLink `json:"link"`
@@ -108,7 +110,11 @@ func TestChototLink(t *testing.T) {
 	check(t, "no link", call(t, "PATCH", "/v1/me/chotot", map[string]any{"auto_import": false}, token), 404, "chotot_not_linked")
 	check(t, "no link", call(t, "GET", "/v1/me/chotot/ads", nil, token), 404, "chotot_not_linked")
 	check(t, "no link", call(t, "POST", "/v1/me/chotot/imports", map[string]any{"list_ids": []int64{1}}, token), 404, "chotot_not_linked")
-	check(t, "no link", call(t, "POST", "/v1/me/chotot/ads/1/listing", listingBody(nil), token), 404, "chotot_not_linked")
+	check(t, "no link", call(t, "POST", "/v1/me/chotot/drafts/1/listing", listingBody(nil), token), 404, "chotot_not_linked")
+	if d := chototDrafts(t, seller.AccessToken); len(d) != 0 {
+		t.Fatalf("drafts without a link: %+v", d)
+	}
+	expectStatus(t, call(t, "DELETE", "/v1/me/chotot/drafts/1", nil, token), http.StatusNoContent)
 
 	put := func(url string) Response {
 		return call(t, "PUT", "/v1/me/chotot", map[string]any{"profile_url": url}, token)
@@ -154,7 +160,15 @@ func TestChototLink(t *testing.T) {
 	expectStatus(t, call(t, "DELETE", "/v1/me/chotot", nil, bearer(other.AccessToken)), http.StatusNoContent)
 }
 
-// listingBody is a whole listing for POST /v1/me/chotot/ads/{list_id}/listing.
+// chototDrafts is GET /v1/me/chotot/drafts for the account with token.
+func chototDrafts(t *testing.T, token string) []chototImport {
+	t.Helper()
+	return expect[struct {
+		Items []chototImport `json:"items"`
+	}](t, call(t, "GET", "/v1/me/chotot/drafts", nil, bearer(token)), http.StatusOK).Items
+}
+
+// listingBody is a whole listing for POST /v1/me/chotot/drafts/{list_id}/listing.
 func listingBody(photos []string) map[string]any {
 	if photos == nil {
 		photos = []string{}
@@ -203,6 +217,10 @@ WHERE account_id = (SELECT account_id FROM chotot_links WHERE oid = @oid) AND li
 	if imp.State != "draft" || imp.Draft == nil || len(imp.Draft.Photos) != 3 || !slices.Contains(imp.Review, "commune_code") {
 		t.Fatalf("import %+v", imp)
 	}
+	// Nháp lists it from ShopNexus alone.
+	if d := chototDrafts(t, token); len(d) != 1 || d[0].ListID != iphone || d[0].Draft == nil {
+		t.Fatalf("drafts %+v", d)
+	}
 	return iphone, imp
 }
 
@@ -215,12 +233,12 @@ func TestChototImport(t *testing.T) {
 	for i, p := range imp.Draft.Photos {
 		photos[i] = p.UploadID
 	}
-	path := "/v1/me/chotot/ads/" + strconv.FormatInt(iphone, 10) + "/listing"
+	path := "/v1/me/chotot/drafts/" + strconv.FormatInt(iphone, 10) + "/listing"
 	check(t, "no title", call(t, "POST", path, map[string]any{"price": 1}, token), 400, "")
 	missing := listingBody(photos)
 	missing["commune_code"] = ""
 	check(t, "no commune", call(t, "POST", path, missing, token), 422, "invalid_listing")
-	check(t, "never imported", call(t, "POST", "/v1/me/chotot/ads/"+strconv.FormatInt(iphone+5, 10)+"/listing", listingBody(photos), token), 404,
+	check(t, "never imported", call(t, "POST", "/v1/me/chotot/drafts/"+strconv.FormatInt(iphone+5, 10)+"/listing", listingBody(photos), token), 404,
 		"chotot_draft_not_found")
 	listed := expect[chototImport](t, call(t, "POST", path, listingBody(photos), token), http.StatusOK)
 	if listed.State != "listed" || listed.ListingID == nil || len(listed.Review) != 0 {
@@ -251,6 +269,9 @@ func TestChototImport(t *testing.T) {
 	if s.Link == nil || s.Link.Imported != 1 {
 		t.Fatalf("link %+v", s.Link)
 	}
+	if d := chototDrafts(t, seller.AccessToken); len(d) != 0 {
+		t.Fatalf("a posted draft is still listed: %+v", d)
+	}
 }
 
 // A draft posts as POST /v1/listings would: a suspended seller and one at
@@ -269,7 +290,7 @@ SELECT gen_random_uuid(), seller_id, title, price, description, category_code, c
 FROM listings, generate_series(1, 19) n WHERE id = @id`, pgx.StrictNamedArgs{"id": first.ID}); err != nil {
 		t.Fatal(err)
 	}
-	path := "/v1/me/chotot/ads/" + strconv.FormatInt(iphone, 10) + "/listing"
+	path := "/v1/me/chotot/drafts/" + strconv.FormatInt(iphone, 10) + "/listing"
 	check(t, "at the cap", call(t, "POST", path, listingBody(photos), bearer(full.AccessToken)), 409, "listing_cap_reached")
 	suspend(t, full.Account.ID)
 	check(t, "suspended", call(t, "POST", path, listingBody(photos), bearer(full.AccessToken)), 403, "account_suspended")

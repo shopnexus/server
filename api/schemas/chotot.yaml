@@ -68,7 +68,7 @@ ChototLink:
     imported:
       type: integer
       minimum: 0
-      description: The profile's listings brought over and not deleted on ShopNexus, drafts included.
+      description: The profile's listings brought over and on ShopNexus as listings, not deleted. Drafts are not counted; GET /v1/me/chotot/drafts lists them.
     waiting:
       type: [integer, "null"]
       minimum: 0
@@ -95,10 +95,10 @@ ChototState:
 ChototDraft:
   type: object
   additionalProperties: false
-  required: [title, price, description, category_code, condition, specs, photos]
+  required: [title, price, description, category_code, condition, specs, photos, expires_at]
   description: |
     The listing an import could not post, as far as it was filled, for the
-    posting form. Its photos are kept for 30 days.
+    posting form. The draft and its photos are kept for 30 days.
   properties:
     title:
       type: string
@@ -121,6 +121,10 @@ ChototDraft:
       type: array
       items:
         $ref: "catalog.yaml#/ListingDraftPhoto"
+    expires_at:
+      type: string
+      format: date-time
+      description: When the draft is gone, 30 days after the import kept it.
 ChototImport:
   type: object
   additionalProperties: false
@@ -137,7 +141,8 @@ ChototImport:
     - draft: the listing rules refused to post it; review names the fields
       to fill (from invalid_listing), and missing_spec_keys the specs the
       category asks for. draft holds what was filled. POST
-      /v1/me/chotot/ads/{list_id}/listing posts it.
+      /v1/me/chotot/drafts/{list_id}/listing posts it, and DELETE
+      /v1/me/chotot/drafts/{list_id} discards it.
     - skipped: not brought over this time; reason says why
       (listing_cap_reached, account_suspended, phone_required, ad_gone, not_yours,
       unavailable). It may be imported again.

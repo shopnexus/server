@@ -119,6 +119,15 @@ func (i *Import) Settled(now time.Time) bool {
 	}
 }
 
+// WaitsAsDraft reports an import that waits as a draft at now: kept by the
+// rules' refusal, before DraftLife.
+func (i *Import) WaitsAsDraft(now time.Time) bool {
+	return i.State == Drafted && i.Draft != nil && i.Settled(now)
+}
+
+// DraftEnds is when a draft is gone, DraftLife after it was kept.
+func (i *Import) DraftEnds() time.Time { return i.UpdatedAt.Add(DraftLife) }
+
 // Listed records the listing the import posted and the fields to review.
 func (i *Import) Listed(listing uuid.UUID, review []string, adPrice int64, now time.Time) {
 	i.State, i.ListingID, i.Review, i.MissingSpecKeys = Listed, &listing, append([]string{}, review...), []string{}

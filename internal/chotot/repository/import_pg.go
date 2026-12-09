@@ -187,6 +187,15 @@ func (s pgImports) ClearReview(ctx context.Context, listing uuid.UUID) error {
 	return nil
 }
 
+func (s pgImports) DeleteDraft(ctx context.Context, account uuid.UUID, listID int64) error {
+	if _, err := s.db.Exec(ctx, `DELETE FROM chotot_imports
+WHERE account_id = @account AND list_id = @list_id AND import_state = @state`,
+		pgx.StrictNamedArgs{"account": account, "list_id": listID, "state": domain.Drafted}); err != nil {
+		return fmt.Errorf("delete draft: %w", err)
+	}
+	return nil
+}
+
 func (s pgImports) DeleteListing(ctx context.Context, listing uuid.UUID) error {
 	if _, err := s.db.Exec(ctx, `DELETE FROM chotot_imports WHERE listing_id = @listing`,
 		pgx.StrictNamedArgs{"listing": listing}); err != nil {

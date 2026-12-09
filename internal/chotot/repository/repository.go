@@ -71,6 +71,9 @@ type Imports interface {
 	Followed(ctx context.Context, id uuid.UUID, adPrice int64, adGone bool) error
 	// ClearReview empties the review of the import that posted a listing.
 	ClearReview(ctx context.Context, listing uuid.UUID) error
+	// DeleteDraft removes the account's import of a listing while it is a
+	// draft; any other import, or none, is fine.
+	DeleteDraft(ctx context.Context, account uuid.UUID, listID int64) error
 	// DeleteListing removes the import that posted a listing; none is fine.
 	DeleteListing(ctx context.Context, listing uuid.UUID) error
 	// Sold announces, as event, that the copy an import posted sold.

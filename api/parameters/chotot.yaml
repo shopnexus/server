@@ -1,0 +1,9 @@
+ListID:
+  name: list_id
+  in: path
+  required: true
+  description: The listing's ID on Chợ Tốt.
+  schema:
+    type: integer
+    format: int64
+    minimum: 1

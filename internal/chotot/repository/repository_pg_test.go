@@ -197,6 +197,30 @@ func TestImports(t *testing.T) {
 	if i, found, _ := imports.Get(ctx, me, 12); !found || i.Draft == nil || *i.Draft.Price != 9 || i.Review[0] != "price" {
 		t.Fatalf("get draft: %+v", i)
 	}
+	// A draft goes on DeleteDraft; a listed import does not.
+	if err = imports.DeleteDraft(ctx, me, 11); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, _ := imports.Get(ctx, me, 11); !found {
+		t.Fatal("deleted a listed import")
+	}
+	d := domain.NewImport(uuid.NewV7(), me, 13, profile, now)
+	d.Drafted(domain.Draft{Title: "Ghế"}, domainErr(), 9, now)
+	if _, err = imports.Start(ctx, []domain.Import{d}, now); err != nil {
+		t.Fatal(err)
+	}
+	if err = imports.DeleteDraft(ctx, accounttest.New(t, db), 13); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, _ := imports.Get(ctx, me, 13); !found {
+		t.Fatal("another account deleted the draft")
+	}
+	if err = imports.DeleteDraft(ctx, me, 13); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, _ := imports.Get(ctx, me, 13); found {
+		t.Fatal("the draft stayed")
+	}
 	if i, found, _ := imports.ByListing(ctx, listing); !found || i.ID != a.ID || i.Review[0] != "condition" {
 		t.Fatalf("by listing: %+v", i)
 	}

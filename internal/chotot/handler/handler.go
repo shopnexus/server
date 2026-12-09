@@ -29,7 +29,9 @@ func (h *Handler) Register(r *httpx.Router, protect func(http.Handler) http.Hand
 	r.Handle("DELETE /v1/me/chotot", protect(http.HandlerFunc(h.Unlink)))
 	r.Handle("GET /v1/me/chotot/ads", protect(http.HandlerFunc(h.Ads)))
 	r.Handle("POST /v1/me/chotot/imports", protect(http.HandlerFunc(h.Import)))
-	r.Handle("POST /v1/me/chotot/ads/{list_id}/listing", protect(http.HandlerFunc(h.PostDraft)))
+	r.Handle("GET /v1/me/chotot/drafts", protect(http.HandlerFunc(h.Drafts)))
+	r.Handle("DELETE /v1/me/chotot/drafts/{list_id}", protect(http.HandlerFunc(h.DeleteDraft)))
+	r.Handle("POST /v1/me/chotot/drafts/{list_id}/listing", protect(http.HandlerFunc(h.PostDraft)))
 }
 
 // Code serves POST /v1/me/chotot/codes.
@@ -105,12 +107,30 @@ type draftRequest struct {
 	Specs        []catalogdomain.Spec    `json:"specs"`
 }
 
-// PostDraft serves POST /v1/me/chotot/ads/{list_id}/listing.
+// PostDraft serves POST /v1/me/chotot/drafts/{list_id}/listing.
 func (h *Handler) PostDraft(w http.ResponseWriter, r *http.Request) {
 	httpx.ServeCaller(w, r, h.log, http.StatusOK, func(p authn.Principal, in draftRequest) (service.ImportView, error) {
 		return h.svc.PostDraft(r.Context(), p.AccountID, in.ListID, catalogdomain.ListingInput{
 			Title: in.Title, Price: in.Price, Description: in.Description, CategoryCode: in.CategoryCode,
 			Condition: in.Condition, AllowOffers: in.AllowOffers, CommuneCode: in.CommuneCode, Photos: in.Photos, Specs: in.Specs,
 		})
+	})
+}
+
+// Drafts serves GET /v1/me/chotot/drafts.
+func (h *Handler) Drafts(w http.ResponseWriter, r *http.Request) {
+	httpx.ServeCaller(w, r, h.log, http.StatusOK, func(p authn.Principal, _ httpx.None) (service.ImportListView, error) {
+		return h.svc.Drafts(r.Context(), p.AccountID)
+	})
+}
+
+type draftPath struct {
+	ListID int64 `json:"-" path:"list_id"`
+}
+
+// DeleteDraft serves DELETE /v1/me/chotot/drafts/{list_id}.
+func (h *Handler) DeleteDraft(w http.ResponseWriter, r *http.Request) {
+	httpx.ServeCaller(w, r, h.log, http.StatusNoContent, func(p authn.Principal, in draftPath) (httpx.None, error) {
+		return httpx.None{}, h.svc.DeleteDraft(r.Context(), p.AccountID, in.ListID)
 	})
 }

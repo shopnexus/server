@@ -82,6 +82,9 @@ func TestLink(t *testing.T) {
 	if _, err = e.svc.Ads(ctx, me); !isCode(err, domain.ErrNotLinked) {
 		t.Fatalf("ads without a link: %v", err)
 	}
+	if d, draftsErr := e.svc.Drafts(ctx, me); draftsErr != nil || len(d.Items) != 0 {
+		t.Fatalf("drafts without a link: %+v %v", d, draftsErr)
+	}
 	if err = e.svc.Unlink(ctx, other); err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +117,7 @@ func waitSettled(t *testing.T, e env, account uuid.UUID, listID int64) service.A
 	return got
 }
 
-// UC-LST-04 A1, A5, E8.
+// UC-LST-04 A1, A5, A7, E8.
 func TestImport(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
@@ -127,8 +130,9 @@ func TestImport(t *testing.T) {
 	flat := e.source.add(profile, "Căn hộ 2 phòng ngủ", 2_000_000_000, 1010)
 	here := e.source.add(profile, "Xe đạp Asama", 1_500_000, 2050)
 	repair := e.source.add(profile, "Nhận sửa xe service", 100_000, 2050)
+	chair := e.source.add(profile, "Ghế nocat cũ", 150_000, 2050)
 	ads, err := e.svc.Ads(ctx, me)
-	if err != nil || len(ads.Items) != 5 || ads.Room != catalogdomain.MaxOnSale-1 {
+	if err != nil || len(ads.Items) != 6 || ads.Room != catalogdomain.MaxOnSale-1 {
 		t.Fatalf("ads: %+v %v", ads, err)
 	}
 	states := map[int64]domain.AdState{}
@@ -138,8 +142,8 @@ func TestImport(t *testing.T) {
 	if states[bike] != domain.AdImportable || states[flat] != domain.AdUnsupported || states[here] != domain.AdAlreadyHere {
 		t.Fatalf("states %v", states)
 	}
-	started, err := e.svc.Import(ctx, me, []int64{bike, noCat, repair})
-	if err != nil || len(started.Items) != 3 || started.Items[0].State != domain.Importing {
+	started, err := e.svc.Import(ctx, me, []int64{bike, noCat, repair, chair})
+	if err != nil || len(started.Items) != 4 || started.Items[0].State != domain.Importing {
 		t.Fatalf("import: %+v %v", started, err)
 	}
 	got := waitSettled(t, e, me, bike)
@@ -164,8 +168,44 @@ func TestImport(t *testing.T) {
 	if err != nil || again.Items[0].State != domain.Listed || *again.Items[0].ListingID != *got.ListingID {
 		t.Fatalf("again: %+v %v", again, err)
 	}
-	if st, _ := e.svc.Get(ctx, me); st.Link.Imported != 2 {
+	waitSettled(t, e, me, chair)
+	// Drafts are not counted as brought over.
+	if st, _ := e.svc.Get(ctx, me); st.Link.Imported != 1 {
 		t.Fatalf("imported %d", st.Link.Imported)
+	}
+	// Nháp reads the drafts while Chợ Tốt is down.
+	e.source.setDown(true)
+	drafts, err := e.svc.Drafts(ctx, me)
+	e.source.setDown(false)
+	if err != nil || len(drafts.Items) != 2 {
+		t.Fatalf("drafts: %+v %v", drafts, err)
+	}
+	for _, d := range drafts.Items {
+		if d.State != domain.Drafted || d.Draft == nil || len(d.Draft.Photos) != 3 || d.Draft.Photos[0].URL == "" ||
+			!d.Draft.ExpiresAt.Equal(d.UpdatedAt.Add(domain.DraftLife)) {
+			t.Fatalf("a draft: %+v %+v", d, d.Draft)
+		}
+	}
+	if drafts.Items[0].UpdatedAt.Before(drafts.Items[1].UpdatedAt) {
+		t.Fatalf("not last saved first: %+v", drafts.Items)
+	}
+	// Discarding a draft frees its listing; a listed import stays.
+	for range 2 {
+		if err = e.svc.DeleteDraft(ctx, me, chair); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = e.svc.DeleteDraft(ctx, me, bike); err != nil {
+		t.Fatal(err)
+	}
+	if a := waitSettled(t, e, me, chair); a.State != domain.AdImportable || a.Import != nil {
+		t.Fatalf("a discarded draft: %+v", a)
+	}
+	if a := waitSettled(t, e, me, bike); a.State != domain.AdImported {
+		t.Fatalf("a listed import was discarded: %+v", a)
+	}
+	if d, _ := e.svc.Drafts(ctx, me); len(d.Items) != 1 || d.Items[0].ListID != noCat {
+		t.Fatalf("drafts after discarding one: %+v", d.Items)
 	}
 	// The seller fills the draft's category and posts it.
 	dr := draft.Import.Draft

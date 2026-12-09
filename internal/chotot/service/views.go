@@ -39,6 +39,7 @@ type DraftView struct {
 	Condition    catalogdomain.Condition     `json:"condition"`
 	Specs        []catalogdomain.Spec        `json:"specs"`
 	Photos       []catalogsvc.DraftPhotoView `json:"photos"`
+	ExpiresAt    time.Time                   `json:"expires_at"`
 }
 
 // ImportView is the ChototImport schema.
@@ -110,43 +111,59 @@ func linkView(l domain.Link, imported int) LinkView {
 }
 
 // imported counts the account's imports of profile oid that are a listing
-// here or a draft, at now.
-func imported(imps []domain.Import, oid string, now time.Time) int {
+// here; drafts wait in Nháp instead.
+func imported(imps []domain.Import, oid string) int {
 	n := 0
 	for k := range imps {
-		if i := &imps[k]; i.OID == oid && (i.State == domain.Listed || i.State == domain.Drafted && i.Settled(now)) {
+		if i := &imps[k]; i.OID == oid && i.State == domain.Listed {
 			n++
 		}
 	}
 	return n
 }
 
-// importView is i with its draft's photos that are still waiting, each
-// with a presigned URL.
-func (d Deps) importView(ctx context.Context, i domain.Import, now time.Time) (ImportView, error) {
-	v := ImportView{
-		ListID: i.ListID, State: i.State, ListingID: i.ListingID, Review: i.Review, MissingSpecKeys: i.MissingSpecKeys,
-		Reason: nonEmpty(i.Reason), UpdatedAt: i.UpdatedAt,
-	}
-	if i.State == domain.Drafted && i.Draft != nil && i.Settled(now) {
-		dv, err := d.draftView(ctx, i.AccountID, *i.Draft)
-		if err != nil {
-			return ImportView{}, err
+// importViews are imps, all of account's, each with its draft's photos that
+// are still waiting and a presigned URL for each. It asks media once.
+func (d Deps) importViews(ctx context.Context, account uuid.UUID, imps []domain.Import, now time.Time) ([]ImportView, error) {
+	var photos []uuid.UUID
+	for k := range imps {
+		if i := &imps[k]; i.WaitsAsDraft(now) {
+			photos = append(photos, i.Draft.Photos...)
 		}
-		v.Draft = &dv
 	}
-	return v, nil
+	var gone []uuid.UUID
+	if len(photos) > 0 {
+		var err error
+		if gone, err = d.Media.Gone(ctx, account, photos); err != nil {
+			return nil, fmt.Errorf("check the drafts' photos: %w", err)
+		}
+	}
+	out := make([]ImportView, len(imps))
+	for k := range imps {
+		i := &imps[k]
+		out[k] = ImportView{
+			ListID: i.ListID, State: i.State, ListingID: i.ListingID, Review: i.Review, MissingSpecKeys: i.MissingSpecKeys,
+			Reason: nonEmpty(i.Reason), UpdatedAt: i.UpdatedAt,
+		}
+		if !i.WaitsAsDraft(now) {
+			continue
+		}
+		dv, err := d.draftView(ctx, i, gone)
+		if err != nil {
+			return nil, err
+		}
+		out[k].Draft = &dv
+	}
+	return out, nil
 }
 
-func (d Deps) draftView(ctx context.Context, account uuid.UUID, dr domain.Draft) (DraftView, error) {
-	gone, err := d.Media.Gone(ctx, account, dr.Photos)
-	if err != nil {
-		return DraftView{}, fmt.Errorf("check the draft's photos: %w", err)
-	}
+// draftView is i's draft without the photos in gone.
+func (d Deps) draftView(ctx context.Context, i *domain.Import, gone []uuid.UUID) (DraftView, error) {
+	dr := i.Draft
 	photos := catalogdomain.KeepPhotos(dr.Photos, gone)
 	v := DraftView{
 		Title: dr.Title, Price: dr.Price, Description: dr.Description, CategoryCode: nonEmpty(dr.CategoryCode),
-		Condition: dr.Condition, Specs: dr.Specs, Photos: make([]catalogsvc.DraftPhotoView, 0, len(photos)),
+		Condition: dr.Condition, Specs: dr.Specs, Photos: make([]catalogsvc.DraftPhotoView, 0, len(photos)), ExpiresAt: i.DraftEnds(),
 	}
 	if v.Specs == nil {
 		v.Specs = []catalogdomain.Spec{}

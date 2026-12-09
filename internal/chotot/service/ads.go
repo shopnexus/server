@@ -39,26 +39,23 @@ func (c *Chotot) Ads(ctx context.Context, account uuid.UUID) (AdListView, error)
 	if err != nil {
 		return AdListView{}, err
 	}
-	byList := make(map[int64]domain.Import, len(imps))
-	for i := range imps {
-		byList[imps[i].ListID] = imps[i]
+	views, err := c.d.importViews(ctx, account, imps, now)
+	if err != nil {
+		return AdListView{}, err
+	}
+	byList := make(map[int64]*ImportView, len(imps))
+	for i := range views {
+		byList[views[i].ListID] = &views[i]
 	}
 	out := AdListView{Items: make([]AdView, len(ads)), Room: room}
 	for i, ad := range ads {
 		st := statuses[i]
 		v := AdView{
 			ListID: ad.ListID, Title: ad.Subject, ThumbURL: nonEmpty(ad.Thumb), URL: domain.AdURL(ad.ListID),
-			State: st.State, Reason: nonEmpty(st.Reason), ListingID: st.ListingID,
+			State: st.State, Reason: nonEmpty(st.Reason), ListingID: st.ListingID, Import: byList[ad.ListID],
 		}
 		if ad.Price > 0 {
 			v.Price = &ad.Price
-		}
-		if imp, ok := byList[ad.ListID]; ok {
-			iv, viewErr := c.d.importView(ctx, imp, now)
-			if viewErr != nil {
-				return AdListView{}, viewErr
-			}
-			v.Import = &iv
 		}
 		out.Items[i] = v
 	}
@@ -71,14 +68,11 @@ func (c *Chotot) Import(ctx context.Context, account uuid.UUID, listIDs []int64)
 	if err != nil {
 		return ImportListView{}, err
 	}
-	now := c.d.Now()
-	out := ImportListView{Items: make([]ImportView, len(res.Imports))}
-	for i := range res.Imports {
-		if out.Items[i], err = c.d.importView(ctx, res.Imports[i], now); err != nil {
-			return ImportListView{}, err
-		}
+	items, err := c.d.importViews(ctx, account, res.Imports, c.d.Now())
+	if err != nil {
+		return ImportListView{}, err
 	}
-	return out, nil
+	return ImportListView{Items: items}, nil
 }
 
 // PostDraft is UC-LST-04 A1: it posts the draft through ChototImport.
@@ -87,5 +81,9 @@ func (c *Chotot) PostDraft(ctx context.Context, account uuid.UUID, listID int64,
 	if err != nil {
 		return ImportView{}, err
 	}
-	return c.d.importView(ctx, res.Import, c.d.Now())
+	views, err := c.d.importViews(ctx, account, []domain.Import{res.Import}, c.d.Now())
+	if err != nil {
+		return ImportView{}, err
+	}
+	return views[0], nil
 }

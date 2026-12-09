@@ -234,7 +234,48 @@ chototImports:
           application/json:
             schema:
               $ref: "../schemas/error.yaml#/Error"
-chototAdListing:
+chototDrafts:
+  get:
+    operationId: listChototDrafts
+    x-uc: [UC-LST-04]
+    summary: The caller's Chợ Tốt imports that wait as drafts.
+    description: |
+      Reads ShopNexus only, never Chợ Tốt, so it answers while Chợ Tốt is
+      down. Each item is an import in state draft, with its draft, last
+      saved first. A draft older than 30 days is gone. Empty while no
+      profile is linked, since only a linked account posts a draft.
+    tags: [chotot]
+    security:
+      - bearerAuth: []
+    responses:
+      "200":
+        description: The drafts.
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/chotot.yaml#/ChototImportList"
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+chototDraft:
+  delete:
+    operationId: deleteChototDraft
+    x-uc: [UC-LST-04]
+    summary: Discard an import that waits as a draft.
+    description: |
+      Forgets the import, so the listing on Chợ Tốt may be brought over
+      again; the draft's photos expire on their own. Also 204 when no
+      import of that listing waits as a draft.
+    tags: [chotot]
+    security:
+      - bearerAuth: []
+    parameters:
+      - $ref: "../parameters/chotot.yaml#/ListID"
+    responses:
+      "204":
+        description: Discarded.
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+chototDraftListing:
   post:
     operationId: postChototDraft
     x-uc: [UC-LST-04]
@@ -247,13 +288,7 @@ chototAdListing:
     security:
       - bearerAuth: []
     parameters:
-      - name: list_id
-        in: path
-        required: true
-        schema:
-          type: integer
-          format: int64
-          minimum: 1
+      - $ref: "../parameters/chotot.yaml#/ListID"
     requestBody:
       required: true
       content:

@@ -199,8 +199,12 @@ paths:
     $ref: "paths/chotot.yaml#/chototCodes"
   /v1/me/chotot/ads:
     $ref: "paths/chotot.yaml#/chototAds"
-  /v1/me/chotot/ads/{list_id}/listing:
-    $ref: "paths/chotot.yaml#/chototAdListing"
+  /v1/me/chotot/drafts:
+    $ref: "paths/chotot.yaml#/chototDrafts"
+  /v1/me/chotot/drafts/{list_id}:
+    $ref: "paths/chotot.yaml#/chototDraft"
+  /v1/me/chotot/drafts/{list_id}/listing:
+    $ref: "paths/chotot.yaml#/chototDraftListing"
   /v1/me/chotot/imports:
     $ref: "paths/chotot.yaml#/chototImports"
   /v1/listings:

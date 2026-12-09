@@ -63,6 +63,16 @@ type Service interface {
 	//
 	// UC-LST-04 A1
 	PostDraft(ctx context.Context, account uuid.UUID, listID int64, in catalogdomain.ListingInput) (ImportView, error)
+	// Drafts lists the account's imports that wait as drafts, last saved
+	// first. It reads ShopNexus only; none while no profile is linked.
+	//
+	// UC-LST-04 A1
+	Drafts(ctx context.Context, account uuid.UUID) (ImportListView, error)
+	// DeleteDraft forgets the account's import of listID while it waits as
+	// a draft, so the listing may be brought over again.
+	//
+	// UC-LST-04 A7
+	DeleteDraft(ctx context.Context, account uuid.UUID, listID int64) error
 	// FromChotot says which of the account's listings an import brought
 	// over from Chợ Tốt.
 	FromChotot(ctx context.Context, account uuid.UUID, listings []uuid.UUID) (map[uuid.UUID]bool, error)

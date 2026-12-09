@@ -91,7 +91,7 @@ func (c *Chotot) Link(ctx context.Context, account uuid.UUID, profileURL string)
 	if l, err = c.d.Links.Link(ctx, l, code.Code); err != nil {
 		return LinkView{}, err //nolint:wrapcheck // a refusal, or the store names it
 	}
-	return linkView(l, imported(imps, oid, now)), nil
+	return linkView(l, imported(imps, oid)), nil
 }
 
 // Get is UC-LST-04: it returns the account's link, nil for none.
@@ -131,5 +131,5 @@ func (c *Chotot) view(ctx context.Context, l domain.Link) (LinkView, error) {
 	if err != nil {
 		return LinkView{}, err //nolint:wrapcheck // the store names it
 	}
-	return linkView(l, imported(imps, l.OID, c.d.Now())), nil
+	return linkView(l, imported(imps, l.OID)), nil
 }
