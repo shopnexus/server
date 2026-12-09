@@ -1,4 +1,5 @@
-# Every command under cmd/ goes into the image; /server is the default.
+# The commands a stack runs go into the image; /server is the default.
+# devseed and loadsessions run with go run from a checkout.
 # Module ai links sherpa-onnx and onnxruntime through cgo, so the build has
 # cgo on and the runtime has glibc, the two libraries in /usr/local/lib and
 # ffmpeg. The models are not in the image: /fetch-models.sh fills /models.
@@ -9,7 +10,9 @@ COPY . .
 # The module and build caches are cache mounts, kept between local builds
 # and out of the layers.
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/bin/ ./cmd/... \
+    CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/bin/ \
+      ./cmd/server ./cmd/migrate ./cmd/objectstore-init ./cmd/envgen \
+      ./cmd/console ./cmd/seedpack ./cmd/search-reindex \
  && mkdir -p /out/lib \
  && lib="$(go list -m -f '{{.Dir}}' github.com/k2-fsa/sherpa-onnx-go-linux)/lib/$(uname -m)-unknown-linux-gnu" \
  && cp "$lib/libsherpa-onnx-c-api.so" "$lib/libonnxruntime.so" /out/lib/
