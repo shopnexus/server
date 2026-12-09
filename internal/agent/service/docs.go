@@ -40,7 +40,9 @@ const (
 // SyncDocs writes the docs skill from the docs site's English pages, with
 // an index that links each page, the Vietnamese one when there is one. A bundle of
 // the same digest as the skill's changes nothing; a site that does not
-// answer, or lists no page, leaves the skill as it was.
+// answer, or lists no page, leaves the skill as it was. The first one stays
+// off when the Console assistant's list is full, and a version past the
+// list of an agent with it on leaves the old one.
 func (s *Agent) SyncDocs(ctx context.Context) error {
 	index, err := s.d.Docs.Index(ctx)
 	if err != nil {
@@ -76,7 +78,7 @@ func (s *Agent) SyncDocs(ctx context.Context) error {
 	if err = s.d.Objects.Put(ctx, skillKey(digest), "application/zstd", &bundle, size); err != nil {
 		return fmt.Errorf("store the docs skill's bundle: %w", err)
 	}
-	err = s.d.Skills.PutDocs(ctx, repository.Skill{
+	off, err := s.d.Skills.PutDocs(ctx, repository.Skill{
 		ID: uuid.NewV7(), Name: domain.DocsSkill, Version: strings.TrimPrefix(digest, "sha256:")[:12],
 		Description: docsDescription, When: docsWhen, Requires: []string{}, Digest: digest, SizeBytes: size,
 		FileCount: pages + 1, Source: domain.SkillDocs, InstalledAt: now, UpdatedAt: now,
@@ -87,11 +89,19 @@ func (s *Agent) SyncDocs(ctx context.Context) error {
 		s.d.Log.InfoContext(ctx, "agent: the docs skill changed while it was written")
 		return nil
 	case errors.Is(err, repository.ErrFull):
-		return errors.New("the docs skill would go past an agent's skill list")
+		// The old version stays on; the next run tries again.
+		s.d.Log.WarnContext(ctx, "agent: the docs skill's new version is past an agent's skill list; the old one stays",
+			"digest", digest)
+		return nil
 	case err != nil:
 		return fmt.Errorf("write the docs skill: %w", err)
+	case off:
+		s.d.Log.WarnContext(ctx, "agent: the docs skill is past the Console assistant's skill list, so it is off",
+			"agent_id", domain.ConsoleAssistant)
+		return nil
+	default:
+		return nil
 	}
-	return nil
 }
 
 // writeDocs writes the docs skill into dir: its SKILL.md and each English

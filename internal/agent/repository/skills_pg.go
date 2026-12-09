@@ -121,9 +121,10 @@ type Skills interface { //nolint:interfacebloat // module agent's one store of t
 	// DocsDigest is the docs skill's digest, "" before the first.
 	DocsDigest(ctx context.Context) (string, error)
 	// PutDocs writes the docs skill as s if its digest is still prev ("" for
-	// none), else ErrStale; the first one is on for agent. ErrFull when an
-	// agent with it on would hold more than maxList bytes.
-	PutDocs(ctx context.Context, s Skill, prev string, agent uuid.UUID, maxList int) error
+	// none), else ErrStale. The first one turns on for agent when it fits
+	// agent's maxList bytes, and says off when it did not. ErrFull, writing
+	// nothing, when an agent with it on would go past maxList.
+	PutDocs(ctx context.Context, s Skill, prev string, agent uuid.UUID, maxList int) (off bool, err error)
 	// Sweep deletes the uploads made before uploads, then the bundles kept
 	// before bundles that nothing names: drop deletes each one's object
 	// while its row is locked, and the row goes when drop did.
@@ -399,8 +400,9 @@ func (s pgSkills) DocsDigest(ctx context.Context) (string, error) {
 	return digest, nil
 }
 
-func (s pgSkills) PutDocs(ctx context.Context, k Skill, prev string, agent uuid.UUID, maxList int) error {
-	return inTx(ctx, s.db, "put the docs skill", func(tx pgx.Tx) error {
+func (s pgSkills) PutDocs(ctx context.Context, k Skill, prev string, agent uuid.UUID, maxList int) (bool, error) {
+	off := false
+	err := inTx(ctx, s.db, "put the docs skill", func(tx pgx.Tx) error {
 		if err := lockAgentsOf(ctx, tx, domain.DocsSkill, []uuid.UUID{agent}); err != nil {
 			return err
 		}
@@ -429,13 +431,20 @@ WHERE name = @name AND skill_source = 'docs' AND digest = @prev RETURNING id`
 			return fmt.Errorf("write the docs skill: %w", err)
 		}
 		if prev == "" {
-			if _, err := tx.Exec(ctx, `INSERT INTO ai_agent_skills (agent_id, skill_id) VALUES (@agent, @id) ON CONFLICT DO NOTHING`,
-				pgx.StrictNamedArgs{"agent": agent, "id": id}); err != nil {
+			// On only within agent's list; else an admin frees room and turns it on.
+			t, err := tx.Exec(ctx, `INSERT INTO ai_agent_skills (agent_id, skill_id)
+SELECT @agent, @id WHERE (SELECT COALESCE(sum(octet_length(s.name) + octet_length(s.use_when) + 5), 0)
+    FROM agent_skills AS s WHERE s.id = @id
+        OR s.id IN (SELECT x.skill_id FROM ai_agent_skills AS x WHERE x.agent_id = @agent)) <= @max
+ON CONFLICT DO NOTHING`, pgx.StrictNamedArgs{"agent": agent, "id": id, "max": maxList})
+			if err != nil {
 				return fmt.Errorf("turn the docs skill on: %w", err)
 			}
+			off = t.RowsAffected() == 0
 		}
 		return listFull(ctx, tx, id, maxList)
 	})
+	return off, err
 }
 
 // sweepBatch is the most bundles one sweep deletes.
