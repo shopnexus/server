@@ -102,14 +102,19 @@ func (s *Agent) Conversation(ctx context.Context, caller authn.ConsoleMember, id
 	if err != nil {
 		return ConversationDetail{}, fmt.Errorf("list the skills: %w", err)
 	}
+	plugins, err := s.d.Plugins.Plugins(ctx)
+	if err != nil {
+		return ConversationDetail{}, fmt.Errorf("list the plugins: %w", err)
+	}
 	out := ConversationDetail{
 		Conversation: conversationView(c), Messages: make([]Message, 0, len(msgs)), Turns: make([]Turn, 0, len(turns)),
 		Skills: make([]ConversationSkills, 0, len(fixed)),
 	}
 	for i := range fixed {
 		f := &fixed[i]
+		kept, _ := pluginsStillOn(f.Plugins, pluginsOnFor(plugins, f.AgentID))
 		out.Skills = append(out.Skills, ConversationSkills{
-			AgentID: f.AgentID, Skills: skillRefs(stillOn(f.Skills, onFor(all, f.AgentID))),
+			AgentID: f.AgentID, Skills: append(skillRefs(stillOn(f.Skills, onFor(all, f.AgentID))), pluginSkillRefs(kept)...),
 		})
 	}
 	var seen []agent.Note // the notes the model went by, for what a memory update forgot

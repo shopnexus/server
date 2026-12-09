@@ -91,6 +91,17 @@ const (
 	AIConnectorDelete  ActionKind = "ai.connector_delete"
 	AIConnectorEnable  ActionKind = "ai.connector_enable"
 	AIConnectorDisable ActionKind = "ai.connector_disable"
+	// AIPluginInstall and the ai.plugin_* kinds after it are changes to the
+	// org's plugins; the ai.marketplace_* kinds to the marketplaces they
+	// are installed from.
+	AIPluginInstall      ActionKind = "ai.plugin_install"
+	AIPluginUpdate       ActionKind = "ai.plugin_update"
+	AIPluginRemove       ActionKind = "ai.plugin_remove"
+	AIPluginEnable       ActionKind = "ai.plugin_enable"
+	AIPluginDisable      ActionKind = "ai.plugin_disable"
+	AIMarketplaceAdd     ActionKind = "ai.marketplace_add"
+	AIMarketplaceRefresh ActionKind = "ai.marketplace_refresh"
+	AIMarketplaceRemove  ActionKind = "ai.marketplace_remove"
 	// DashboardFloor changes the lowest role that opens ops dashboards.
 	DashboardFloor ActionKind = "dashboard.floor"
 	// FeedbackStatus and the feedback.* kinds after it are staff's work on
@@ -120,6 +131,10 @@ const (
 	TargetAISkill TargetKind = "ai_skill"
 	// TargetAIConnector is a connector, by its id.
 	TargetAIConnector TargetKind = "ai_connector"
+	// TargetAIPlugin is a plugin, by its name, as a skill is;
+	// TargetAIMarketplace a plugin marketplace, by its id.
+	TargetAIPlugin      TargetKind = "ai_plugin"
+	TargetAIMarketplace TargetKind = "ai_marketplace"
 	// TargetDashboard is an ops dashboard, named by its app.
 	TargetDashboard TargetKind = "dashboard"
 	TargetFeedback  TargetKind = "feedback"
@@ -138,6 +153,8 @@ func Listing(id uuid.UUID) Target { return Target{Kind: TargetListing, ID: id} }
 func AIAgent(id uuid.UUID) Target { return Target{Kind: TargetAIAgent, ID: id} }
 
 func AIConnector(id uuid.UUID) Target { return Target{Kind: TargetAIConnector, ID: id} }
+
+func AIMarketplace(id uuid.UUID) Target { return Target{Kind: TargetAIMarketplace, ID: id} }
 
 func Feedback(id uuid.UUID) Target { return Target{Kind: TargetFeedback, ID: id} }
 
@@ -159,6 +176,11 @@ func AISettings(name string) Target {
 // AISkill is the skill named name.
 func AISkill(name string) Target {
 	return Target{Kind: TargetAISkill, ID: NamedID(TargetAISkill, name)}
+}
+
+// AIPlugin is the plugin named name.
+func AIPlugin(name string) Target {
+	return Target{Kind: TargetAIPlugin, ID: NamedID(TargetAIPlugin, name)}
 }
 
 // Dashboard is the ops dashboard of app.

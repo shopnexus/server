@@ -95,11 +95,11 @@ func (s *Agent) Compact(ctx context.Context, caller authn.ConsoleMember, convers
 	case err != nil:
 		return TurnStarted{}, fmt.Errorf("open the turn: %w", err)
 	}
-	refs, err := s.turnSkills(ctx, c.ID, a)
+	kit, err := s.turnKitOf(ctx, c.ID, a)
 	if err == nil {
 		err = s.start(ctx, run{
 			turn: t, conversation: c, agent: a, route: route, token: token, by: caller.MemberID,
-			compact: &api.Compact{Focus: strings.TrimSpace(focus)}, skills: refs,
+			compact: &api.Compact{Focus: strings.TrimSpace(focus)}, kit: kit,
 		})
 	}
 	if err != nil {

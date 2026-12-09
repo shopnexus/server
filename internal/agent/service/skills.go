@@ -1,7 +1,6 @@
 package service
 
 import (
-	"archive/zip"
 	"bytes"
 	"context"
 	"errors"
@@ -202,6 +201,11 @@ func (s *Agent) uploadView(ctx context.Context, u repository.SkillUpload) (Skill
 	return out, nil
 }
 
+// skillLimits are what an uploaded skill may unpack to.
+var skillLimits = unpackLimits{
+	files: domain.MaxSkillFiles, bytes: domain.MaxSkillBytes, invalid: domain.ErrSkillInvalid, tooLarge: domain.ErrSkillTooLarge,
+}
+
 // unpackSkill writes an upload into dir, a zip unpacked or the one file as
 // SKILL.md, and returns the directory that holds the SKILL.md: dir, or a
 // zip's one top folder.
@@ -212,71 +216,16 @@ func unpackSkill(file string, data []byte, dir string) (string, error) {
 		}
 		return dir, nil
 	}
-	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
-	if err != nil {
-		return "", domain.ErrSkillInvalid.WithReason("the file is no zip: " + err.Error())
+	if _, _, err := unzip(data, dir, skillLimits); err != nil {
+		return "", err
 	}
-	var total int64
-	count := 0
-	for _, f := range zr.File {
-		name := path.Clean(strings.ReplaceAll(f.Name, `\`, "/"))
-		if f.FileInfo().IsDir() || strings.HasPrefix(name, "__MACOSX/") || path.Base(name) == ".DS_Store" {
-			continue
-		}
-		if !fs.ValidPath(name) {
-			return "", domain.ErrSkillInvalid.WithReason(fmt.Sprintf("the zip holds a path outside its folder: %q", f.Name))
-		}
-		if !f.Mode().IsRegular() {
-			return "", domain.ErrSkillInvalid.WithReason(fmt.Sprintf("the zip holds a link or a special file: %q", f.Name))
-		}
-		count++
-		if count > domain.MaxSkillFiles {
-			return "", domain.ErrSkillTooLarge
-		}
-		n, unzipErr := unzipFile(f, filepath.Join(dir, filepath.FromSlash(name)), domain.MaxSkillBytes-total)
-		if unzipErr != nil {
-			return "", unzipErr
-		}
-		total += n
-	}
-	if _, err = os.Stat(filepath.Join(dir, "SKILL.md")); err == nil {
+	if _, err := os.Stat(filepath.Join(dir, "SKILL.md")); err == nil {
 		return dir, nil
 	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return "", fmt.Errorf("read the unpacked zip: %w", err)
-	}
-	if len(entries) == 1 && entries[0].IsDir() {
-		return filepath.Join(dir, entries[0].Name()), nil
+	if top, ok := oneFolder(dir); ok {
+		return top, nil
 	}
 	return "", domain.ErrSkillInvalid.WithReason("the zip has no SKILL.md at its top or in its one folder")
-}
-
-// unzipFile writes one zip entry to to, refusing it past room bytes.
-func unzipFile(f *zip.File, to string, room int64) (int64, error) {
-	if err := os.MkdirAll(filepath.Dir(to), 0o700); err != nil {
-		return 0, domain.ErrSkillInvalid.WithReason(fmt.Sprintf("the zip holds %q inside a path that is a file", f.Name))
-	}
-	r, err := f.Open()
-	if err != nil {
-		return 0, domain.ErrSkillInvalid.WithReason(fmt.Sprintf("the zip's %q does not read: %v", f.Name, err))
-	}
-	defer func() { _ = r.Close() }()
-	w, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return 0, domain.ErrSkillInvalid.WithReason(fmt.Sprintf("the zip holds %q twice, or as a file and a folder", f.Name))
-	}
-	n, err := io.Copy(w, io.LimitReader(r, room+1))
-	if closeErr := w.Close(); err == nil {
-		err = closeErr
-	}
-	switch {
-	case n > room:
-		return 0, domain.ErrSkillTooLarge
-	case err != nil:
-		return 0, domain.ErrSkillInvalid.WithReason(fmt.Sprintf("the zip's %q does not read: %v", f.Name, err))
-	}
-	return n, nil
 }
 
 // skillFiles lists a skill's files by path.
@@ -336,6 +285,8 @@ func (s *Agent) InstallSkill(ctx context.Context, caller authn.ConsoleMember, id
 		return SkillView{}, domain.ErrSkillNameBuiltIn
 	case errors.Is(err, repository.ErrFull):
 		return SkillView{}, domain.ErrSkillListFull
+	case errors.Is(err, repository.ErrNameTaken):
+		return SkillView{}, domain.ErrSkillNamePlugin
 	case err != nil:
 		return SkillView{}, fmt.Errorf("install the skill: %w", err)
 	}
@@ -449,25 +400,6 @@ func stillOn(fixed []api.Skill, on []repository.Skill) []api.Skill {
 		}
 	}
 	return out
-}
-
-// turnSkills is the skills a's turn in a conversation sends: those the
-// conversation was fixed with for a, at a's first turn in it, which a
-// still has on. A skill turned on later waits for a new conversation.
-func (s *Agent) turnSkills(ctx context.Context, conversation uuid.UUID, a repository.Agent) ([]api.Skill, error) {
-	on, err := s.d.Skills.AgentSkills(ctx, a.ID)
-	if err != nil {
-		return nil, fmt.Errorf("read the agent's skills: %w", err)
-	}
-	refs, left := fitSkills(on)
-	for _, name := range left {
-		s.d.Log.WarnContext(ctx, "agent: a skill is past the agent's skill list", "agent_id", a.ID, "skill", name)
-	}
-	fixed, err := s.d.Skills.FixSkills(ctx, conversation, a.ID, refs)
-	if err != nil {
-		return nil, fmt.Errorf("fix the conversation's skills: %w", err)
-	}
-	return stillOn(fixed, on), nil
 }
 
 // skillNames is the names of refs.

@@ -61,11 +61,16 @@ type HostView struct {
 
 // egressOf is the turn's internet access, and the source that asks a
 // member about a host the agent does not list; a host found holds goes
-// without asking while the turn holds no secret. None when the agent has
-// no internet.
+// without asking while the turn holds no secret. The turn's plugins'
+// hosts go without asking. With no internet, the agent reaches those
+// alone, or none.
 func (s *Agent) egressOf(ctx context.Context, r run, found *webHosts) (*api.Egress, *client.Source, error) {
+	plugins := pluginHosts(r.kit.rows)
 	if !r.agent.Runtime.Egress {
-		return nil, nil, nil
+		if len(plugins) == 0 {
+			return nil, nil, nil
+		}
+		return &api.Egress{Hosts: plugins}, nil, nil
 	}
 	allowed, err := s.d.Egress.Hosts(ctx, r.conversation.ID)
 	if err != nil {
@@ -75,6 +80,7 @@ func (s *Agent) egressOf(ctx context.Context, r run, found *webHosts) (*api.Egre
 	for i := range allowed {
 		hosts = append(hosts, allowed[i].Host)
 	}
+	hosts = append(hosts, plugins...)
 	src := client.Egress(func(ctx context.Context, a api.EgressAsk) error {
 		// a.Secrets are the turn's secrets as they stand, the guard's too.
 		if len(a.Secrets) == 0 && found.has(a.Host, a.Port) {

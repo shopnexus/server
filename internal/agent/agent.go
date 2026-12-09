@@ -33,6 +33,7 @@ import (
 	"github.com/shopnexus/server/internal/platform/secret"
 	"github.com/shopnexus/server/internal/provider/bifrost"
 	"github.com/shopnexus/server/internal/provider/docsite"
+	"github.com/shopnexus/server/internal/provider/github"
 	"github.com/shopnexus/server/internal/provider/searxng"
 	shippingsvc "github.com/shopnexus/server/internal/shipping/service"
 	supportsvc "github.com/shopnexus/server/internal/support/service"
@@ -67,6 +68,7 @@ var periodic = []struct {
 	{worker.JobGateway, service.ReconcileEvery},
 	{worker.JobDocs, sweepEvery},
 	{worker.JobSkills, sweepEvery},
+	{worker.JobPlugins, sweepEvery},
 }
 
 // Settings is what agent's Mount takes beyond module.Deps.
@@ -91,6 +93,9 @@ type Settings struct {
 	// Connectors reaches the connectors' servers; nil is a client that
 	// dials only public addresses.
 	Connectors *http.Client
+	// GitHub reads the plugin marketplaces; nil reads github.com through
+	// a client that dials only public addresses.
+	GitHub service.GitHub
 }
 
 // Mounted is the agent module as app runs it: its Service, its Restate
@@ -122,6 +127,10 @@ func Mount(d module.Deps, s Settings, moderator, admin func(http.Handler) http.H
 	if connectors == nil {
 		connectors = netguard.NewClient()
 	}
+	gh := s.GitHub
+	if gh == nil {
+		gh = github.Client{HTTP: netguard.NewClient()}
+	}
 	// The tools run through the handler, which needs the service: the
 	// service gets them through h once it is made.
 	var h *handler.Handler
@@ -133,6 +142,7 @@ func Mount(d module.Deps, s Settings, moderator, admin func(http.Handler) http.H
 		Guard: repository.NewGuard(d.Pool), GuardKey: s.GuardKey,
 		Memory: repository.NewMemory(d.Pool), Skills: repository.NewSkills(d.Pool),
 		Connectors: repository.NewConnectors(d.Pool), MCPHTTP: connectors,
+		Plugins: repository.NewPlugins(d.Pool), GitHub: gh,
 		Gateway: s.Gateway, Ring: s.Ring,
 		Console: consoles, Accounts: accounts, Catalog: catalog, Deals: deals, Shipping: shipping, Support: support, Trust: trust,
 		TextMin: s.TextMin, PhotoMin: s.PhotoMin,

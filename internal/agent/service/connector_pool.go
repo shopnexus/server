@@ -143,7 +143,7 @@ func (s *Agent) connectorSource(ctx context.Context, c repository.Connector, con
 	sl.close()
 	ctx, cancel := context.WithTimeout(ctx, connectFor)
 	defer cancel()
-	session, err := s.openSession(ctx, c)
+	session, err := s.openSession(ctx, c, nil)
 	if err != nil {
 		return nil, err
 	}

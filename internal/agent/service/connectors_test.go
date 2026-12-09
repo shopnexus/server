@@ -144,6 +144,8 @@ VALUES (@t, @c, @m, @a, 'Console assistant', 'm', '{}', 'admin', 'succeeded', @a
 	s := New(Deps{
 		Settings: repository.NewSettings(db), Conversations: repository.NewConversations(db, slog.New(slog.DiscardHandler)),
 		Connectors: repository.NewConnectors(db), MCPHTTP: srv.Client(), Files: repository.NewFiles(db),
+		Skills: repository.NewSkills(db), Plugins: repository.NewPlugins(db), Secrets: repository.NewSecrets(db),
+		Guard: repository.NewGuard(db), GuardKey: []byte("k"),
 		Objects: objectstoretest.New(t), Box: box, Console: activeMembers{ids: []uuid.UUID{admin.MemberID}},
 		Now: func() time.Time { return connectorsNow },
 	})

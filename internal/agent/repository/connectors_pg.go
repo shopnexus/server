@@ -2,7 +2,6 @@ package repository
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"time"
 	"uuid"
@@ -36,7 +35,19 @@ type Connector struct {
 	UpdatedBy   *uuid.UUID
 	UpdatedAt   time.Time
 	WriteID     uuid.UUID
-	Agents      []SkillAgent
+	// PluginID is the plugin that owns it, nil for an admin's; Headers are
+	// its headers as the plugin gives them, ${VAR}s and all.
+	PluginID   *uuid.UUID
+	PluginName string
+	Headers    []ConnectorHeader
+	// Agents have it on: for a plugin's, those the plugin is on for.
+	Agents []SkillAgent
+}
+
+// ConnectorHeader is a header a plugin's connector sends.
+type ConnectorHeader struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
 }
 
 // ConnectorTool is a server's tool as it was listed.
@@ -58,7 +69,8 @@ type Connectors interface {
 	// ErrNotFound.
 	Connectors(ctx context.Context) ([]Connector, error)
 	Connector(ctx context.Context, id uuid.UUID) (Connector, error)
-	// AgentConnectors lists the connectors agent has on, by name.
+	// AgentConnectors lists the connectors agent has on, by name, those of
+	// the plugins it has on too.
 	AgentConnectors(ctx context.Context, agent uuid.UUID) ([]Connector, error)
 	// CreateConnector stores c and e; ErrTaken on another's source.
 	CreateConnector(ctx context.Context, c Connector, e audit.Entry) error
@@ -80,15 +92,18 @@ func NewConnectors(db *pgxpool.Pool) Connectors { return pgConnectors{db: db} }
 
 const connectorColumns = `k.id, k.display_name, k.source_name, k.url, k.transport, k.token_sealed, k.token_hint,
     k.header_name, k.tools, k.skipped, k.tools_off, k.connect_status, k.connect_error, k.checked_at, k.created_by,
-    k.created_at, k.updated_by, k.updated_at, k.write_id,
+    k.created_at, k.updated_by, k.updated_at, k.write_id, k.plugin_id,
+    COALESCE((SELECT p.name FROM agent_plugins AS p WHERE p.id = k.plugin_id), ''), k.headers,
     COALESCE((SELECT jsonb_agg(jsonb_build_object('id', a.id, 'name', a.display_name) ORDER BY a.display_name)
-        FROM ai_agent_connectors AS x JOIN ai_agents AS a ON a.id = x.agent_id WHERE x.connector_id = k.id), '[]')`
+        FROM ai_agents AS a
+        WHERE a.id IN (SELECT x.agent_id FROM ai_agent_connectors AS x WHERE x.connector_id = k.id)
+            OR a.id IN (SELECT p.agent_id FROM ai_agent_plugins AS p WHERE p.plugin_id = k.plugin_id)), '[]')`
 
 func scanConnector(r pgx.CollectableRow) (Connector, error) {
 	var c Connector
 	return c, scanned(r.Scan(&c.ID, &c.Name, &c.Source, &c.URL, &c.Transport, &c.TokenSealed, &c.TokenHint, &c.Header,
 		&c.Tools, &c.Skipped, &c.ToolsOff, &c.Status, &c.Error, &c.CheckedAt, &c.CreatedBy, &c.CreatedAt, &c.UpdatedBy,
-		&c.UpdatedAt, &c.WriteID, &c.Agents))
+		&c.UpdatedAt, &c.WriteID, &c.PluginID, &c.PluginName, &c.Headers, &c.Agents))
 }
 
 func (s pgConnectors) list(ctx context.Context, where string, args pgx.StrictNamedArgs) ([]Connector, error) {
@@ -120,7 +135,8 @@ func (s pgConnectors) Connector(ctx context.Context, id uuid.UUID) (Connector, e
 }
 
 func (s pgConnectors) AgentConnectors(ctx context.Context, agent uuid.UUID) ([]Connector, error) {
-	return s.list(ctx, "JOIN ai_agent_connectors AS on_ ON on_.connector_id = k.id AND on_.agent_id = @agent",
+	return s.list(ctx, `WHERE k.id IN (SELECT x.connector_id FROM ai_agent_connectors AS x WHERE x.agent_id = @agent)
+    OR k.plugin_id IN (SELECT p.plugin_id FROM ai_agent_plugins AS p WHERE p.agent_id = @agent)`,
 		pgx.StrictNamedArgs{"agent": agent})
 }
 
@@ -181,55 +197,10 @@ WHERE id = @id AND (write_id = @read_write_id OR write_id = @write_id)`, args).F
 }
 
 func (s pgConnectors) DeleteConnector(ctx context.Context, id uuid.UUID, e func(Connector) audit.Entry) error {
-	return inTx(ctx, s.db, "delete agent connector", func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT `+connectorColumns+` FROM agent_connectors AS k WHERE k.id = @id FOR UPDATE OF k`,
-			pgx.StrictNamedArgs{"id": id})
-		if err != nil {
-			return fmt.Errorf("select agent connector: %w", err)
-		}
-		c, err := pgx.CollectExactlyOneRow(rows, scanConnector)
-		switch {
-		case errors.Is(err, pgx.ErrNoRows):
-			return ErrNotFound
-		case err != nil:
-			return fmt.Errorf("read agent connector: %w", err)
-		}
-		b := &pgx.Batch{}
-		b.Queue(`DELETE FROM agent_connectors WHERE id = @id`, pgx.StrictNamedArgs{"id": id}).Fn = postgres.ExecAs("delete agent connector", nil)
-		audit.Queue(b, e(c))
-		return tx.SendBatch(ctx, b).Close()
-	})
+	return deleteRow(ctx, s.db, "agent connector", `SELECT `+connectorColumns+` FROM agent_connectors AS k WHERE k.id = @id FOR UPDATE OF k`,
+		`DELETE FROM agent_connectors WHERE id = @id`, id, scanConnector, e)
 }
 
 func (s pgConnectors) SetAgentConnector(ctx context.Context, agent, connector uuid.UUID, on bool, e audit.Entry) (bool, error) {
-	changed := false
-	err := inTx(ctx, s.db, "set agent connector", func(tx pgx.Tx) error {
-		if err := tx.QueryRow(ctx, `SELECT id FROM ai_agents WHERE id = @agent AND agent_kind = 'console' FOR SHARE`,
-			pgx.StrictNamedArgs{"agent": agent}).Scan(&agent); errors.Is(err, pgx.ErrNoRows) {
-			return ErrNoAgent
-		} else if err != nil {
-			return fmt.Errorf("lock the agent: %w", err)
-		}
-		if err := tx.QueryRow(ctx, `SELECT id FROM agent_connectors WHERE id = @connector FOR SHARE`,
-			pgx.StrictNamedArgs{"connector": connector}).Scan(&connector); errors.Is(err, pgx.ErrNoRows) {
-			return ErrNotFound
-		} else if err != nil {
-			return fmt.Errorf("read agent connector: %w", err)
-		}
-		q := `DELETE FROM ai_agent_connectors WHERE agent_id = @agent AND connector_id = @connector`
-		if on {
-			q = `INSERT INTO ai_agent_connectors (agent_id, connector_id) VALUES (@agent, @connector) ON CONFLICT DO NOTHING`
-		}
-		tag, err := tx.Exec(ctx, q, pgx.StrictNamedArgs{"agent": agent, "connector": connector})
-		if err != nil {
-			return fmt.Errorf("set agent connector: %w", err)
-		}
-		if changed = tag.RowsAffected() > 0; !changed {
-			return nil
-		}
-		b := &pgx.Batch{}
-		audit.Queue(b, e)
-		return tx.SendBatch(ctx, b).Close()
-	})
-	return changed, err
+	return setAgentLink(ctx, s.db, "connector", "agent_connectors", "ai_agent_connectors", "connector_id", agent, connector, on, e)
 }

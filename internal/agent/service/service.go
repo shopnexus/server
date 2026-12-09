@@ -283,6 +283,40 @@ type Service interface {
 	//
 	// UC-MOD-12 · UC-SHR-02
 	SetAgentConnector(ctx context.Context, caller authn.ConsoleMember, connector, agent uuid.UUID, on bool) (ConnectorView, error)
+	// Marketplaces lists the plugin marketplaces, GitHub repos with a
+	// Claude Code marketplace; AddMarketplace adds one, read at once, and
+	// RefreshMarketplace reads it again. RemoveMarketplace removes one,
+	// and MarketplacePlugins lists a marketplace's plugins.
+	//
+	// UC-MOD-12 · UC-SHR-02
+	Marketplaces(ctx context.Context) (MarketplaceList, error)
+	AddMarketplace(ctx context.Context, caller authn.ConsoleMember, in NewMarketplace) (MarketplaceView, error)
+	RefreshMarketplace(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID) (MarketplaceView, error)
+	RemoveMarketplace(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID) error
+	MarketplacePlugins(ctx context.Context, id uuid.UUID) (PluginEntryList, error)
+	// ReviewPlugin reads a marketplace's plugin for review, UploadPlugin
+	// one an admin uploads; GetPluginReview reads a review,
+	// DiscardPluginReview drops it, and InstallPlugin installs it with an
+	// admin's choices.
+	//
+	// UC-MOD-12 · UC-SHR-02
+	ReviewPlugin(ctx context.Context, caller authn.ConsoleMember, in NewPluginReview) (PluginReviewView, error)
+	UploadPlugin(ctx context.Context, caller authn.ConsoleMember, file string, body io.Reader) (PluginReviewView, error)
+	GetPluginReview(ctx context.Context, id uuid.UUID) (PluginReviewView, error)
+	DiscardPluginReview(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID) error
+	InstallPlugin(ctx context.Context, caller authn.ConsoleMember, review uuid.UUID, in PluginChoices) (PluginView, error)
+	// Plugins lists the org's plugins and Plugin reads one; UpdatePlugin
+	// changes its choices, RemovePlugin removes it, and SetAgentPlugin
+	// turns it on or off for a console agent.
+	//
+	// UC-MOD-12 · UC-SHR-02 · NFR-CONC-01
+	Plugins(ctx context.Context) (PluginList, error)
+	Plugin(ctx context.Context, id uuid.UUID) (PluginView, error)
+	UpdatePlugin(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID, in PluginPatch) (PluginView, error)
+	RemovePlugin(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID) error
+	SetAgentPlugin(ctx context.Context, caller authn.ConsoleMember, id, agent uuid.UUID, on bool) (PluginView, error)
+	// SweepPlugins deletes the old reviews and the bundles nothing names.
+	SweepPlugins(ctx context.Context) error
 	// SyncDocs writes the docs skill anew when the docs site changed.
 	SyncDocs(ctx context.Context) error
 	// SweepSkills deletes the old uploads and the bundles nothing names.
@@ -338,6 +372,10 @@ type Deps struct {
 	// a client that dials only public addresses.
 	Connectors repository.Connectors
 	MCPHTTP    *http.Client
+	// Plugins are the org's plugins and their marketplaces, which GitHub
+	// reads.
+	Plugins repository.Plugins
+	GitHub  GitHub
 	// Box seals the conversations' secrets and hidden values; GuardKey
 	// keys the hidden values' digests.
 	Box      Sealer

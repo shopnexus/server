@@ -87,23 +87,28 @@ func (s *Agent) ConsoleAgents(ctx context.Context) (ConsoleAgentList, error) {
 	if err != nil {
 		return ConsoleAgentList{}, fmt.Errorf("list the connectors: %w", err)
 	}
+	plugins, err := s.d.Plugins.Plugins(ctx)
+	if err != nil {
+		return ConsoleAgentList{}, fmt.Errorf("list the plugins: %w", err)
+	}
 	out := ConsoleAgentList{Items: []ConsoleAgent{}, DocsURL: s.d.DocsPublicURL}
 	for i := range rows {
 		a := &rows[i]
 		if a.Kind == domain.AgentConsole && a.Enabled {
 			out.Items = append(out.Items, ConsoleAgent{
 				ID: a.ID, Name: a.Name, Icon: a.Icon, Purpose: a.Purpose, Default: a.ID == domain.ConsoleAssistant,
-				Skills: agentSkillRefs(skills, a.ID), Connectors: agentConnectorRefs(connectors, a.ID),
+				Skills: agentSkillRefs(skills, plugins, a.ID), Connectors: agentConnectorRefs(connectors, a.ID),
 			})
 		}
 	}
 	return out, nil
 }
 
-// agentSkillRefs is the skills a new conversation with agent starts with.
-func agentSkillRefs(all []repository.Skill, agent uuid.UUID) []SkillRef {
-	refs, _ := fitSkills(onFor(all, agent))
-	return skillRefs(refs)
+// agentSkillRefs is the skills a new conversation with agent starts with,
+// its plugins' as plugin:skill.
+func agentSkillRefs(all []repository.Skill, plugins []repository.Plugin, agent uuid.UUID) []SkillRef {
+	refs, fit, _ := fitKit(onFor(all, agent), pluginsOnFor(plugins, agent))
+	return append(skillRefs(refs), pluginSkillRefs(fit)...)
 }
 
 // agentConnectorRefs is the connectors agent has on, by name.

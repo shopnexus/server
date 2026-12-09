@@ -114,11 +114,11 @@ func (s *Agent) Ask(ctx context.Context, caller authn.ConsoleMember, conversatio
 		return TurnStarted{}, err
 	}
 	// /name words at the start choose of the turn's skills; words must follow.
-	refs, err := s.turnSkills(ctx, conversation, a)
+	kit, err := s.turnKitOf(ctx, conversation, a)
 	if err != nil {
 		return TurnStarted{}, err
 	}
-	chosen, rest := client.ParseSlash(text, skillNames(refs))
+	chosen, rest := client.ParseSlash(text, kit.names())
 	if len(chosen) > 0 && strings.TrimSpace(rest) == "" {
 		return TurnStarted{}, domain.ErrSkillsOnly
 	}
@@ -172,7 +172,7 @@ func (s *Agent) Ask(ctx context.Context, caller authn.ConsoleMember, conversatio
 		err = s.start(ctx, run{
 			turn: t, conversation: c, agent: a, route: route, token: token, first: []json.RawMessage{msg},
 			attachments: files.attachments, decisions: decided, reported: reported, by: caller.MemberID, resumed: false,
-			skills: refs,
+			kit: kit,
 		})
 	}
 	if err != nil {
@@ -245,14 +245,14 @@ func (s *Agent) Resume(ctx context.Context, caller authn.ConsoleMember, id uuid.
 	t := before
 	t.Status, t.TokenHash, t.RunStartedAt, t.DeadlineAt, t.Capabilities, t.Role = domain.TurnRunning, hash, now, res.DeadlineAt, res.Capabilities, role
 	decided, reported, err := s.decisions(ctx, c.ID)
-	var refs []api.Skill
+	var kit turnKit
 	if err == nil {
-		refs, err = s.turnSkills(ctx, c.ID, a)
+		kit, err = s.turnKitOf(ctx, c.ID, a)
 	}
 	if err == nil {
 		err = s.start(ctx, run{
 			turn: t, conversation: c, agent: a, route: route, token: token, decisions: decided, reported: reported,
-			by: caller.MemberID, resumed: true, skills: refs,
+			by: caller.MemberID, resumed: true, kit: kit,
 		})
 	}
 	if err != nil {

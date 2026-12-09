@@ -37,8 +37,8 @@ type run struct {
 	resumed   bool
 	// compact asks the runtime for a compaction instead of an answer.
 	compact *api.Compact
-	// skills are the turn's skills (turnSkills).
-	skills []api.Skill
+	// kit is the turn's skills and plugins (turnKitOf).
+	kit turnKit
 }
 
 // sees says whether every model of a's route, its fallbacks too, has the
@@ -75,7 +75,7 @@ func (s *Agent) start(ctx context.Context, r run) error {
 	if err != nil {
 		return domain.ErrUnavailable.WithCause(err)
 	}
-	secrets, err := s.secretsOf(ctx, r.conversation.ID)
+	secrets, err := s.secretsOf(ctx, r.conversation.ID, r.kit.rows)
 	if err != nil {
 		return err
 	}
@@ -84,8 +84,8 @@ func (s *Agent) start(ctx context.Context, r run) error {
 		return err
 	}
 	req.TurnID, req.Deadline, req.Workspace, req.Secrets = r.turn.ID.String(), r.turn.DeadlineAt, ws, secrets
-	req.Skills = r.skills
-	unchoose(req.History, r.skills)
+	req.Skills, req.Plugins = r.kit.skills, r.kit.plugins
+	unchoose(req.History, r.kit.names())
 	req.Attachments, req.Decisions, req.Compact = r.attachments, r.decisions, r.compact
 	if r.agent.Runtime.Subagents {
 		req.Subagents = &api.Subagents{}
@@ -104,6 +104,9 @@ func (s *Agent) start(ctx context.Context, r run) error {
 	if len(req.Skills) > 0 {
 		sources = append(sources, s.skillURLs(req.Skills))
 	}
+	if len(req.Plugins) > 0 {
+		sources = append(sources, s.pluginURLs(req.Plugins))
+	}
 	sources = append(sources, s.connectorSources(ctx, r.agent.ID)...)
 	var found *webHosts
 	if r.agent.Runtime.WebSearch {
@@ -118,6 +121,8 @@ func (s *Agent) start(ctx context.Context, r run) error {
 	}
 	if egress != nil {
 		req.Egress = egress
+	}
+	if asks != nil {
 		sources = append(sources, asks)
 	}
 	first, memory := r.first, memoryOn(r.agent, r.conversation)
@@ -200,14 +205,12 @@ func (s *Agent) request(ctx context.Context, conversation uuid.UUID, a repositor
 }
 
 // unchoose drops, from the newest member message, the skills it chose that
-// the turn no longer has, as the runtime refuses those; the stored message
-// keeps them.
-func unchoose(history []agent.Message, refs []api.Skill) {
+// the turn no longer has (names), as the runtime refuses those; the stored
+// message keeps them.
+func unchoose(history []agent.Message, names []string) {
 	for i := len(history) - 1; i >= 0; i-- {
 		if m := &history[i]; m.Role == agent.RoleUser && !m.Notice {
-			m.Skills = slices.DeleteFunc(slices.Clone(m.Skills), func(name string) bool {
-				return !slices.ContainsFunc(refs, func(r api.Skill) bool { return r.Name == name })
-			})
+			m.Skills = slices.DeleteFunc(slices.Clone(m.Skills), func(name string) bool { return !slices.Contains(names, name) })
 			return
 		}
 	}

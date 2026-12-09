@@ -37,10 +37,18 @@ type ConnectorView struct {
 	Tools     []ConnectorTool               `json:"tools"`
 	Skipped   []repository.ConnectorSkipped `json:"skipped"`
 	Agents    []repository.SkillAgent       `json:"agents"`
+	Plugin    *ConnectorPlugin              `json:"plugin,omitempty"`
 	CreatedBy uuid.UUID                     `json:"created_by"`
 	CreatedAt time.Time                     `json:"created_at"`
 	UpdatedBy *uuid.UUID                    `json:"updated_by,omitempty"`
 	UpdatedAt time.Time                     `json:"updated_at"`
+}
+
+// ConnectorPlugin is the AIConnectorPlugin schema: the plugin that owns a
+// connector.
+type ConnectorPlugin struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
 }
 
 // ConnectorTool is the AIConnectorTool schema.
@@ -80,12 +88,16 @@ func connectorView(c repository.Connector) ConnectorView {
 	for _, t := range c.Tools {
 		tools = append(tools, ConnectorTool{Name: t.Name, Summary: t.Summary, ReadOnly: t.ReadOnly, On: !slices.Contains(c.ToolsOff, t.Name)})
 	}
-	return ConnectorView{
+	v := ConnectorView{
 		ID: c.ID, Name: c.Name, Source: c.Source, URL: c.URL, Transport: c.Transport, Header: c.Header,
 		HasToken: c.TokenSealed != nil, TokenHint: c.TokenHint, Status: c.Status, Error: c.Error, CheckedAt: c.CheckedAt, Tools: tools,
 		Skipped: nonNil(c.Skipped), Agents: nonNil(c.Agents), CreatedBy: c.CreatedBy, CreatedAt: c.CreatedAt,
 		UpdatedBy: c.UpdatedBy, UpdatedAt: c.UpdatedAt,
 	}
+	if c.PluginID != nil {
+		v.Plugin = &ConnectorPlugin{ID: *c.PluginID, Name: c.PluginName}
+	}
+	return v
 }
 
 // Connectors lists the org's connectors by name, each with the agents it
@@ -148,7 +160,7 @@ func (s *Agent) CreateConnector(ctx context.Context, caller authn.ConsoleMember,
 	}
 	s.setToken(&c, in.Token)
 	// Connect and list; a failure is the connector's status.
-	s.probe(ctx, &c, now)
+	s.probe(ctx, &c, now, nil)
 	err := s.d.Connectors.CreateConnector(ctx, c, audit.Entry{
 		Actor: audit.ByMember(caller), Action: audit.AIConnectorCreate, Target: audit.AIConnector(c.ID),
 		Details: map[string]any{"name": c.Name, "source": c.Source, "url": c.URL, "transport": c.Transport, "status": c.Status},
@@ -172,6 +184,9 @@ func (s *Agent) UpdateConnector(ctx context.Context, caller authn.ConsoleMember,
 	c, err := s.connectorOf(ctx, id)
 	if err != nil {
 		return ConnectorView{}, err
+	}
+	if c.PluginID != nil && (in.Name != nil || in.URL != nil || in.Transport != nil || in.Header != nil || in.Token != nil) {
+		return ConnectorView{}, domain.ErrConnectorPluginOwned
 	}
 	read := c.WriteID
 	details := map[string]any{"name": c.Name}
@@ -200,7 +215,7 @@ func (s *Agent) UpdateConnector(ctx context.Context, caller authn.ConsoleMember,
 	}
 	now := s.d.Now().UTC().Truncate(time.Microsecond)
 	if reconnect {
-		s.probe(ctx, &c, now)
+		s.probe(ctx, &c, now, nil)
 		details["status"] = c.Status
 	}
 	// tools_off names tools of the list as it is now, relisted or not.
@@ -226,7 +241,7 @@ func (s *Agent) RefreshConnector(ctx context.Context, caller authn.ConsoleMember
 		return ConnectorView{}, err
 	}
 	read, now := c.WriteID, s.d.Now().UTC().Truncate(time.Microsecond)
-	s.probe(ctx, &c, now)
+	s.probe(ctx, &c, now, nil)
 	return s.saveConnector(ctx, caller, c, read, audit.AIConnectorRefresh,
 		map[string]any{"name": c.Name, "status": c.Status}, now)
 }
@@ -249,12 +264,20 @@ func (s *Agent) saveConnector(ctx context.Context, caller authn.ConsoleMember, c
 	return s.Connector(ctx, c.ID)
 }
 
-// DeleteConnector removes a connector from the org and its agents.
+// DeleteConnector removes a connector from the org and its agents; a
+// plugin's goes with its plugin.
 //
 // UC-MOD-12.
 func (s *Agent) DeleteConnector(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID) error {
+	c, err := s.connectorOf(ctx, id)
+	if err != nil {
+		return err
+	}
+	if c.PluginID != nil {
+		return domain.ErrConnectorPluginOwned
+	}
 	now := s.d.Now().UTC()
-	err := s.d.Connectors.DeleteConnector(ctx, id, func(c repository.Connector) audit.Entry {
+	err = s.d.Connectors.DeleteConnector(ctx, id, func(c repository.Connector) audit.Entry {
 		return audit.Entry{
 			Actor: audit.ByMember(caller), Action: audit.AIConnectorDelete, Target: audit.AIConnector(c.ID),
 			Details: map[string]any{"name": c.Name, "source": c.Source}, At: now,
@@ -271,7 +294,7 @@ func (s *Agent) DeleteConnector(ctx context.Context, caller authn.ConsoleMember,
 }
 
 // SetAgentConnector turns a connector on or off for a console agent, from
-// its next turn.
+// its next turn; a plugin's is on for its plugin's agents.
 //
 // UC-MOD-12.
 func (s *Agent) SetAgentConnector(ctx context.Context, caller authn.ConsoleMember, connector, agent uuid.UUID, on bool,
@@ -279,6 +302,9 @@ func (s *Agent) SetAgentConnector(ctx context.Context, caller authn.ConsoleMembe
 	c, err := s.connectorOf(ctx, connector)
 	if err != nil {
 		return ConnectorView{}, err
+	}
+	if c.PluginID != nil {
+		return ConnectorView{}, domain.ErrConnectorPluginOwned
 	}
 	a, err := s.d.Settings.Agent(ctx, agent)
 	if errors.Is(err, repository.ErrNotFound) || (err == nil && a.Kind != domain.AgentConsole) {
@@ -316,26 +342,41 @@ func (s *Agent) setToken(c *repository.Connector, token string) {
 
 func tokenAAD(id uuid.UUID) []byte { return []byte(id.String() + "token") }
 
-// openSession connects to c's server with its token, through the client
-// that reaches only public addresses. The header is a template the
-// transport fills with the token, so the token itself is never expanded.
-func (s *Agent) openSession(ctx context.Context, c repository.Connector) (*mcp.ClientSession, error) {
-	headers, token := map[string]string{}, ""
-	if c.TokenSealed != nil {
+// openSession connects to c's server through the client that reaches
+// only public addresses. Its headers are templates the transport fills:
+// an admin's connector's with its token, a plugin's with the plugin's
+// settings and secrets, vars when given, else as stored; a value itself
+// is never expanded.
+func (s *Agent) openSession(ctx context.Context, c repository.Connector, vars map[string]string) (*mcp.ClientSession, error) {
+	headers := map[string]string{}
+	switch {
+	case c.PluginID != nil:
+		if vars == nil {
+			var err error
+			if vars, err = s.pluginVarsOf(ctx, *c.PluginID); err != nil {
+				return nil, err
+			}
+		}
+		for _, h := range c.Headers {
+			headers[h.Name] = h.Value
+		}
+	case c.TokenSealed != nil:
 		open, err := s.d.Box.Open(c.TokenSealed, tokenAAD(c.ID))
 		if err != nil {
 			return nil, fmt.Errorf("open the connector's token: %w", err)
 		}
-		token = string(open)
+		vars = map[string]string{"TOKEN": string(open)}
 		if c.Header == "" {
 			headers["Authorization"] = "Bearer ${TOKEN}"
 		} else {
 			headers[c.Header] = "${TOKEN}"
 		}
+	default:
+		vars = nil
 	}
-	vars := func(name string) (string, bool) { return token, name == "TOKEN" && c.TokenSealed != nil }
+	lookup := func(name string) (string, bool) { v, ok := vars[name]; return v, ok }
 	t, err := mcpsource.Transport(ctx, plugin.MCPServer{Name: c.Source, Transport: c.Transport, URL: c.URL, Headers: headers},
-		mcpsource.Options{HTTP: s.d.MCPHTTP, Vars: vars})
+		mcpsource.Options{HTTP: s.d.MCPHTTP, Vars: lookup})
 	if err != nil {
 		return nil, fmt.Errorf("the connector's transport: %w", err)
 	}
@@ -347,10 +388,11 @@ func (s *Agent) openSession(ctx context.Context, c repository.Connector) (*mcp.C
 }
 
 // probe connects to c's server and lists its tools into c, with its
-// status: tools_off keeps only listed names.
-func (s *Agent) probe(ctx context.Context, c *repository.Connector, now time.Time) {
+// status: tools_off keeps only listed names. vars are a plugin's, as
+// openSession takes them.
+func (s *Agent) probe(ctx context.Context, c *repository.Connector, now time.Time, vars map[string]string) {
 	c.CheckedAt = now
-	tools, skipped, err := s.listTools(ctx, *c)
+	tools, skipped, err := s.listTools(ctx, *c, vars)
 	if err != nil {
 		c.Status, c.Error = domain.ConnectorFailed, clipError(err.Error())
 		return
@@ -363,10 +405,11 @@ func (s *Agent) probe(ctx context.Context, c *repository.Connector, now time.Tim
 
 // listTools lists the tools of c's server as den takes them, and those it
 // skips, within domain.ConnectFor.
-func (s *Agent) listTools(ctx context.Context, c repository.Connector) ([]repository.ConnectorTool, []repository.ConnectorSkipped, error) {
+func (s *Agent) listTools(ctx context.Context, c repository.Connector, vars map[string]string,
+) ([]repository.ConnectorTool, []repository.ConnectorSkipped, error) {
 	ctx, cancel := context.WithTimeout(ctx, domain.ConnectFor)
 	defer cancel()
-	session, err := s.openSession(ctx, c)
+	session, err := s.openSession(ctx, c, vars)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -87,10 +87,12 @@ type SkillBundle struct {
 	At        time.Time
 }
 
-// FixedSkills are the skills a conversation's turns on an agent send.
+// FixedSkills are the skills and plugins a conversation's turns on an
+// agent send.
 type FixedSkills struct {
 	AgentID uuid.UUID
 	Skills  []api.Skill
+	Plugins []api.Plugin
 }
 
 // Skills keeps the org's skills, their uploads and bundles, the agents
@@ -110,7 +112,8 @@ type Skills interface { //nolint:interfacebloat // module agent's one store of t
 	// Install turns an upload into the skill of its name, a new one as id
 	// or the next version of the one installed, and deletes the upload.
 	// ErrNotFound when the upload is gone; ErrBuiltIn on the docs skill;
-	// ErrFull when an agent with it on would hold more than maxList bytes.
+	// ErrFull when an agent with it on would hold more than maxList bytes;
+	// ErrNameTaken on a plugin's name.
 	Install(ctx context.Context, upload, id, by uuid.UUID, at time.Time, maxList int, e audit.Entry) (uuid.UUID, error)
 	// RemoveSkill deletes an uploaded skill; ErrBuiltIn on the docs skill.
 	RemoveSkill(ctx context.Context, id uuid.UUID, e func(Skill) audit.Entry) error
@@ -129,11 +132,11 @@ type Skills interface { //nolint:interfacebloat // module agent's one store of t
 	// before bundles that nothing names: drop deletes each one's object
 	// while its row is locked, and the row goes when drop did.
 	Sweep(ctx context.Context, uploads, bundles time.Time, drop func(context.Context, string) error) ([]string, error)
-	// FixSkills gives a conversation's turns on agent refs unless they
-	// have their skills, and returns those they have.
-	FixSkills(ctx context.Context, conversation, agent uuid.UUID, refs []api.Skill) ([]api.Skill, error)
-	// ConversationSkills lists the skills a conversation was fixed with,
-	// per agent.
+	// FixSkills gives a conversation's turns on agent refs and plugins
+	// unless they have theirs, and returns those they have.
+	FixSkills(ctx context.Context, conversation, agent uuid.UUID, refs []api.Skill, plugins []api.Plugin) (FixedSkills, error)
+	// ConversationSkills lists the skills and plugins a conversation was
+	// fixed with, per agent.
 	ConversationSkills(ctx context.Context, conversation uuid.UUID) ([]FixedSkills, error)
 }
 
@@ -280,6 +283,14 @@ func (s pgSkills) Install(ctx context.Context, upload, id, by uuid.UUID, at time
 		}
 		if err := lockAgentsOf(ctx, tx, name, nil); err != nil {
 			return err
+		}
+		var clash bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM agent_plugins WHERE name = @name)`,
+			pgx.StrictNamedArgs{"name": name}).Scan(&clash); err != nil {
+			return fmt.Errorf("read the plugins' names: %w", err)
+		}
+		if clash {
+			return ErrNameTaken
 		}
 		err := tx.QueryRow(ctx, `WITH u AS (DELETE FROM agent_skill_uploads WHERE id = @upload RETURNING *)
 INSERT INTO agent_skills (id, name, skill_version, description, use_when, requires, digest, size_bytes, file_count,
@@ -461,60 +472,21 @@ func (s pgSkills) Sweep(ctx context.Context, uploads, bundles time.Time, drop fu
 		pgx.StrictNamedArgs{"before": uploads}); err != nil {
 		return nil, fmt.Errorf("delete old agent skill uploads: %w", err)
 	}
-	var gone []string
-	var dropErrs []error
-	err := inTx(ctx, s.db, "sweep agent skill bundles", func(tx pgx.Tx) error {
-		// Locked rows hold off a bump, an upload or a conversation naming
-		// them; the second read sees what committed before the locks.
-		rows, err := tx.Query(ctx, `SELECT b.digest FROM agent_skill_bundles AS b WHERE b.created_at < @before AND `+bundleUnnamed+`
-ORDER BY b.digest LIMIT @limit FOR UPDATE OF b SKIP LOCKED`, pgx.StrictNamedArgs{"before": bundles, "limit": sweepBatch})
-		if err != nil {
-			return fmt.Errorf("lock old agent skill bundles: %w", err)
-		}
-		locked, err := pgx.CollectRows(rows, pgx.RowTo[string])
-		if err != nil {
-			return fmt.Errorf("read old agent skill bundles: %w", err)
-		}
-		if len(locked) == 0 {
-			return nil
-		}
-		rows, err = tx.Query(ctx, `SELECT b.digest FROM agent_skill_bundles AS b
-WHERE b.digest = ANY(@locked) AND b.created_at < @before AND `+bundleUnnamed,
-			pgx.StrictNamedArgs{"locked": locked, "before": bundles})
-		if err != nil {
-			return fmt.Errorf("recheck old agent skill bundles: %w", err)
-		}
-		unnamed, err := pgx.CollectRows(rows, pgx.RowTo[string])
-		if err != nil {
-			return fmt.Errorf("read old agent skill bundles: %w", err)
-		}
-		for _, d := range unnamed {
-			if err = drop(ctx, d); err != nil {
-				dropErrs = append(dropErrs, fmt.Errorf("drop bundle %s: %w", d, err))
-				continue
-			}
-			gone = append(gone, d)
-		}
-		if _, err = tx.Exec(ctx, `DELETE FROM agent_skill_bundles WHERE digest = ANY(@gone)`,
-			pgx.StrictNamedArgs{"gone": gone}); err != nil {
-			return fmt.Errorf("delete agent skill bundles: %w", err)
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	return gone, errors.Join(dropErrs...)
+	return sweepBundles(ctx, s.db, "agent_skill_bundles", bundleUnnamed, bundles, drop)
 }
 
-func (s pgSkills) FixSkills(ctx context.Context, conversation, agent uuid.UUID, refs []api.Skill) ([]api.Skill, error) {
-	var got []api.Skill
+func (s pgSkills) FixSkills(ctx context.Context, conversation, agent uuid.UUID, refs []api.Skill, plugins []api.Plugin,
+) (FixedSkills, error) {
+	got := FixedSkills{AgentID: agent}
 	err := inTx(ctx, s.db, "fix the conversation's skills", func(tx pgx.Tx) error {
-		// Key-share the bundles, so a sweep cannot delete one the refs name;
-		// a ref whose bundle is already gone is left out.
-		digests := make([]string, 0, len(refs))
+		// Key-share the bundles, so a sweep cannot delete one they name; one
+		// whose bundle is already gone is left out.
+		digests := make([]string, 0, len(refs)+len(plugins))
 		for i := range refs {
 			digests = append(digests, refs[i].Digest)
+		}
+		for i := range plugins {
+			digests = append(digests, plugins[i].Digest)
 		}
 		rows, err := tx.Query(ctx, `SELECT digest FROM agent_skill_bundles WHERE digest = ANY(@digests) FOR KEY SHARE`,
 			pgx.StrictNamedArgs{"digests": digests})
@@ -525,38 +497,61 @@ func (s pgSkills) FixSkills(ctx context.Context, conversation, agent uuid.UUID, 
 		if err != nil {
 			return fmt.Errorf("read the skills' bundles: %w", err)
 		}
+		rows, err = tx.Query(ctx, `SELECT digest FROM agent_plugin_bundles WHERE digest = ANY(@digests) FOR KEY SHARE`,
+			pgx.StrictNamedArgs{"digests": digests})
+		if err != nil {
+			return fmt.Errorf("share the plugins' bundles: %w", err)
+		}
+		keptPlugins, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return fmt.Errorf("read the plugins' bundles: %w", err)
+		}
 		live := make([]api.Skill, 0, len(refs))
 		for i := range refs {
 			if slices.Contains(kept, refs[i].Digest) {
 				live = append(live, refs[i])
 			}
 		}
-		b, err := json.Marshal(live)
+		livePlugins := make([]api.Plugin, 0, len(plugins))
+		for i := range plugins {
+			if slices.Contains(keptPlugins, plugins[i].Digest) {
+				livePlugins = append(livePlugins, plugins[i])
+			}
+		}
+		sb, err := json.Marshal(live)
 		if err != nil {
 			return fmt.Errorf("encode the skills: %w", err)
 		}
+		pb, err := json.Marshal(livePlugins)
+		if err != nil {
+			return fmt.Errorf("encode the plugins: %w", err)
+		}
 		return tx.QueryRow(ctx, `WITH fixed AS (
-    INSERT INTO agent_conversation_skills (conversation_id, agent_id, skills) VALUES (@conversation, @agent, @skills)
-    ON CONFLICT DO NOTHING RETURNING skills)
-SELECT COALESCE((SELECT skills FROM fixed), (SELECT skills FROM agent_conversation_skills
-    WHERE conversation_id = @conversation AND agent_id = @agent))`,
-			pgx.StrictNamedArgs{"conversation": conversation, "agent": agent, "skills": b}).Scan(&got)
+    INSERT INTO agent_conversation_skills (conversation_id, agent_id, skills, plugins)
+    VALUES (@conversation, @agent, @skills, @plugins)
+    ON CONFLICT DO NOTHING RETURNING skills, plugins)
+SELECT skills, plugins FROM fixed
+UNION ALL
+SELECT skills, plugins FROM agent_conversation_skills
+WHERE conversation_id = @conversation AND agent_id = @agent AND NOT EXISTS (SELECT 1 FROM fixed)`,
+			pgx.StrictNamedArgs{"conversation": conversation, "agent": agent, "skills": sb, "plugins": pb}).
+			Scan(&got.Skills, &got.Plugins)
 	})
 	if err != nil {
-		return nil, err
+		return FixedSkills{}, err
 	}
 	return got, nil
 }
 
 func (s pgSkills) ConversationSkills(ctx context.Context, conversation uuid.UUID) ([]FixedSkills, error) {
-	rows, err := s.db.Query(ctx, `SELECT agent_id, skills FROM agent_conversation_skills WHERE conversation_id = @conversation
-ORDER BY agent_id`, pgx.StrictNamedArgs{"conversation": conversation})
+	rows, err := s.db.Query(ctx, `SELECT agent_id, skills, plugins FROM agent_conversation_skills
+WHERE conversation_id = @conversation ORDER BY agent_id`, pgx.StrictNamedArgs{"conversation": conversation})
 	if err != nil {
 		return nil, fmt.Errorf("select the conversation's skills: %w", err)
 	}
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (FixedSkills, error) {
 		var x FixedSkills
-		return x, r.Scan(&x.AgentID, &x.Skills)
+		return x, r.Scan(&x.AgentID, &x.Skills, &x.Plugins)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("read the conversation's skills: %w", err)
