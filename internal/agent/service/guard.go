@@ -69,10 +69,14 @@ func (s *Agent) SetGuardrails(ctx context.Context, caller authn.ConsoleMember, i
 	return in, nil
 }
 
+// readHiddenValue is the read log's tool of a revealed value.
+const readHiddenValue = "console_hidden_value"
+
 // RevealHidden reads a value the guard hid from a conversation's agent,
-// for a member who may open the conversation.
+// for a member who may open the conversation, and logs the read.
 func (s *Agent) RevealHidden(ctx context.Context, caller authn.ConsoleMember, conversation uuid.UUID, name string) (HiddenValue, error) {
-	if _, err := s.visibleConversation(ctx, caller, conversation); err != nil {
+	c, err := s.visibleConversation(ctx, caller, conversation)
+	if err != nil {
 		return HiddenValue{}, err
 	}
 	if !domain.GuardName(name) {
@@ -89,6 +93,13 @@ func (s *Agent) RevealHidden(ctx context.Context, caller authn.ConsoleMember, co
 	if err != nil {
 		return HiddenValue{}, fmt.Errorf("open the hidden value: %w", err)
 	}
+	kind, ids := domain.SubjectConversation, []uuid.UUID{conversation}
+	if c.SubjectID != nil {
+		kind, ids = domain.SubjectKind(c.SubjectKind), []uuid.UUID{*c.SubjectID}
+	}
+	if err = s.RecordRead(ctx, caller.MemberID, readHiddenValue, kind, ids); err != nil {
+		return HiddenValue{}, err
+	}
 	return HiddenValue{Name: h.Name, Kind: string(h.Kind), Value: string(plain)}, nil
 }
 
@@ -97,44 +108,43 @@ func hiddenAAD(conversation uuid.UUID, digest []byte) []byte {
 	return []byte(conversation.String() + "/hidden/" + hex.EncodeToString(digest))
 }
 
-// digestOf is a value's keyed hash, which finds it again in the
-// conversation without its plain text.
+// digestOf is a value's keyed hash, of its domain.DigestForm, which finds
+// it again in the conversation without its plain text.
 func (s *Agent) digestOf(kind domain.PersonalKind, value string) []byte {
 	m := hmac.New(sha256.New, s.d.GuardKey)
-	m.Write([]byte(string(kind) + "\x00" + value))
+	m.Write([]byte(string(kind) + "\x00" + domain.DigestForm(kind, value)))
 	return m.Sum(nil)
 }
 
 // turnGuard hides the personal data a turn's agent reads, under names that
 // stay the conversation's. It counts the turn's secrets as the runtime
-// does: past domain.MaxSecrets a value is only a mark.
+// does: past domain.MaxSecrets, or under domain.MinSecretBytes, a value is
+// only a mark.
 type turnGuard struct {
 	s            *Agent
 	conversation uuid.UUID
 	mu           sync.Mutex
-	given        map[string]bool // the names the turn's secrets hold
-	count        int             // the turn's secrets in all
+	given        map[string]string // the turn's secrets, value by name
 }
 
 func (s *Agent) newTurnGuard(conversation uuid.UUID, sent []api.Secret) *turnGuard {
-	g := &turnGuard{s: s, conversation: conversation, given: map[string]bool{}, count: len(sent)}
+	g := &turnGuard{s: s, conversation: conversation, given: make(map[string]string, len(sent))}
 	for _, x := range sent {
-		g.given[x.Name] = true
+		g.given[x.Name] = x.Value
 	}
 	return g
 }
 
-// named is a value found in a text, with its name and whether the turn
-// holds it as a secret.
+// named is a value found in a text, with its name.
 type named struct {
 	domain.Personal
 
-	name   string
-	secret bool
+	name string
 }
 
-// name names the values found in a text, and gives the turn as secrets
-// those it lacks while there is room; it returns those it gave.
+// name names the values found in a text. When give, it returns them as
+// secrets: those the turn holds again, which the runtime takes once, and
+// those it lacks while there is room.
 func (g *turnGuard) name(ctx context.Context, found []domain.Personal, give bool) ([]named, []api.Secret, error) {
 	list := make([]repository.ToHide, len(found))
 	for i, p := range found {
@@ -151,21 +161,28 @@ func (g *turnGuard) name(ctx context.Context, found []domain.Personal, give bool
 	defer g.mu.Unlock()
 	out := make([]named, len(found))
 	var secrets []api.Secret
+	sent := map[string]bool{}
 	for i, p := range found {
 		n := names[i]
-		if give && !g.given[n] && g.count < domain.MaxSecrets {
-			g.given[n] = true
-			g.count++
-			secrets = append(secrets, api.Secret{Name: n, Value: p.Value})
+		out[i] = named{Personal: p, name: n}
+		if !give || sent[n] {
+			continue
 		}
-		out[i] = named{Personal: p, name: n, secret: g.given[n]}
+		v, ok := g.given[n]
+		if !ok && len(g.given) < domain.MaxSecrets && len(p.Value) >= domain.MinSecretBytes {
+			v, ok = p.Value, true
+			g.given[n] = v
+		}
+		if ok {
+			sent[n] = true
+			secrets = append(secrets, api.Secret{Name: n, Value: v})
+		}
 	}
 	return out, secrets, nil
 }
 
-// check is the turn's client.Guard. The runtime masks the values given as
-// secrets; one written another way, or past the limit, becomes its mark
-// here.
+// check is the turn's client.Guard. Every value found becomes its mark,
+// whether or not the runtime took it as a secret before.
 func (g *turnGuard) check(ctx context.Context, text string) (api.GuardAnswer, error) {
 	found := domain.FindPersonal(text)
 	if len(found) == 0 {
@@ -175,30 +192,15 @@ func (g *turnGuard) check(ctx context.Context, text string) (api.GuardAnswer, er
 	if err != nil {
 		return api.GuardAnswer{}, err
 	}
-	var b strings.Builder
-	last, changed := 0, false
-	for _, n := range list {
-		if n.secret && text[n.Start:n.End] == n.Value {
-			continue // the runtime masks it
-		}
-		b.WriteString(text[last:n.Start])
-		b.WriteString(domain.GuardMark(n.name))
-		last, changed = n.End, true
-	}
-	ans := api.GuardAnswer{Secrets: secrets}
-	if changed {
-		b.WriteString(text[last:])
-		out := b.String()
-		ans.Text = &out
-	}
-	return ans, nil
+	out := marked(text, list)
+	return api.GuardAnswer{Text: &out, Secrets: secrets}, nil
 }
 
-// hide is the turn's HideResult: every value of a tool's JSON becomes its
-// mark, a string where it was not in one, so the JSON stays valid.
+// hide is the turn's HideResult: every value in a string of a tool's JSON
+// becomes its mark. Numbers and keys stay, so the JSON keeps its types.
 func (g *turnGuard) hide(ctx context.Context, output []byte, give bool) ([]byte, []api.Secret, error) {
 	text := string(output)
-	found := domain.FindPersonal(text)
+	found := domain.FindPersonalJSON(text)
 	if len(found) == 0 {
 		return output, nil, nil
 	}
@@ -206,46 +208,25 @@ func (g *turnGuard) hide(ctx context.Context, output []byte, give bool) ([]byte,
 	if err != nil {
 		return nil, nil, err
 	}
-	in := jsonStrings(text)
+	return []byte(marked(text, list)), secrets, nil
+}
+
+// marked is a text with each named value as its mark.
+func marked(text string, list []named) string {
 	var b strings.Builder
 	last := 0
 	for _, n := range list {
 		b.WriteString(text[last:n.Start])
-		mark := domain.GuardMark(n.name)
-		if !in(n.Start) {
-			mark = `"` + mark + `"`
-		}
-		b.WriteString(mark)
+		b.WriteString(domain.GuardMark(n.name))
 		last = n.End
 	}
 	b.WriteString(text[last:])
-	return []byte(b.String()), secrets, nil
-}
-
-// jsonStrings says whether a byte of a JSON text is inside a string.
-func jsonStrings(text string) func(int) bool {
-	inside := make([]bool, len(text))
-	open, escaped := false, false
-	for i := range len(text) {
-		c := text[i]
-		switch {
-		case escaped:
-			escaped = false
-		case open && c == '\\':
-			escaped = true
-		case c == '"':
-			open = !open
-			continue
-		default:
-		}
-		inside[i] = open
-	}
-	return func(i int) bool { return i < len(inside) && inside[i] }
+	return b.String()
 }
 
 // hiddenOf are the conversation's hidden values a turn sends as secrets,
-// the last seen first, at most room of them. One that does not open is
-// left out and logged.
+// the last seen first, at most room of them. One too short for a secret
+// is left out, and one that does not open is left out and logged.
 func (s *Agent) hiddenOf(ctx context.Context, conversation uuid.UUID, room int) ([]api.Secret, error) {
 	if room <= 0 {
 		return nil, nil
@@ -263,6 +244,9 @@ func (s *Agent) hiddenOf(ctx context.Context, conversation uuid.UUID, room int) 
 		if openErr != nil {
 			s.d.Log.WarnContext(ctx, "agent: open a hidden value", "conversation_id", conversation, "name", rows[i].Name, "err", openErr)
 			continue
+		}
+		if len(plain) < domain.MinSecretBytes {
+			continue // only ever a mark
 		}
 		out = append(out, api.Secret{Name: rows[i].Name, Value: string(plain)})
 	}

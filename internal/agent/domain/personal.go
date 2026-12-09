@@ -8,6 +8,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // PersonalKind is a kind of customers' personal data the guard hides from
@@ -56,10 +58,6 @@ type Personal struct {
 	Start, End int
 }
 
-// minPersonalBytes is the agent runtime's shortest secret: a shorter value
-// is left as it is.
-const minPersonalBytes = MinSecretBytes
-
 // FindPersonal finds phones, emails, bank account and ID numbers and
 // streets in text, in order. Precision first: a JSON key or nearby words
 // decide; IDs, codes, amounts, dates and URLs are left alone.
@@ -70,9 +68,82 @@ func FindPersonal(text string) []Personal {
 	f.matches(emailPattern, PersonalEmail, func(s string) (string, bool) { return strings.ToLower(s), true })
 	f.numbers()
 	f.addresses()
-	out := slices.DeleteFunc(f.found, func(p Personal) bool { return len(p.Value) < minPersonalBytes })
-	slices.SortFunc(out, func(a, b Personal) int { return a.Start - b.Start })
-	return out
+	slices.SortFunc(f.found, func(a, b Personal) int { return a.Start - b.Start })
+	return f.found
+}
+
+// FindPersonalJSON is FindPersonal for a JSON text: it reads only string
+// values, by their key or else each on its own, and never a number or a
+// key. A text that is not JSON is read as FindPersonal reads it.
+func FindPersonalJSON(text string) []Personal {
+	if !json.Valid([]byte(text)) {
+		return FindPersonal(text)
+	}
+	f := finder{text: text}
+	type frame struct {
+		object, wantKey bool
+		key             string // the key of the value read, an array's the key it is under
+	}
+	stack := []frame{{}}
+	for i := 0; i < len(text); i++ {
+		top := &stack[len(stack)-1]
+		switch text[i] {
+		case '{':
+			stack = append(stack, frame{object: true, wantKey: true, key: top.key})
+		case '[':
+			stack = append(stack, frame{key: top.key})
+		case '}', ']':
+			stack = stack[:len(stack)-1]
+		case ',':
+			top.wantKey = top.object
+		case '"':
+			end := stringEnd(text, i)
+			raw := span{i + 1, end}
+			if top.object && top.wantKey {
+				k, _ := unquote(text[raw.start:raw.end])
+				top.key, top.wantKey = keyOf(k), false
+			} else if !f.keyedValue(top.key, raw) {
+				for _, p := range FindPersonal(text[raw.start:raw.end]) {
+					p.Start, p.End = p.Start+raw.start, p.End+raw.start
+					f.found = append(f.found, p)
+				}
+			}
+			i = end
+		default:
+		}
+	}
+	slices.SortFunc(f.found, func(a, b Personal) int { return a.Start - b.Start })
+	return f.found
+}
+
+// stringEnd is the index of the quote that closes the JSON string opened
+// at start.
+func stringEnd(text string, start int) int {
+	for i := start + 1; i < len(text); i++ {
+		switch text[i] {
+		case '\\':
+			i++
+		case '"':
+			return i
+		default:
+		}
+	}
+	return len(text)
+}
+
+// DigestForm is the form a value's digest is taken of, so one value
+// written two ways is found again: NFC, and for an address lower case
+// without a leading "số" and with its spaces collapsed.
+func DigestForm(kind PersonalKind, value string) string {
+	v := norm.NFC.String(value)
+	if kind != PersonalAddress {
+		return v
+	}
+	v = collapse(strings.ToLower(v))
+	for _, p := range []string{"số ", "so "} {
+		v = strings.TrimPrefix(v, p)
+	}
+	return v
 }
 
 type span struct{ start, end int }
@@ -204,54 +275,61 @@ func idKey(k string) bool {
 // they look like: "phone": "+84912345678", "street": "12 Nguyễn Trãi".
 func (f *finder) keyed() {
 	for _, m := range keyPattern.FindAllStringSubmatchIndex(f.text, -1) {
-		key := keyOf(f.text[m[2]:m[3]])
 		raw := span{m[4], m[5]}
 		if raw.start == raw.end || overlaps(f.taken, raw) {
 			continue
 		}
-		val, ok := unquote(f.text[raw.start:raw.end])
-		if !ok {
-			continue
-		}
-		switch {
-		case phoneKey(key):
-			if p, ok := phoneValue(val, true); ok {
-				f.add(PersonalPhone, p, raw)
-			} else {
-				f.skip = append(f.skip, raw)
-			}
-		case bankKey(key):
-			if d, ok := digitsOnly(val, 8, 19); ok {
-				f.add(PersonalBank, d, raw)
-			} else {
-				f.skip = append(f.skip, raw)
-			}
-		case idKey(key):
-			if d, ok := digitsOnly(val, 9, 12); ok && (len(d) == 9 || len(d) == 12) {
-				f.add(PersonalIDCard, d, raw)
-			} else {
-				f.skip = append(f.skip, raw)
-			}
-		case addressKey(key):
-			// The street is the part before the first comma; the ward,
-			// district and province after it stay, for shipping work.
-			part := raw
-			if i := strings.IndexByte(f.text[raw.start:raw.end], ','); i >= 0 {
-				part.end = raw.start + i
-			}
-			for part.end > part.start && f.text[part.end-1] == ' ' {
-				part.end--
-			}
-			street, ok := unquote(f.text[part.start:part.end])
-			street = collapse(street)
-			if ok && strings.ContainsAny(street, "0123456789") {
-				f.add(PersonalAddress, street, part)
-			}
-		case codeKey(key):
-			f.skip = append(f.skip, raw)
-		default:
-		}
+		f.keyedValue(keyOf(f.text[m[2]:m[3]]), raw)
 	}
+}
+
+// keyedValue reads the JSON string text[raw] by its key, and says whether
+// the key decided it: a personal key, or one of a record's id or code.
+func (f *finder) keyedValue(key string, raw span) bool {
+	val, ok := unquote(f.text[raw.start:raw.end])
+	if !ok || raw.start == raw.end {
+		return ok
+	}
+	switch {
+	case phoneKey(key):
+		p, isPhone := phoneValue(val, true)
+		if !isPhone {
+			return false // read as text: it may hold more than one
+		}
+		f.add(PersonalPhone, p, raw)
+	case bankKey(key):
+		if d, isBank := digitsOnly(val, 8, 19); isBank {
+			f.add(PersonalBank, d, raw)
+		} else {
+			f.skip = append(f.skip, raw)
+		}
+	case idKey(key):
+		if d, isID := digitsOnly(val, 9, 12); isID && (len(d) == 9 || len(d) == 12) {
+			f.add(PersonalIDCard, d, raw)
+		} else {
+			f.skip = append(f.skip, raw)
+		}
+	case addressKey(key):
+		// The street is the part before the first comma; the ward,
+		// district and province after it stay, for shipping work.
+		part := raw
+		if i := strings.IndexByte(f.text[raw.start:raw.end], ','); i >= 0 {
+			part.end = raw.start + i
+		}
+		for part.end > part.start && f.text[part.end-1] == ' ' {
+			part.end--
+		}
+		street, isText := unquote(f.text[part.start:part.end])
+		street = collapse(street)
+		if isText && strings.ContainsAny(street, "0123456789") {
+			f.add(PersonalAddress, street, part)
+		}
+	case codeKey(key):
+		f.skip = append(f.skip, raw)
+	default:
+		return false
+	}
+	return true
 }
 
 // unquote reads the inside of a JSON string.
@@ -365,8 +443,8 @@ func before(text string, at, n int) string {
 	start := at
 	for i := 0; i < n && start > 0; i++ {
 		r, size := utf8.DecodeLastRuneInString(text[:start])
-		if r == '\n' {
-			break
+		if r == '\n' || r == '"' {
+			break // a line's or a JSON string's words only
 		}
 		start -= size
 	}

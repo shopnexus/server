@@ -15,8 +15,10 @@ import (
 type SubjectKind string
 
 const (
-	SubjectTicket  SubjectKind = "ticket"
-	SubjectAccount SubjectKind = "account"
+	SubjectTicket       SubjectKind = "ticket"
+	SubjectAccount      SubjectKind = "account"
+	SubjectReportCase   SubjectKind = "report_case"
+	SubjectConversation SubjectKind = "conversation" // a read in a conversation about no record
 )
 
 var (

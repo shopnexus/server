@@ -1,10 +1,13 @@
 package e2e
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5"
 
 	consoledomain "github.com/shopnexus/server/internal/console/domain"
 )
@@ -75,13 +78,13 @@ func TestConsoleAgentGuard(t *testing.T) {
 	}
 
 	// The same phone written another way keeps its name; a new email
-	// takes the next.
+	// takes the next. Both are marks, and both secrets are given again.
 	national := "0" + phone[3:6] + " " + phone[6:9] + " " + phone[9:]
 	ans := guardCheck(t, started.TurnID, "khách: "+national+", lan.khach@example.com, đơn SN-7, 1.250.000 ₫")
-	if ans.Text == nil || *ans.Text != "khách: [hidden: PHONE_1], lan.khach@example.com, đơn SN-7, 1.250.000 ₫" {
+	if ans.Text == nil || *ans.Text != "khách: [hidden: PHONE_1], [hidden: EMAIL_1], đơn SN-7, 1.250.000 ₫" {
 		t.Fatalf("the checked text %v", ans.Text)
 	}
-	if got := secretsOf(ans.Secrets); len(got) != 1 || got["EMAIL_1"] != "lan.khach@example.com" {
+	if got := secretsOf(ans.Secrets); len(got) != 2 || got["PHONE_1"] != phone || got["EMAIL_1"] != "lan.khach@example.com" {
 		t.Fatalf("the check's secrets %+v", ans.Secrets)
 	}
 	if ans = guardCheck(t, started.TurnID, "order 0198f1a2-7b3c-7def-8123-456789abcdef created 2026-12-09T08:15:42Z"); ans.Text != nil || ans.Secrets != nil {
@@ -93,7 +96,27 @@ func TestConsoleAgentGuard(t *testing.T) {
 		t.Fatalf("revealed %+v", v)
 	}
 	check(t, "a name the guard never gave", consoleCall(t, lan, "GET", path+"PHONE_9", nil), 404, "agent_hidden_not_found")
+
+	// A reveal is a read of the subject's personal data, or of the
+	// conversation's when it has no subject.
 	own := newConversation(t, lan)
+	ownTurn := hold(t, lan, own.ID)
+	guardCheck(t, ownTurn.TurnID, "gọi "+national)
+	expect[hiddenValue](t, consoleCall(t, lan, "GET", agentPath+"/conversations/"+own.ID+"/hidden/PHONE_1", nil), http.StatusOK)
+	expectStatus(t, control(t, lan, ownTurn.TurnID, "stop", nil), 202)
+	waitTurn(t, lan, ownTurn.TurnID)
+	for _, r := range []struct {
+		member  string
+		kind    string
+		subject string
+	}{{hoa.ID, "account", customer.Account.ID}, {lan.ID, "conversation", own.ID}} {
+		var n int
+		if err := db.QueryRow(context.Background(), `SELECT count(*) FROM console_agent_reads
+WHERE member_id = @member AND tool_name = 'console_hidden_value' AND subject_kind = @kind AND subject_ids = ARRAY[@subject::uuid]`,
+			pgx.StrictNamedArgs{"member": r.member, "kind": r.kind, "subject": r.subject}).Scan(&n); err != nil || n != 1 {
+			t.Errorf("the %s reveal's read: %d %v", r.kind, n, err)
+		}
+	}
 	check(t, "another member's conversation", consoleCall(t, hoa, "GET", agentPath+"/conversations/"+own.ID+"/hidden/PHONE_1", nil),
 		404, "agent_conversation_not_found")
 	expectStatus(t, consoleCall(t, consoleSession{}, "GET", path+"PHONE_1", nil), 401)

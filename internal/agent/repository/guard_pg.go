@@ -58,13 +58,20 @@ WHERE conversation_id = @conversation AND digest = ANY(@digests) RETURNING diges
 		if err != nil {
 			return err
 		}
+		taken, err := memberNames(ctx, tx, conversation)
+		if err != nil {
+			return err
+		}
 		for i, v := range list {
 			if n, ok := known[string(v.Digest)]; ok {
 				names[i] = n
 				continue
 			}
-			next[v.Kind]++
-			n := v.Kind.Prefix() + "_" + strconv.Itoa(next[v.Kind])
+			var n string
+			for n == "" || taken[n] {
+				next[v.Kind]++
+				n = v.Kind.Prefix() + "_" + strconv.Itoa(next[v.Kind])
+			}
 			if _, err = tx.Exec(ctx, `INSERT INTO agent_hidden_values (conversation_id, name, kind, digest, value, created_at, seen_at)
 VALUES (@conversation, @name, @kind, @digest, @value, @at, @at)`, pgx.StrictNamedArgs{
 				"conversation": conversation, "name": n, "kind": v.Kind, "digest": v.Digest, "value": v.Value, "at": at,
@@ -79,6 +86,25 @@ VALUES (@conversation, @name, @kind, @digest, @value, @at, @at)`, pgx.StrictName
 		return nil, err
 	}
 	return names, nil
+}
+
+// memberNames are the names of the conversation's member secrets, which a
+// hidden value's name must not take.
+func memberNames(ctx context.Context, tx pgx.Tx, conversation uuid.UUID) (map[string]bool, error) {
+	rows, err := tx.Query(ctx, `SELECT name FROM agent_conversation_secrets WHERE conversation_id = @conversation`,
+		pgx.StrictNamedArgs{"conversation": conversation})
+	if err != nil {
+		return nil, fmt.Errorf("select secret names: %w", err)
+	}
+	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("read secret names: %w", err)
+	}
+	out := make(map[string]bool, len(names))
+	for _, n := range names {
+		out[n] = true
+	}
+	return out, nil
 }
 
 // lastNumbers is each kind's highest number in the conversation's names.

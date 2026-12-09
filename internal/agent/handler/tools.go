@@ -166,6 +166,12 @@ func (h *Handler) callTool(ctx context.Context, token string, c opCall, input js
 		if len(answer) == 0 {
 			return client.Result{}, errors.New(status)
 		}
+		if hide != nil {
+			// An error gives no secrets: the runtime takes none with it.
+			if answer, _, err = hide(ctx, answer, false); err != nil {
+				return client.Result{}, fmt.Errorf("hide the personal data: %w", err)
+			}
+		}
 		return client.Result{}, fmt.Errorf("%s: %s", status, answer)
 	}
 	res := client.Result{JSON: answer, Awaiting: rec.status == http.StatusAccepted}

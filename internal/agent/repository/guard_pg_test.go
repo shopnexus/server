@@ -45,6 +45,11 @@ VALUES (@c, @m, 'account', @a, @at, @at, @at)`,
 			`INSERT INTO agent_conversations (id, member_id, created_at, updated_at, last_activity_at) VALUES (@c, @m, @at, @at, @at)`,
 			pgx.StrictNamedArgs{"c": other, "m": member, "at": now},
 		},
+		{
+			// A member's secret from before guard names were kept for the guard.
+			`INSERT INTO agent_conversation_secrets (conversation_id, name, value, created_by, created_at) VALUES (@c, 'PHONE_2', 'x', @m, @at)`,
+			pgx.StrictNamedArgs{"c": other, "m": member, "at": now},
+		},
 	} {
 		if _, err := db.Exec(ctx, q.sql, q.args); err != nil {
 			t.Fatal(err)
@@ -65,8 +70,9 @@ VALUES (@c, @m, 'account', @a, @at, @at, @at)`,
 		!slices.Equal(names, []string{"PHONE_2", "PHONE_3"}) {
 		t.Fatalf("again %v %v", names, err)
 	}
-	// Another conversation numbers its own.
-	if names, err = g.NameHidden(ctx, other, []repository.ToHide{v(domain.PersonalPhone, "p1")}, later); err != nil || names[0] != "PHONE_1" {
+	// Another conversation numbers its own, past its member's PHONE_2.
+	if names, err = g.NameHidden(ctx, other, []repository.ToHide{v(domain.PersonalPhone, "p1"), v(domain.PersonalPhone, "p2")}, later); err != nil ||
+		!slices.Equal(names, []string{"PHONE_1", "PHONE_3"}) {
 		t.Fatalf("other %v %v", names, err)
 	}
 
@@ -96,7 +102,7 @@ VALUES (@c, @m, 'account', @a, @at, @at, @at)`,
 		t.Fatalf("value %+v %v", h, valueErr)
 	}
 	counts, err := g.CountHidden(ctx, now)
-	if err != nil || counts[domain.PersonalPhone] != 4 || counts[domain.PersonalEmail] != 2 || len(counts) != 2 {
+	if err != nil || counts[domain.PersonalPhone] != 5 || counts[domain.PersonalEmail] != 2 || len(counts) != 2 {
 		t.Fatalf("counts %v %v", counts, err)
 	}
 
@@ -119,7 +125,7 @@ VALUES (@c, @m, 'account', @a, @at, @at, @at)`,
 	if hidden, err = g.Hidden(ctx, conversation); err != nil || len(hidden) != 0 {
 		t.Fatalf("after the account's deletion %+v %v", hidden, err)
 	}
-	if hidden, err = g.Hidden(ctx, other); err != nil || len(hidden) != 2 {
+	if hidden, err = g.Hidden(ctx, other); err != nil || len(hidden) != 3 {
 		t.Fatalf("another conversation %+v %v", hidden, err)
 	}
 }

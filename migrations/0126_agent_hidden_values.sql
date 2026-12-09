@@ -32,3 +32,9 @@ CREATE TABLE agent_guardrails (
 );
 
 CREATE INDEX agent_guardrails_updated_by ON agent_guardrails (updated_by);
+
+-- A member revealing a hidden value is a read of personal data, of the
+-- conversation's subject, or of the conversation when it has none.
+ALTER TABLE console_agent_reads DROP CONSTRAINT console_agent_reads_subject_kind_check;
+ALTER TABLE console_agent_reads ADD CONSTRAINT console_agent_reads_subject_kind_check
+CHECK (subject_kind IN ('ticket', 'account', 'report_case', 'conversation'));

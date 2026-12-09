@@ -85,9 +85,9 @@ func (s *Agent) DeleteSecret(ctx context.Context, caller authn.ConsoleMember, co
 }
 
 // secretsOf are a conversation's secrets as a turn sends them: the
-// members', then the values the guard hid, the last seen first, while the
-// turn has room. One that does not open under the key is left out and
-// logged.
+// members', then the values the guard hid, the last seen first, in half
+// the room left, so values found in the turn still get one. One that does
+// not open under the key is left out and logged.
 func (s *Agent) secretsOf(ctx context.Context, conversation uuid.UUID) ([]api.Secret, error) {
 	rows, err := s.d.Secrets.Secrets(ctx, conversation)
 	if err != nil {
@@ -102,7 +102,7 @@ func (s *Agent) secretsOf(ctx context.Context, conversation uuid.UUID) ([]api.Se
 		}
 		out = append(out, api.Secret{Name: rows[i].Name, Value: string(plain)})
 	}
-	hidden, err := s.hiddenOf(ctx, conversation, domain.MaxSecrets-len(out))
+	hidden, err := s.hiddenOf(ctx, conversation, (domain.MaxSecrets-len(out))/2)
 	if err != nil {
 		return nil, err
 	}

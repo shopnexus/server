@@ -140,3 +140,63 @@ func TestGuardName(t *testing.T) {
 		t.Errorf("KindOfName = %s, %v", k, ok)
 	}
 }
+
+// In JSON only string values are read, each on its own or by its key; a
+// number and a key never change.
+func TestFindPersonalJSON(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name string
+		text string
+		want []string
+	}{
+		{"a bank word in another field", `{"bank":"vcb","balance":25000000}`, nil},
+		{"a bank word in another field, as text", `{"note":"vcb","account":"19036789012345 "}`, nil},
+		{"a number is never read", `{"stk":"x","n":19036789012345,"phone":912345678}`, nil},
+		{"words in the same string", `{"note":"stk 0071001234567 Vietcombank"}`, []string{"bank_account 0071001234567 @0071001234567"}},
+		{"nested under a key", `{"customer":{"phone":"0912 345 678","name":"Lan"}}`, []string{"phone +84912345678 @0912 345 678"}},
+		{"an array under a phone key", `{"phones":["0912345678","+84987654321"]}`, []string{"phone +84912345678 @0912345678", "phone +84987654321 @+84987654321"}},
+		{"a phone key holding two", `{"phone":"0912345678 hoặc 0987654321"}`, []string{"phone +84912345678 @0912345678", "phone +84987654321 @0987654321"}},
+		{"a key is never read", `{"0912345678":"x"}`, nil},
+		{"an id key", `{"order_id":"0912345678","street":"12 Nguyễn Trãi, Phường Bến Thành"}`, []string{"address 12 Nguyễn Trãi @12 Nguyễn Trãi"}},
+		{"a short email", `{"note":"gửi a@b.vn"}`, []string{"email a@b.vn @a@b.vn"}},
+		{"not JSON", `stk 0071001234567`, []string{"bank_account 0071001234567 @0071001234567"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			list := domain.FindPersonalJSON(c.text)
+			got := make([]string, 0, len(list))
+			for _, p := range list {
+				got = append(got, fmt.Sprintf("%s %s @%s", p.Kind, p.Value, c.text[p.Start:p.End]))
+			}
+			if len(c.want) == 0 && len(got) == 0 {
+				return
+			}
+			if !slices.Equal(got, c.want) {
+				t.Errorf("%q\n got %q\nwant %q", c.text, got, c.want)
+			}
+		})
+	}
+}
+
+// A context word in another JSON string of a compact line is not this
+// number's.
+func TestFindPersonalContextStopsAtAQuote(t *testing.T) {
+	t.Parallel()
+	if got := found(`{"bank":"vcb","balance":25000000}`); len(got) > 0 {
+		t.Errorf("found %q", got)
+	}
+}
+
+func TestDigestForm(t *testing.T) {
+	t.Parallel()
+	nfd := "12 Nguyễn Trãi"
+	for _, v := range []string{"12 Nguyễn Trãi", "Số 12  nguyễn trãi", nfd, "số 12 NGUYỄN TRÃI"} {
+		if got := domain.DigestForm(domain.PersonalAddress, v); got != "12 nguyễn trãi" {
+			t.Errorf("%q: %q", v, got)
+		}
+	}
+	if got := domain.DigestForm(domain.PersonalPhone, "+84912345678"); got != "+84912345678" {
+		t.Errorf("phone %q", got)
+	}
+}

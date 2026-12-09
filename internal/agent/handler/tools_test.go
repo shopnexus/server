@@ -118,6 +118,16 @@ func TestCallTool(t *testing.T) {
 	if _, err := h.callTool(t.Context(), "snt_x", mustCall(t), json.RawMessage(`{"id":"shipped","reason":"spam"}`), nil); err == nil || err.Error() != `409 Conflict: {"code":"ORDER_STATE"}` {
 		t.Fatalf("error %v", err)
 	}
+	// An error's body is hidden too, with no secrets.
+	hideError := func(_ context.Context, out []byte, give bool) ([]byte, []denapi.Secret, error) {
+		if give {
+			return nil, nil, errors.New("gave secrets to an error")
+		}
+		return bytes.ReplaceAll(out, []byte("ORDER_STATE"), []byte("[hidden: PHONE_1]")), nil, nil
+	}
+	if _, err := h.callTool(t.Context(), "snt_x", mustCall(t), json.RawMessage(`{"id":"shipped","reason":"spam"}`), hideError); err == nil || err.Error() != `409 Conflict: {"code":"[hidden: PHONE_1]"}` {
+		t.Fatalf("hidden error %v", err)
+	}
 }
 
 func mustCall(t *testing.T) opCall {
