@@ -335,6 +335,7 @@ Action:
         - ai.agent_update
         - ai.rotation
         - ai.budgets
+        - ai.guardrails
         - dashboard.floor
         - feedback.status
         - feedback.reply

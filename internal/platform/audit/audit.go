@@ -76,6 +76,7 @@ const (
 	AIAgentUpdate    ActionKind = "ai.agent_update"
 	AIRotation       ActionKind = "ai.rotation"
 	AIBudgets        ActionKind = "ai.budgets"
+	AIGuardrails     ActionKind = "ai.guardrails"
 	// DashboardFloor changes the lowest role that opens ops dashboards.
 	DashboardFloor ActionKind = "dashboard.floor"
 	// FeedbackStatus and the feedback.* kinds after it are staff's work on

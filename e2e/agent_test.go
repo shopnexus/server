@@ -638,6 +638,10 @@ type agentActivity struct {
 		Approvals int    `json:"approvals"`
 	} `json:"approvals"`
 	RateLimited int `json:"rate_limited"`
+	Hidden      []struct {
+		Kind   string `json:"kind"`
+		Values int    `json:"values"`
+	} `json:"hidden"`
 }
 
 // An admin's command is in an admin's turn only: a moderator's prompt and

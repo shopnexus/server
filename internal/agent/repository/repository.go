@@ -12,6 +12,7 @@ import (
 	"uuid"
 
 	"github.com/shopnexus/server/internal/agent/domain"
+	"github.com/shopnexus/server/internal/platform/audit"
 )
 
 // Read is one read of personal data made for a member: what read it, what
@@ -446,6 +447,59 @@ type Secrets interface {
 	PutSecret(ctx context.Context, s Secret, limit int) error
 	// DeleteSecret deletes a conversation's secret, or ErrNotFound.
 	DeleteSecret(ctx context.Context, conversation uuid.UUID, name string) error
+}
+
+// Hidden is a row of agent_hidden_values: a personal value the guard hid
+// from a conversation's agent, under its name. Digest and Value are nil
+// once the sweep erased it.
+type Hidden struct {
+	ConversationID uuid.UUID
+	Name           string
+	Kind           domain.PersonalKind
+	Digest         []byte
+	Value          []byte
+	CreatedAt      time.Time
+	SeenAt         time.Time
+}
+
+// ToHide is a value the guard is to name: its kind, its keyed digest and
+// its sealed value.
+type ToHide struct {
+	Kind   domain.PersonalKind
+	Digest []byte
+	Value  []byte
+}
+
+// Guardrails is the row of agent_guardrails.
+type Guardrails struct {
+	HidePersonalData bool
+	UpdatedBy        uuid.UUID
+	UpdatedAt        time.Time
+}
+
+// Guard keeps agent_hidden_values and agent_guardrails.
+type Guard interface {
+	// NameHidden gives each value of list its name in the conversation:
+	// the one its digest has, or the next of its kind, and marks it seen at
+	// at. The names come in list's order.
+	NameHidden(ctx context.Context, conversation uuid.UUID, list []ToHide, at time.Time) ([]string, error)
+	// Hidden lists a conversation's values the sweep has not erased, the
+	// last seen first.
+	Hidden(ctx context.Context, conversation uuid.UUID) ([]Hidden, error)
+	// HiddenValue reads one by name, or ErrNotFound, also when erased.
+	HiddenValue(ctx context.Context, conversation uuid.UUID, name string) (Hidden, error)
+	// CountHidden counts the values first hidden since from, by kind.
+	CountHidden(ctx context.Context, from time.Time) (map[domain.PersonalKind]int, error)
+	// EraseHiddenBefore erases at most limit values unseen since before,
+	// and returns how many it erased.
+	EraseHiddenBefore(ctx context.Context, before time.Time, limit int) (int, error)
+	// EraseAccountHidden erases the values of the conversations about an
+	// account.
+	EraseAccountHidden(ctx context.Context, account uuid.UUID) error
+	// Guardrails reads the row; false when there is none.
+	Guardrails(ctx context.Context) (Guardrails, bool, error)
+	// SetGuardrails writes the row, with its console action.
+	SetGuardrails(ctx context.Context, g Guardrails, e audit.Entry) error
 }
 
 // EgressAsk is a row of agent_egress_asks.

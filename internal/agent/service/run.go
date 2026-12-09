@@ -75,15 +75,26 @@ func (s *Agent) start(ctx context.Context, r run) error {
 	if err != nil {
 		return err
 	}
+	guardrails, err := s.Guardrails(ctx)
+	if err != nil {
+		return err
+	}
 	req.TurnID, req.Deadline, req.Workspace, req.Secrets = r.turn.ID.String(), r.turn.DeadlineAt, ws, secrets
 	req.Attachments, req.Decisions, req.Compact = r.attachments, r.decisions, r.compact
 	if r.agent.Runtime.Subagents {
 		req.Subagents = &api.Subagents{}
 	}
-	sources := []*client.Source{
-		s.d.Tools(s.d.Ops.Granted(nonNil(r.turn.Capabilities), r.turn.Role), r.token),
-		filesSource(func(ctx context.Context, in sendInput) (sentFile, error) { return s.sendFile(ctx, r.turn, in) }),
+	var hide HideResult
+	var sources []*client.Source
+	if guardrails.HidePersonalData {
+		g := s.newTurnGuard(r.conversation.ID, secrets)
+		hide = g.hide
+		sources = append(sources, client.Guard(g.check))
 	}
+	sources = append(sources,
+		s.d.Tools(s.d.Ops.Granted(nonNil(r.turn.Capabilities), r.turn.Role), r.token, hide),
+		filesSource(func(ctx context.Context, in sendInput) (sentFile, error) { return s.sendFile(ctx, r.turn, in) }),
+	)
 	egress, asks, err := s.egressOf(ctx, r)
 	if err != nil {
 		return err

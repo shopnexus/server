@@ -632,6 +632,24 @@ AgentSecretValue:
       type: string
       writeOnly: true
       description: 8 bytes to 4KB.
+AgentHiddenValue:
+  type: object
+  additionalProperties: false
+  required: [name, kind, value]
+  properties:
+    name:
+      type: string
+      example: PHONE_1
+    kind:
+      $ref: "#/AgentPersonalKind"
+    value:
+      type: string
+      description: "As the guard keeps it: a phone in the +84 form, an email in lower case, digits only for an account or ID number."
+      example: "+84912345678"
+AgentPersonalKind:
+  type: string
+  enum: [phone, email, bank_account, id_card, address]
+  description: "A kind of personal data the guard hides; address is a street address's house number and street."
 AgentCompact:
   type: object
   additionalProperties: false

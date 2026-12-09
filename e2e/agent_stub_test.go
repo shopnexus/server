@@ -61,6 +61,7 @@ type stubTurn struct {
 	Temperature  *float64
 	Subagents    bool
 	MemoryTool   bool
+	Guard        bool // the turn asks the server to check what its model reads
 	Steers       []stubControl
 
 	id      string
@@ -89,6 +90,14 @@ type stubResult struct {
 	Declined       *struct {
 		Reason string `json:"reason"`
 	} `json:"declined"`
+	// Secrets are the values the result names to hide from the turn.
+	Secrets []stubSecret `json:"secrets"`
+}
+
+// stubSecret is a value a turn hides by name.
+type stubSecret struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
 }
 
 // stubDecision is a decision a turn or a steer carries: a call's outcome
@@ -150,13 +159,11 @@ type stubTurnRequest struct {
 	Vision      bool             `json:"vision"`
 	Attachments []stubAttachment `json:"attachments"`
 	Decisions   []stubDecision   `json:"decisions"`
-	Secrets     []struct {
-		Name  string `json:"name"`
-		Value string `json:"value"`
-	} `json:"secrets"`
-	Effort  string      `json:"effort"`
-	Egress  *stubEgress `json:"egress"`
-	Compact *struct {
+	Secrets     []stubSecret     `json:"secrets"`
+	Guard       json.RawMessage  `json:"guard"`
+	Effort      string           `json:"effort"`
+	Egress      *stubEgress      `json:"egress"`
+	Compact     *struct {
 		Focus string `json:"focus"`
 	} `json:"compact"`
 	Aside *struct {
@@ -447,7 +454,7 @@ func (a *stubAgent) serveTurn(w http.ResponseWriter, r *http.Request, req stubTu
 	t.Instructions, t.History, t.Tools, t.Model, t.ModelKey = req.Instructions, history, tools, req.Model, req.ModelKey
 	t.Vision, t.Attachments, t.Decisions = req.Vision, req.Attachments, req.Decisions
 	t.Effort, t.Temperature, t.Subagents = req.Effort, req.Temperature, len(req.Subagents) > 0 && string(req.Subagents) != "null"
-	t.MemoryTool = req.MemoryTool
+	t.MemoryTool, t.Guard = req.MemoryTool, len(req.Guard) > 0 && string(req.Guard) != "null"
 	t.Compact, t.Aside, t.Egress = nil, "", req.Egress
 	if req.Compact != nil {
 		t.Compact = &req.Compact.Focus

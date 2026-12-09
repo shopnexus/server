@@ -138,6 +138,14 @@ AgentSecretName:
     type: string
     pattern: "^[A-Z_][A-Z0-9_]*$"
     maxLength: 64
+AgentHiddenName:
+  name: name
+  in: path
+  required: true
+  description: The name the agent reads in place of the value, such as PHONE_1.
+  schema:
+    type: string
+    pattern: "^(PHONE|EMAIL|BANK_ACCOUNT|ID_CARD|ADDRESS)_[1-9][0-9]{0,8}$"
 AgentEgressAskID:
   name: id
   in: path

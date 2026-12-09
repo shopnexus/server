@@ -1,13 +1,17 @@
 package handler
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
 	"testing"
 
 	"github.com/den-agent/den/agent"
+	denapi "github.com/den-agent/den/api"
 
 	"github.com/shopnexus/server/api"
 	"github.com/shopnexus/server/internal/agent/domain"
@@ -93,14 +97,25 @@ func TestCallTool(t *testing.T) {
 		_, _ = w.Write(append([]byte(`{"approval_id":"1","status":"pending","body":`), append(body, '}')...))
 	})
 	h.SetRoot(root)
-	if src := h.Tools([]domain.Operation{suspend}, "snt_x"); src.Name() != ToolSource {
+	if src := h.Tools([]domain.Operation{suspend}, "snt_x", nil); src.Name() != ToolSource {
 		t.Fatalf("source %s", src.Name())
 	}
-	res, err := h.callTool(t.Context(), "snt_x", mustCall(t), json.RawMessage(`{"id":"a1","reason":"spam"}`))
+	res, err := h.callTool(t.Context(), "snt_x", mustCall(t), json.RawMessage(`{"id":"a1","reason":"spam"}`), nil)
 	if err != nil || !res.Awaiting || res.Pending || string(res.JSON) != `{"approval_id":"1","status":"pending","body":{"reason":"spam"}}` {
 		t.Fatalf("result %+v %v", res, err)
 	}
-	if _, err := h.callTool(t.Context(), "snt_x", mustCall(t), json.RawMessage(`{"id":"shipped","reason":"spam"}`)); err == nil || err.Error() != `409 Conflict: {"code":"ORDER_STATE"}` {
+	// The guard sees the answer; an awaiting one names no secrets.
+	hide := func(_ context.Context, out []byte, give bool) ([]byte, []denapi.Secret, error) {
+		if give {
+			return nil, nil, errors.New("gave secrets to an awaiting result")
+		}
+		return bytes.ReplaceAll(out, []byte("spam"), []byte("[hidden: EMAIL_1]")), nil, nil
+	}
+	res, err = h.callTool(t.Context(), "snt_x", mustCall(t), json.RawMessage(`{"id":"a1","reason":"spam"}`), hide)
+	if err != nil || string(res.JSON) != `{"approval_id":"1","status":"pending","body":{"reason":"[hidden: EMAIL_1]"}}` {
+		t.Fatalf("hidden result %+v %v", res, err)
+	}
+	if _, err := h.callTool(t.Context(), "snt_x", mustCall(t), json.RawMessage(`{"id":"shipped","reason":"spam"}`), nil); err == nil || err.Error() != `409 Conflict: {"code":"ORDER_STATE"}` {
 		t.Fatalf("error %v", err)
 	}
 }

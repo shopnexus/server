@@ -185,7 +185,7 @@ func (s *Agent) Aside(ctx context.Context, caller authn.ConsoleMember, conversat
 	// The same tools as the conversation's turns, so the model's cache
 	// serves the call; it calls none.
 	sources := []*client.Source{
-		s.d.Tools(s.d.Ops.Granted(nonNil(a.Capabilities), caller.Role), ""),
+		s.d.Tools(s.d.Ops.Granted(nonNil(a.Capabilities), caller.Role), "", nil),
 		filesSource(func(context.Context, sendInput) (sentFile, error) {
 			return sentFile{}, errors.New("an aside sends no files")
 		}),

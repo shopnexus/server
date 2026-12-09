@@ -237,6 +237,17 @@ type Service interface {
 	//
 	// UC-MOD-12 A4
 	AgentActivity(ctx context.Context, caller authn.ConsoleMember, rng string) (Activity, error)
+	// Guardrails reads what the guard does to what the console agent
+	// reads; SetGuardrails replaces it from the next turn on.
+	//
+	// UC-MOD-12 · UC-SHR-02
+	Guardrails(ctx context.Context) (Guardrails, error)
+	SetGuardrails(ctx context.Context, caller authn.ConsoleMember, in Guardrails) (Guardrails, error)
+	// RevealHidden reads a personal value the guard hid from a
+	// conversation's agent, for a member who may open it.
+	//
+	// UC-MOD-08
+	RevealHidden(ctx context.Context, caller authn.ConsoleMember, conversation uuid.UUID, name string) (HiddenValue, error)
 	// Order reads an order for the console's order page, recording the
 	// read of its tickets for caller.
 	Order(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID) (ConsoleOrder, error)
@@ -244,14 +255,15 @@ type Service interface {
 	// the read of its reports for caller.
 	Listing(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID) (ConsoleListing, error)
 	// SweepReads deletes the reads and the agent's API calls older than
-	// ReadsKeptFor, blanks the command outputs as old, deletes the
+	// ReadsKeptFor, blanks the command outputs as old, erases the hidden
+	// values unseen as long, deletes the
 	// conversations idle for ConversationsKeptFor and the memory notes
 	// forgotten for domain.ForgottenKeptFor.
 	//
 	// NFR-PRIV-02
 	SweepReads(ctx context.Context) error
 	// AccountDeleted blanks the command outputs of the conversation about
-	// a deleted account; the worker calls it on account.deleted, and a
+	// a deleted account and erases its hidden values; the worker calls it on account.deleted, and a
 	// second call finds nothing.
 	AccountDeleted(ctx context.Context, account uuid.UUID) error
 }
@@ -271,10 +283,13 @@ type Deps struct {
 	Conversations repository.Conversations
 	Workspaces    repository.Workspaces
 	Secrets       repository.Secrets
+	Guard         repository.Guard
 	Egress        repository.Egress
 	Memory        repository.Memory
-	// Box seals the conversations' secrets.
-	Box Sealer
+	// Box seals the conversations' secrets and hidden values; GuardKey
+	// keys the hidden values' digests.
+	Box      Sealer
+	GuardKey []byte
 	// Files are the files members attach to messages, whose bytes are
 	// in Objects.
 	Files   repository.Files
@@ -302,7 +317,8 @@ type Deps struct {
 	Runtime *client.Client
 	// Tools are a turn's tools: one per operation it may call, run with
 	// the turn's token (the handler's Tools).
-	Tools func(ops []domain.Operation, token string) *client.Source
+	// hide, if set, hides the personal data in their results.
+	Tools func(ops []domain.Operation, token string, hide HideResult) *client.Source
 	Now   func() time.Time
 	Log   *slog.Logger
 }

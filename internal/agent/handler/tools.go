@@ -14,6 +14,7 @@ import (
 	"github.com/den-agent/den/source"
 
 	"github.com/shopnexus/server/internal/agent/domain"
+	"github.com/shopnexus/server/internal/agent/service"
 )
 
 // ToolSource is the command an agent's turn runs the console API with in
@@ -51,8 +52,8 @@ func callFrom(ctx context.Context) toolCall {
 // the turn's token. The gate then treats it as it treats any call of the
 // turn: the agent's capabilities and the member's role, the request
 // validator, the console's guard, an approval for a change, and the call's
-// record.
-func (h *Handler) Tools(ops []domain.Operation, token string) *client.Source {
+// record. hide, if set, hides the personal data in what they answer.
+func (h *Handler) Tools(ops []domain.Operation, token string, hide service.HideResult) *client.Source {
 	tools := make([]client.Tool, 0, len(ops))
 	for i := range ops {
 		op := &ops[i]
@@ -64,7 +65,7 @@ func (h *Handler) Tools(ops []domain.Operation, token string) *client.Source {
 		// A read is offered to the turn's helpers too; they get no tool that changes something.
 		spec.ReadOnly = !op.Approval
 		tools = append(tools, client.Tool{Spec: spec, Run: func(ctx context.Context, input json.RawMessage) (client.Result, error) {
-			return h.callTool(ctx, token, call, input)
+			return h.callTool(ctx, token, call, input, hide)
 		}})
 	}
 	return client.NewSource(ToolSource, tools...)
@@ -137,7 +138,7 @@ func toolOf(op domain.Operation) (source.Tool, opCall, error) {
 // as the call's outcome (Decisions). Any status outside
 // 2xx is an error the model reads as the status line and the body, which
 // usually says why: 409 Conflict: {"message":"order is in state shipped"}.
-func (h *Handler) callTool(ctx context.Context, token string, c opCall, input json.RawMessage) (client.Result, error) {
+func (h *Handler) callTool(ctx context.Context, token string, c opCall, input json.RawMessage, hide service.HideResult) (client.Result, error) {
 	root := h.root.Load()
 	if root == nil {
 		return client.Result{}, errNoRoot
@@ -167,7 +168,14 @@ func (h *Handler) callTool(ctx context.Context, token string, c opCall, input js
 		}
 		return client.Result{}, fmt.Errorf("%s: %s", status, answer)
 	}
-	return client.Result{JSON: answer, Awaiting: rec.status == http.StatusAccepted}, nil
+	res := client.Result{JSON: answer, Awaiting: rec.status == http.StatusAccepted}
+	if hide != nil {
+		// An awaiting result names no secrets: the runtime takes none from it.
+		if res.JSON, res.Secrets, err = hide(ctx, answer, !res.Awaiting); err != nil {
+			return client.Result{}, fmt.Errorf("hide the personal data: %w", err)
+		}
+	}
+	return res, nil
 }
 
 // request builds the operation's request from a call's input, which den

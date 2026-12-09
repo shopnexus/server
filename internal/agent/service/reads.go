@@ -29,8 +29,8 @@ func (s *Agent) RecordRead(ctx context.Context, member uuid.UUID, tool string, k
 const conversationBatch = 100
 
 // SweepReads deletes the reads and the agent's API calls past
-// ReadsKeptFor and blanks the command outputs as old, which hold what the
-// agent read, sweepBatch at a time, and the memory notes forgotten past
+// ReadsKeptFor, blanks the command outputs as old, which hold what the
+// agent read, and erases the hidden values unseen as long, sweepBatch at a time, and the memory notes forgotten past
 // domain.ForgottenKeptFor; then it deletes the conversations idle past
 // ConversationsKeptFor.
 func (s *Agent) SweepReads(ctx context.Context) error {
@@ -81,6 +81,15 @@ func (s *Agent) SweepReads(ctx context.Context) error {
 			break
 		}
 	}
+	for {
+		n, err := s.d.Guard.EraseHiddenBefore(ctx, before, sweepBatch)
+		if err != nil {
+			return fmt.Errorf("sweep the agent's hidden values: %w", err)
+		}
+		if n < sweepBatch {
+			break
+		}
+	}
 	idle := now.Add(-ConversationsKeptFor)
 	for {
 		n, err := s.d.Conversations.DeleteIdleConversations(ctx, idle, conversationBatch)
@@ -94,10 +103,14 @@ func (s *Agent) SweepReads(ctx context.Context) error {
 }
 
 // AccountDeleted blanks the command outputs of the conversation about a
-// deleted account; the worker calls it on account.deleted.
+// deleted account and erases its hidden values; the worker calls it on
+// account.deleted.
 func (s *Agent) AccountDeleted(ctx context.Context, account uuid.UUID) error {
 	if err := s.d.Conversations.BlankAccountOutputs(ctx, account); err != nil {
 		return fmt.Errorf("blank the deleted account's command outputs: %w", err)
+	}
+	if err := s.d.Guard.EraseAccountHidden(ctx, account); err != nil {
+		return fmt.Errorf("erase the deleted account's hidden values: %w", err)
 	}
 	return nil
 }

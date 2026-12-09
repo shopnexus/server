@@ -40,3 +40,10 @@ func (h *Handler) DeleteSecret(w http.ResponseWriter, r *http.Request) {
 		return httpx.None{}, h.svc.DeleteSecret(r.Context(), c, in.ID, in.Name)
 	})
 }
+
+// RevealHidden serves GET /v1/console/agent/conversations/{id}/hidden/{name}.
+func (h *Handler) RevealHidden(w http.ResponseWriter, r *http.Request) {
+	httpx.ServeConsole(w, r, h.log, http.StatusOK, func(c authn.ConsoleMember, in secretNameRequest) (service.HiddenValue, error) {
+		return h.svc.RevealHidden(r.Context(), c, in.ID, in.Name)
+	})
+}

@@ -549,7 +549,7 @@ AIAgentUsageList:
 AIAgentActivity:
   type: object
   additionalProperties: false
-  required: [range, calls, turns, approvals, rate_limited]
+  required: [range, calls, turns, approvals, rate_limited, hidden]
   properties:
     range:
       type: string
@@ -615,3 +615,25 @@ AIAgentActivity:
     rate_limited:
       type: integer
       description: The members' messages and steers the rate limit refused.
+    hidden:
+      type: array
+      description: The personal values the guard first hid in the range, one entry per kind.
+      items:
+        type: object
+        additionalProperties: false
+        required: [kind, values]
+        properties:
+          kind:
+            $ref: "console_agent.yaml#/AgentPersonalKind"
+          values:
+            type: integer
+AIGuardrails:
+  type: object
+  additionalProperties: false
+  required: [hide_personal_data]
+  properties:
+    hide_personal_data:
+      type: boolean
+      description: >-
+        Hide customers' phones, emails, bank account and ID numbers and street addresses from the console agents,
+        which read each as a name such as PHONE_1 and may use it as $PHONE_1. On by default.

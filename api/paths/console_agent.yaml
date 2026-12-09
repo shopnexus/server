@@ -454,8 +454,8 @@ conversationSecret:
               $ref: "../schemas/error.yaml#/Error"
       "422":
         description: >-
-          A name that is not an environment variable's, or one the sandbox sets itself, or a value
-          under 8 bytes or over 4KB (agent_secret_invalid).
+          A name that is not an environment variable's, or one the sandbox or the guard sets, such as
+          PHONE_1, or a value under 8 bytes or over 4KB (agent_secret_invalid).
         content:
           application/json:
             schema:
@@ -475,6 +475,38 @@ conversationSecret:
         $ref: "../responses/common.yaml#/Unauthorized"
       "404":
         description: "No such conversation (agent_conversation_not_found) or secret (agent_secret_not_found)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
+conversationHidden:
+  parameters:
+    - $ref: "../parameters/common.yaml#/ConsoleCSRF"
+    - $ref: "../parameters/common.yaml#/AgentConversationID"
+    - $ref: "../parameters/common.yaml#/AgentHiddenName"
+  get:
+    operationId: getConsoleAgentHiddenValue
+    x-capability: none
+    x-uc: [UC-MOD-08]
+    summary: Reveal a personal value the guard hid from a conversation's agent.
+    description: >-
+      With the guardrails' hide_personal_data on, the agent reads a customer's phone, email, bank account or ID
+      number, or a street address, as a name such as PHONE_1, which stays the value's in the conversation. Any
+      member who may open the conversation may reveal it. A value unseen for 90 days is erased.
+    tags: [console, internal]
+    security:
+      - consoleAuth: []
+    responses:
+      "200":
+        description: Done.
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/console_agent.yaml#/AgentHiddenValue"
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "404":
+        description: "No such conversation (agent_conversation_not_found), or no such value or one erased (agent_hidden_not_found)."
         content:
           application/json:
             schema:

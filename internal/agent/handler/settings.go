@@ -124,3 +124,21 @@ func (h *Handler) AgentActivity(w http.ResponseWriter, r *http.Request) {
 		return h.svc.AgentActivity(r.Context(), c, in.Range)
 	})
 }
+
+// Guardrails serves GET /v1/console/settings/guardrails.
+func (h *Handler) Guardrails(w http.ResponseWriter, r *http.Request) {
+	httpx.ServeConsole(w, r, h.log, http.StatusOK, func(_ authn.ConsoleMember, _ httpx.None) (service.Guardrails, error) {
+		return h.svc.Guardrails(r.Context())
+	})
+}
+
+type guardrailsRequest struct {
+	service.Guardrails
+}
+
+// SetGuardrails serves PUT /v1/console/settings/guardrails.
+func (h *Handler) SetGuardrails(w http.ResponseWriter, r *http.Request) {
+	httpx.ServeConsole(w, r, h.log, http.StatusOK, func(c authn.ConsoleMember, in guardrailsRequest) (service.Guardrails, error) {
+		return h.svc.SetGuardrails(r.Context(), c, in.Guardrails)
+	})
+}

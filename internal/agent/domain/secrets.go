@@ -29,15 +29,17 @@ var reservedSecretNames = []string{
 
 var (
 	ErrSecretInvalid = apperr.New(apperr.KindInvalid, "agent_secret_invalid",
-		"a secret's name is capitals, digits and underscores, not one the sandbox sets, and its value 8 B to 4 KB")
+		"a secret's name is capitals, digits and underscores, not one the sandbox or the guard sets, and its value 8 B to 4 KB")
 	ErrSecretsFull    = apperr.New(apperr.KindConflict, "agent_secrets_full", "a conversation holds at most 20 secrets")
 	ErrSecretNotFound = apperr.New(apperr.KindNotFound, "agent_secret_not_found", "the conversation has no such secret")
+	ErrHiddenNotFound = apperr.New(apperr.KindNotFound, "agent_hidden_not_found",
+		"the conversation has no such hidden value, or it was erased")
 )
 
 // CheckSecret says whether name and value may be a secret of a
 // conversation.
 func CheckSecret(name, value string) error {
-	if len(name) > MaxSecretName || !secretNamePattern.MatchString(name) || ReservedSecretName(name) ||
+	if len(name) > MaxSecretName || !secretNamePattern.MatchString(name) || ReservedSecretName(name) || GuardName(name) ||
 		len(value) < MinSecretBytes || len(value) > MaxSecretBytes {
 		return ErrSecretInvalid
 	}

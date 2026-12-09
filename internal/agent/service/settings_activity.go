@@ -6,6 +6,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/shopnexus/server/internal/agent/domain"
 	"github.com/shopnexus/server/internal/platform/authn"
 )
 
@@ -17,6 +18,13 @@ type Activity struct {
 	Turns       []TurnCount     `json:"turns"`
 	Approvals   []ApprovalCount `json:"approvals"`
 	RateLimited int             `json:"rate_limited"`
+	Hidden      []HiddenCount   `json:"hidden"`
+}
+
+// HiddenCount counts the personal values of a kind the guard hid.
+type HiddenCount struct {
+	Kind   string `json:"kind"`
+	Values int    `json:"values"`
 }
 
 // CallCount counts an agent's calls of an operation.
@@ -46,8 +54,8 @@ type ApprovalCount struct {
 }
 
 // AgentActivity counts the console agents' calls by operation, turns by
-// how they ended, approvals by status and the rate limit's refusals over
-// a range of days ending today.
+// how they ended, approvals by status, the rate limit's refusals and the
+// values the guard hid by kind over a range of days ending today.
 func (s *Agent) AgentActivity(ctx context.Context, _ authn.ConsoleMember, rng string) (Activity, error) {
 	if _, ok := SpendRanges[rng]; !ok {
 		rng = "7d"
@@ -72,6 +80,14 @@ func (s *Agent) AgentActivity(ctx context.Context, _ authn.ConsoleMember, rng st
 	}
 	for _, x := range a.Approvals {
 		out.Approvals = append(out.Approvals, ApprovalCount(x))
+	}
+	hidden, err := s.d.Guard.CountHidden(ctx, from)
+	if err != nil {
+		return Activity{}, fmt.Errorf("count the hidden values: %w", err)
+	}
+	out.Hidden = make([]HiddenCount, 0, len(domain.PersonalKinds))
+	for _, k := range domain.PersonalKinds {
+		out.Hidden = append(out.Hidden, HiddenCount{Kind: string(k), Values: hidden[k]})
 	}
 	return out, nil
 }

@@ -75,8 +75,10 @@ type Settings struct {
 	Doc *openapi3.T
 	// Store keeps the files members attach to messages.
 	Store *objectstore.Store
-	// Secrets seals the secrets members give conversations.
-	Secrets *secret.Box
+	// Secrets seals the secrets members give conversations and the values
+	// the guard hides; GuardKey keys the hidden values' digests.
+	Secrets  *secret.Box
+	GuardKey []byte
 }
 
 // Mounted is the agent module as app runs it: its Service, its Restate
@@ -112,14 +114,17 @@ func Mount(d module.Deps, s Settings, moderator, admin func(http.Handler) http.H
 		Conversations: repository.NewConversations(d.Pool, d.Log), Ops: ops,
 		Files: repository.NewFiles(d.Pool), Workspaces: repository.NewWorkspaces(d.Pool), Objects: s.Store,
 		Secrets: repository.NewSecrets(d.Pool), Box: s.Secrets, Egress: repository.NewEgress(d.Pool),
+		Guard: repository.NewGuard(d.Pool), GuardKey: s.GuardKey,
 		Memory:  repository.NewMemory(d.Pool),
 		Gateway: s.Gateway, Ring: s.Ring,
 		Console: consoles, Accounts: accounts, Catalog: catalog, Deals: deals, Shipping: shipping, Support: support, Trust: trust,
 		TextMin: s.TextMin, PhotoMin: s.PhotoMin,
 		Runtime: &client.Client{URL: strings.TrimSuffix(s.Config.RuntimeURL, "/") + "/invocations", HTTP: httpx.NewClient(0), Log: d.Log},
-		Tools:   func(ops []domain.Operation, token string) *client.Source { return h.Tools(ops, token) },
-		Now:     d.Now,
-		Log:     d.Log,
+		Tools: func(ops []domain.Operation, token string, hide service.HideResult) *client.Source {
+			return h.Tools(ops, token, hide)
+		},
+		Now: d.Now,
+		Log: d.Log,
 	})
 	h = handler.New(svc, d.Log)
 	h.Register(d.Router, moderator, admin)

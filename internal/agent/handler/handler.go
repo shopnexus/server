@@ -48,6 +48,7 @@ func (h *Handler) Register(r *httpx.Router, moderator, admin func(http.Handler) 
 	mod("GET /v1/console/agent/conversations/{id}/secrets", h.Secrets)
 	mod("PUT /v1/console/agent/conversations/{id}/secrets/{name}", h.SetSecret)
 	mod("DELETE /v1/console/agent/conversations/{id}/secrets/{name}", h.DeleteSecret)
+	mod("GET /v1/console/agent/conversations/{id}/hidden/{name}", h.RevealHidden)
 	mod("GET /v1/console/agent/memory", h.Memory)
 	mod("DELETE /v1/console/agent/memory", h.ForgetMemory)
 	mod("DELETE /v1/console/agent/memory/{id}", h.ForgetNote)
@@ -81,6 +82,8 @@ func (h *Handler) Register(r *httpx.Router, moderator, admin func(http.Handler) 
 	adm("GET /v1/console/settings/spend", h.GetSpend)
 	adm("GET /v1/console/settings/agents/usage", h.AgentUsage)
 	adm("GET /v1/console/settings/agents/activity", h.AgentActivity)
+	adm("GET /v1/console/settings/guardrails", h.Guardrails)
+	adm("PUT /v1/console/settings/guardrails", h.SetGuardrails)
 }
 
 // items is a list response, {items}.
