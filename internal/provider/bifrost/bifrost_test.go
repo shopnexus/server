@@ -63,9 +63,9 @@ func TestRingAndChat(t *testing.T) {
 	t.Cleanup(f.Close)
 	f.SetUpstream("server-search", upstream(t))
 	serverKey(t, f, "server-search", map[string]string{
-		bifrost.MetaModel: "openrouter/google/gemini-2.5-flash", bifrost.MetaFallbacks: "upstream/claude-haiku-5-5",
+		bifrost.MetaModel: "openrouter/google/gemini-3.6-flash", bifrost.MetaFallbacks: "upstream/claude-haiku-5-5",
 		bifrost.MetaExtraBody: `{"provider":{"order":["DeepInfra"]}}`,
-	}, map[string][]string{"openrouter": {"google/gemini-2.5-flash"}, "upstream": {"claude-haiku-5-5"}})
+	}, map[string][]string{"openrouter": {"google/gemini-3.6-flash"}, "upstream": {"claude-haiku-5-5"}})
 	// A key that is not the server's stays out of the ring.
 	f.PutKey(bifrost.VirtualKey{Name: "someone", Value: "sk-bf-someone", Metadata: map[string]string{}})
 	ring := bifrost.NewRing(f.Admin(), time.Now)
@@ -82,7 +82,7 @@ func TestRingAndChat(t *testing.T) {
 	}
 	c := calls[0]
 	fallbacks, _ := json.Marshal(c.Body["fallbacks"])
-	if c.Body["model"] != "openrouter/google/gemini-2.5-flash" || string(fallbacks) != `["upstream/claude-haiku-5-5"]` ||
+	if c.Body["model"] != "openrouter/google/gemini-3.6-flash" || string(fallbacks) != `["upstream/claude-haiku-5-5"]` ||
 		c.Body["provider"] == nil || c.Body["reasoning_effort"] != "low" || c.Header.Get("X-Bf-Passthrough-Extra-Params") != "true" {
 		t.Fatalf("call = %+v", c)
 	}
@@ -246,8 +246,8 @@ func TestUpstreamRefusalKeepsTheRing(t *testing.T) {
 	}))
 	t.Cleanup(up.Close)
 	f.SetUpstream("server-search", up.URL)
-	serverKey(t, f, "server-search", map[string]string{bifrost.MetaModel: "openrouter/google/gemini-2.5-flash"},
-		map[string][]string{"openrouter": {"google/gemini-2.5-flash"}})
+	serverKey(t, f, "server-search", map[string]string{bifrost.MetaModel: "openrouter/google/gemini-3.6-flash"},
+		map[string][]string{"openrouter": {"google/gemini-3.6-flash"}})
 	a, reads := counted(f)
 	ring := bifrost.NewRing(a, time.Now)
 	chat := bifrost.Chat{BaseURL: f.URL(), Name: "server-search", Ring: ring, HTTP: http.DefaultClient}

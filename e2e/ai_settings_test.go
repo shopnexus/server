@@ -70,7 +70,7 @@ type aiModel struct {
 
 var (
 	haiku  = aiModelRef{"upstream", "claude-haiku-5-5"}
-	gemini = aiModelRef{"openrouter", "google/gemini-2.5-flash"}
+	gemini = aiModelRef{"openrouter", "google/gemini-3.6-flash"}
 )
 
 // An admin reads the providers and catalogs, prices and tags a model,
@@ -162,7 +162,7 @@ func TestAISettings(t *testing.T) {
 		t.Fatalf("agent %+v", agent)
 	}
 	key, ok := gateway.Keys()[slug]
-	if !ok || key.Metadata[bifrost.MetaModel] != "upstream/claude-haiku-5-5" || key.Metadata[bifrost.MetaFallbacks] != "openrouter/google/gemini-2.5-flash" {
+	if !ok || key.Metadata[bifrost.MetaModel] != "upstream/claude-haiku-5-5" || key.Metadata[bifrost.MetaFallbacks] != "openrouter/google/gemini-3.6-flash" {
 		t.Errorf("the writer's key %+v", key)
 	}
 	if team := gateway.Teams()[slug]; len(team.Budgets) != 1 || team.Budgets[0].MaxLimit != 5 {

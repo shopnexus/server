@@ -210,7 +210,7 @@ type GatewayConfig struct {
 // LLMConfig is how the search agent's model reads search queries; its
 // model is the agent's, through the gateway.
 type LLMConfig struct {
-	// LLM_REASONING_EFFORT: none, low, medium or high; empty is the model's default
+	// LLM_REASONING_EFFORT: none, minimal, low, medium or high; empty is the model's default
 	Effort string
 }
 
@@ -268,7 +268,7 @@ func (c AIConfig) EmbedOn() bool { return c.EmbedModel != "" }
 // fills a listing from frames and speech or from the seller's listing on
 // Chợ Tốt, and where Chợ Tốt is. Frames and speech are module ai's.
 type AssistConfig struct {
-	// ASSIST_LLM_REASONING_EFFORT: none, low, medium or high; empty is the model's default
+	// ASSIST_LLM_REASONING_EFFORT: none, minimal, low, medium or high; empty is the model's default
 	LLMEffort   string
 	CallTimeout time.Duration // ASSIST_CALL_TIMEOUT: one call to ai, the model or Chợ Tốt
 	// CHOTOT_GATEWAY_URL: Chợ Tốt's public gateway, https://gateway.chotot.com
@@ -691,7 +691,7 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		Gateway: GatewayConfig{
 			URL: need("GATEWAY_URL"), AdminUsername: need("GATEWAY_ADMIN_USERNAME"), AdminPassword: need("GATEWAY_ADMIN_PASSWORD"),
 		},
-		LLM: LLMConfig{Effort: oneOf("LLM_REASONING_EFFORT", "", "none", "low", "medium", "high")},
+		LLM: LLMConfig{Effort: oneOf("LLM_REASONING_EFFORT", "", "none", "minimal", "low", "medium", "high")},
 		Embed: EmbedConfig{
 			TextModel:   textModel,
 			TextVersion: forKind(textModel, "EMBED_TEXT_VERSION"), ImageVersion: forKind(imageModel, "EMBED_IMAGE_VERSION"),
@@ -701,7 +701,7 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 			LookMinSimilarity:  fractionForKind(imageModel, "EMBED_LOOK_MIN_SIMILARITY"),
 		},
 		Assist: AssistConfig{
-			LLMEffort:        oneOf("ASSIST_LLM_REASONING_EFFORT", "", "none", "low", "medium", "high"),
+			LLMEffort:        oneOf("ASSIST_LLM_REASONING_EFFORT", "", "none", "minimal", "low", "medium", "high"),
 			CallTimeout:      duration("ASSIST_CALL_TIMEOUT"),
 			ChototGatewayURL: need("CHOTOT_GATEWAY_URL"), ChototCDNURL: need("CHOTOT_CDN_URL"),
 		},

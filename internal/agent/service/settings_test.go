@@ -32,7 +32,7 @@ var (
 	embedText   = uuid.MustParse("0193e000-0000-7000-8000-00000000a105")
 	haiku       = domain.ModelRef{Provider: "upstream", Model: "claude-haiku-5-5"}
 	sonnet      = domain.ModelRef{Provider: "upstream", Model: "claude-sonnet-5-5"}
-	gemini      = domain.ModelRef{Provider: "openrouter", Model: "google/gemini-2.5-flash"}
+	gemini      = domain.ModelRef{Provider: "openrouter", Model: "google/gemini-3.6-flash"}
 	qwen        = domain.ModelRef{Provider: "openrouter", Model: "qwen/qwen3-embedding-8b"}
 )
 
@@ -47,7 +47,7 @@ func newBifrost(t *testing.T) *bifrosttest.Fake {
 		bifrost.Provider{Name: "upstream", BaseURL: "http://10.0.0.9:8317/v1", Status: "active", Custom: "openai"},
 	)
 	f.SetCatalog("openrouter",
-		bifrost.Model{Name: "google/gemini-2.5-flash", Provider: "openrouter", Input: new(3e-7), Output: new(2.5e-6), MaxInput: new(1048576)},
+		bifrost.Model{Name: "google/gemini-3.6-flash", Provider: "openrouter", Input: new(7.5e-7), Output: new(3.75e-6), MaxInput: new(1048576)},
 		bifrost.Model{Name: "baai/bge-m3", Provider: "openrouter", Input: new(1e-8), Output: new(0.0)},
 		bifrost.Model{Name: "qwen/qwen3-embedding-8b", Provider: "openrouter", Input: new(1e-8), Output: new(0.0)},
 	)
@@ -407,7 +407,7 @@ func TestModelsAndPrices(t *testing.T) {
 	if q := find(qwen); q.Price != nil || q.CatalogPrice == nil || q.CatalogPrice.Input != 1e-8 || !slices.Equal(q.Tags, []string{"Embedding"}) {
 		t.Errorf("a tagged model %+v", q)
 	}
-	if g := find(gemini); g.Price == nil || g.Price.Input != 3e-7 || g.CatalogPrice == nil || len(g.Agents) != 1 || g.Agents[0].ID != search {
+	if g := find(gemini); g.Price == nil || g.Price.Input != 7.5e-7 || g.CatalogPrice == nil || len(g.Agents) != 1 || g.Agents[0].ID != search {
 		t.Errorf("search's model %+v", g)
 	}
 	if h := find(haiku); h.CatalogPrice != nil || len(h.Agents) != 2 {
@@ -488,7 +488,7 @@ func TestProviders(t *testing.T) {
 		t.Errorf("providers %+v", list)
 	}
 	models, err := s.ProviderModels(ctx, "openrouter")
-	if err != nil || len(models) != 3 || models[1].Model != "google/gemini-2.5-flash" || models[1].CatalogPrice.Output != 2.5e-6 ||
+	if err != nil || len(models) != 3 || models[1].Model != "google/gemini-3.6-flash" || models[1].CatalogPrice.Output != 3.75e-6 ||
 		*models[1].MaxInputTokens != 1048576 {
 		t.Fatalf("openrouter's models %+v %v", models, err)
 	}

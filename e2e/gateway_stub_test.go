@@ -31,7 +31,7 @@ func newGateway() *bifrosttest.Fake {
 		bifrost.Provider{Name: "upstream", BaseURL: "http://upstream.e2e.test/v1", Status: "active", Custom: "openai"},
 	)
 	f.SetCatalog("openrouter",
-		bifrost.Model{Name: "google/gemini-2.5-flash", Provider: "openrouter", Input: new(3e-7), Output: new(2.5e-6)},
+		bifrost.Model{Name: "google/gemini-3.6-flash", Provider: "openrouter", Input: new(7.5e-7), Output: new(3.75e-6)},
 		bifrost.Model{Name: "baai/bge-m3", Provider: "openrouter", Input: new(1e-8), Output: new(0.0)},
 		bifrost.Model{Name: "qwen/qwen3-embedding-8b", Provider: "openrouter", Input: new(1e-8), Output: new(0.0)},
 	)

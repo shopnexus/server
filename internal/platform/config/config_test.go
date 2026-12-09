@@ -88,7 +88,7 @@ func required() map[string]string {
 		"GATEWAY_URL":                  "http://bifrost.example.test:8080",
 		"GATEWAY_ADMIN_USERNAME":       "admin",
 		"GATEWAY_ADMIN_PASSWORD":       "admin-pass",
-		"LLM_REASONING_EFFORT":         "none",
+		"LLM_REASONING_EFFORT":         "minimal",
 		"EMBED_TEXT_MODEL":             "embed-text",
 		"EMBED_TEXT_VERSION":           "bge-m3@5617a9f6",
 		"EMBED_IMAGE_VERSION":          "siglip2-so400m-patch16-384-fp32@29f74e67",
@@ -204,7 +204,7 @@ func TestLoadAllSet(t *testing.T) {
 			UploadOrigins: []string{"https://example.test"},
 		},
 		Gateway: GatewayConfig{URL: "http://bifrost.example.test:8080", AdminUsername: "admin", AdminPassword: "admin-pass"},
-		LLM:     LLMConfig{Effort: "none"},
+		LLM:     LLMConfig{Effort: "minimal"},
 		Embed: EmbedConfig{
 			TextModel:   "embed-text",
 			TextVersion: "bge-m3@5617a9f6", ImageVersion: "siglip2-so400m-patch16-384-fp32@29f74e67",
