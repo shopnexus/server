@@ -23,7 +23,7 @@ func TestQuickAccounts(t *testing.T) {
 	}
 	expectStatus(t, call(t, "POST", "/v1/dev/quick-accounts", map[string]any{"name": "x"}, newKey()), 400)
 
-	// 1. A quick account, refused what costs money after a refresh too.
+	// A quick account, refused what costs money after a refresh too.
 	acc := expect[signIn](t, call(t, "POST", "/v1/dev/quick-accounts", map[string]any{"device_name": "e2e"}, newKey()), 200)
 	p, err := accountdomain.NewVerifier(keys).Verify(acc.AccessToken, time.Now())
 	if err != nil || !p.Quick || !acc.Account.IsNew {
@@ -50,7 +50,7 @@ func TestQuickAccounts(t *testing.T) {
 		}
 	}
 
-	// 2. A retry of a key whose session was signed out since.
+	// A retry of a key whose session was signed out since.
 	key := newKey()
 	second := expect[signIn](t, call(t, "POST", "/v1/dev/quick-accounts", map[string]any{}, key), 200)
 	expectStatus(t, call(t, "DELETE", "/v1/auth/sessions/current", nil, bearer(second.AccessToken)), 204)
@@ -58,7 +58,7 @@ func TestQuickAccounts(t *testing.T) {
 		t.Fatalf("retry: %d %s", res.Status, res.Body)
 	}
 
-	// 3. A key whose number a real account holds tries again, and the real
+	// A key whose number a real account holds tries again, and the real
 	// number's owner keeps it.
 	taken := uuid.NewV7()
 	signInWith(t, accountdomain.QuickPhone(taken).Value())
@@ -67,7 +67,7 @@ func TestQuickAccounts(t *testing.T) {
 		t.Fatalf("taken: %d %s", res.Status, res.Body)
 	}
 
-	// 4. The rest of the day's 20, then the next one waits.
+	// The rest of the day's 20, then the next one waits.
 	for range 17 {
 		expectStatus(t, call(t, "POST", "/v1/dev/quick-accounts", map[string]any{}, newKey()), 200)
 	}
