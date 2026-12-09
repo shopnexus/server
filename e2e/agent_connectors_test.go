@@ -252,6 +252,11 @@ func TestConsoleAgentConnectors(t *testing.T) {
 	if on := expect[aiConnector](t, consoleCall(t, minh, "PUT", agentOn, nil), 200); len(on.Agents) != 1 || on.Agents[0].ID != agent.ID {
 		t.Fatalf("on for the agent %+v", on.Agents)
 	}
+	// A member who may not read the settings sees the agent's connectors
+	// by command and name only.
+	if got := pickedConnectors(t, lan, agent.ID); got != `[{"source":"`+src+`","name":"`+name+`"}]` {
+		t.Fatalf("the agent's connectors a member reads %s", got)
+	}
 
 	conversation := newConversation(t, lan)
 	started := hold(t, lan, conversation.ID, agent.ID)
@@ -310,6 +315,9 @@ func TestConsoleAgentConnectors(t *testing.T) {
 	}
 
 	expectStatus(t, consoleCall(t, minh, "DELETE", agentOn, nil), 200)
+	if got := pickedConnectors(t, lan, agent.ID); got != `[]` {
+		t.Fatalf("the agent's connectors once off %s", got)
+	}
 	expectStatus(t, consoleCall(t, minh, "DELETE", one, nil), 204)
 	check(t, "a removed connector", consoleCall(t, minh, "DELETE", one, nil), 404, "ai_connector_not_found")
 	check(t, "a change of a removed connector", approve(9), 409, "agent_approval_connector_off")
@@ -330,4 +338,23 @@ WHERE target_kind = 'ai_connector' AND target_id = @id`, pgx.StrictNamedArgs{"id
 		!slices.Contains(kinds, "ai.connector_disable") {
 		t.Errorf("the connector's console actions %v", kinds)
 	}
+}
+
+// pickedConnectors is the connectors field of agent in the agents a member
+// picks from, as JSON.
+func pickedConnectors(t *testing.T, s consoleSession, agent string) string {
+	t.Helper()
+	picks := expect[struct {
+		Items []struct {
+			ID         string          `json:"id"`
+			Connectors json.RawMessage `json:"connectors"`
+		} `json:"items"`
+	}](t, consoleCall(t, s, "GET", "/v1/console/agents", nil), 200)
+	for _, a := range picks.Items {
+		if a.ID == agent {
+			return string(a.Connectors)
+		}
+	}
+	t.Fatalf("agent %s is not listed", agent)
+	return ""
 }

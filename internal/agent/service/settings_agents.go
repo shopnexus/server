@@ -72,7 +72,8 @@ func (s *Agent) agentView(ctx context.Context, a repository.Agent) AgentView {
 }
 
 // ConsoleAgents lists the console agents a member may pick: those turned
-// on, the Console assistant marked as the default.
+// on, the Console assistant marked as the default, each with the skills
+// and connectors it has on.
 func (s *Agent) ConsoleAgents(ctx context.Context) (ConsoleAgentList, error) {
 	rows, err := s.d.Settings.Agents(ctx)
 	if err != nil {
@@ -82,13 +83,17 @@ func (s *Agent) ConsoleAgents(ctx context.Context) (ConsoleAgentList, error) {
 	if err != nil {
 		return ConsoleAgentList{}, fmt.Errorf("list the skills: %w", err)
 	}
+	connectors, err := s.d.Connectors.Connectors(ctx)
+	if err != nil {
+		return ConsoleAgentList{}, fmt.Errorf("list the connectors: %w", err)
+	}
 	out := ConsoleAgentList{Items: []ConsoleAgent{}, DocsURL: s.d.DocsPublicURL}
 	for i := range rows {
 		a := &rows[i]
 		if a.Kind == domain.AgentConsole && a.Enabled {
 			out.Items = append(out.Items, ConsoleAgent{
 				ID: a.ID, Name: a.Name, Icon: a.Icon, Purpose: a.Purpose, Default: a.ID == domain.ConsoleAssistant,
-				Skills: agentSkillRefs(skills, a.ID),
+				Skills: agentSkillRefs(skills, a.ID), Connectors: agentConnectorRefs(connectors, a.ID),
 			})
 		}
 	}
@@ -99,6 +104,17 @@ func (s *Agent) ConsoleAgents(ctx context.Context) (ConsoleAgentList, error) {
 func agentSkillRefs(all []repository.Skill, agent uuid.UUID) []SkillRef {
 	refs, _ := fitSkills(onFor(all, agent))
 	return skillRefs(refs)
+}
+
+// agentConnectorRefs is the connectors agent has on, by name.
+func agentConnectorRefs(all []repository.Connector, agent uuid.UUID) []ConnectorRef {
+	out := []ConnectorRef{}
+	for i := range all {
+		if slices.ContainsFunc(all[i].Agents, func(x repository.SkillAgent) bool { return x.ID == agent }) {
+			out = append(out, ConnectorRef{Source: all[i].Source, Name: all[i].Name})
+		}
+	}
+	return out
 }
 
 // AgentVersions lists an agent's instructions, newest first.

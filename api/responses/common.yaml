@@ -110,7 +110,7 @@ AgentApprovalForbidden:
       schema:
         $ref: "../schemas/error.yaml#/Error"
 AgentApprovalDecided:
-  description: "The approval was already decided (agent_approval_decided)."
+  description: "The approval was already decided, or its approved call is running (agent_approval_decided)."
   content:
     application/json:
       schema:

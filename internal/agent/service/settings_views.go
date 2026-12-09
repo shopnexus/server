@@ -231,6 +231,14 @@ type ConsoleAgent struct {
 	Default bool      `json:"default"`
 	// Skills are those it has on, which its new conversations start with.
 	Skills []SkillRef `json:"skills"`
+	// Connectors are those it has on, so the chat names their calls.
+	Connectors []ConnectorRef `json:"connectors"`
+}
+
+// ConnectorRef is the AgentConnectorRef schema.
+type ConnectorRef struct {
+	Source string `json:"source"`
+	Name   string `json:"name"`
 }
 
 // ConsoleAgentList is the ConsoleAgentList schema.

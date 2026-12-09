@@ -72,7 +72,7 @@ VALUES (@id, @email, 'Minh', 'admin', 'active', 'x', false, 1, 0, @at, @at, @id)
 	f := newBifrost(t)
 	s := service.New(service.Deps{
 		Settings: repository.NewSettings(db), Conversations: repository.NewConversations(db, slog.New(slog.DiscardHandler)),
-		Skills:  repository.NewSkills(db),
+		Skills: repository.NewSkills(db), Connectors: repository.NewConnectors(db),
 		Ops:     catalog(t),
 		Gateway: f.Admin(), Ring: bifrost.NewRing(f.Admin(), time.Now),
 		Console: members{list: []consolesvc.MemberView{

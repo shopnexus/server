@@ -961,8 +961,10 @@ approvalApprove:
       2xx, failed otherwise. Any member who may open the conversation may
       approve. A kind mcp approval needs the member the agent asked for to
       be active, and its connector to be there, on for the conversation's
-      agent with the tool on; the server then calls the tool: approved when
-      it answers, failed with its error otherwise.
+      agent with the tool on; the server then calls the tool once, outside
+      any lock: approved when it answers, failed with its error otherwise.
+      While the call runs the approval stays pending and cannot be decided
+      again; one whose answer never came fails as lost on the next attempt.
     tags: [console, internal]
     security:
       - consoleAuth: []
@@ -981,7 +983,8 @@ approvalApprove:
         $ref: "../responses/common.yaml#/AgentApprovalNotFound"
       "409":
         description: >-
-          The approval was already decided (agent_approval_decided), or its connector is removed, off for the agent,
+          The approval was already decided or its approved call is running (agent_approval_decided), or its
+          connector is removed, off for the agent,
           or the tool is off (agent_approval_connector_off), which leaves it pending.
         content:
           application/json:
