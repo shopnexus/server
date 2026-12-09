@@ -959,7 +959,10 @@ approvalApprove:
       had made it: a record that changed since fails it like any call. The
       approval answers with the call's status and body: approved for a
       2xx, failed otherwise. Any member who may open the conversation may
-      approve.
+      approve. A kind mcp approval needs the member the agent asked for to
+      be active, and its connector to be there, on for the conversation's
+      agent with the tool on; the server then calls the tool: approved when
+      it answers, failed with its error otherwise.
     tags: [console, internal]
     security:
       - consoleAuth: []
@@ -977,7 +980,19 @@ approvalApprove:
       "404":
         $ref: "../responses/common.yaml#/AgentApprovalNotFound"
       "409":
-        $ref: "../responses/common.yaml#/AgentApprovalDecided"
+        description: >-
+          The approval was already decided (agent_approval_decided), or its connector is removed, off for the agent,
+          or the tool is off (agent_approval_connector_off), which leaves it pending.
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
+      "503":
+        description: "The connector cannot be reached now (agent_unavailable); the approval stays pending."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
 approvalReject:
   parameters:
     - $ref: "../parameters/common.yaml#/ConsoleCSRF"

@@ -340,6 +340,12 @@ Action:
         - ai.skill_remove
         - ai.skill_enable
         - ai.skill_disable
+        - ai.connector_create
+        - ai.connector_update
+        - ai.connector_refresh
+        - ai.connector_delete
+        - ai.connector_enable
+        - ai.connector_disable
         - dashboard.floor
         - feedback.status
         - feedback.reply
@@ -353,7 +359,8 @@ Action:
       properties:
         kind:
           type: string
-          enum: [account, member, ticket, listing, ai_provider, ai_model, ai_agent, ai_settings, ai_skill, dashboard, feedback]
+          enum: [account, member, ticket, listing, ai_provider, ai_model, ai_agent, ai_settings, ai_skill,
+                 ai_connector, dashboard, feedback]
         id:
           type: string
           format: uuid

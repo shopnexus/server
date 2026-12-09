@@ -784,3 +784,164 @@ AISkillUpload:
     uploaded_at:
       type: string
       format: date-time
+AIConnector:
+  type: object
+  additionalProperties: false
+  description: A remote MCP server for the whole org, whose tools an admin turns on per console agent.
+  required:
+    [id, name, source, url, transport, header, status, checked_at, tools, skipped, agents, created_by, created_at,
+     updated_at]
+  properties:
+    id:
+      type: string
+      format: uuid
+    name:
+      type: string
+    source:
+      type: string
+      description: The command the agent runs the connector's tools with, as `<source> <tool>`; it never changes.
+    url:
+      type: string
+    transport:
+      $ref: "#/AIConnectorTransport"
+    header:
+      type: string
+      description: The header the token goes in as it is; empty means Authorization as Bearer <token>.
+    token_hint:
+      type: string
+      description: The token's last 4 characters; absent when the connector has no token.
+    status:
+      type: string
+      enum: [connected, failed]
+      description: How the last connect went. Turns use only a connected connector.
+    error:
+      type: string
+      description: Why the last connect failed; absent when connected.
+    checked_at:
+      type: string
+      format: date-time
+      description: When the server last connected or tried to.
+    tools:
+      type: array
+      description: The server's tools as last listed, in its order.
+      items:
+        $ref: "#/AIConnectorTool"
+    skipped:
+      type: array
+      description: The server's tools the agent cannot run, and why.
+      items:
+        $ref: "#/AIConnectorSkipped"
+    agents:
+      type: array
+      description: The console agents that have it on.
+      items:
+        $ref: "#/AISkillAgent"
+    created_by:
+      type: string
+      format: uuid
+    created_at:
+      type: string
+      format: date-time
+    updated_by:
+      type: string
+      format: uuid
+    updated_at:
+      type: string
+      format: date-time
+AIConnectorTransport:
+  type: string
+  enum: [http, sse]
+  description: http is MCP's streamable HTTP; sse its older HTTP with server-sent events.
+AIConnectorTool:
+  type: object
+  additionalProperties: false
+  required: [name, summary, read_only, "on"]
+  properties:
+    name:
+      type: string
+    summary:
+      type: string
+    read_only:
+      type: boolean
+      description: The server marks it as only reading; such a call runs at once, any other waits for a member's approval.
+    "on":
+      type: boolean
+      description: Whether agents get it; off when tools_off names it.
+AIConnectorSkipped:
+  type: object
+  additionalProperties: false
+  required: [name, why]
+  properties:
+    name:
+      type: string
+    why:
+      type: string
+AIConnectorList:
+  type: object
+  additionalProperties: false
+  required: [items]
+  properties:
+    items:
+      type: array
+      description: By name.
+      items:
+        $ref: "#/AIConnector"
+AIConnectorNew:
+  type: object
+  additionalProperties: false
+  required: [name, url, transport]
+  properties:
+    name:
+      type: string
+      minLength: 1
+      maxLength: 80
+      description: Its source comes from it, lowercased with other characters as -, such as crm for CRM.
+    url:
+      type: string
+      minLength: 9
+      maxLength: 2000
+      pattern: "^https://"
+    transport:
+      $ref: "#/AIConnectorTransport"
+    token:
+      type: string
+      maxLength: 4096
+      description: Sent on every request; none when absent or empty.
+    header:
+      type: string
+      maxLength: 64
+      pattern: "^[A-Za-z0-9-]*$"
+      description: The header the token goes in as it is; empty or absent means Authorization as Bearer <token>.
+AIConnectorPatch:
+  type: object
+  additionalProperties: false
+  minProperties: 1
+  properties:
+    name:
+      type: string
+      minLength: 1
+      maxLength: 80
+      description: The display name only; the source stays.
+    url:
+      type: string
+      minLength: 9
+      maxLength: 2000
+      pattern: "^https://"
+    transport:
+      $ref: "#/AIConnectorTransport"
+    token:
+      type: string
+      maxLength: 4096
+      description: The new token; empty removes it.
+    header:
+      type: string
+      maxLength: 64
+      pattern: "^[A-Za-z0-9-]*$"
+    tools_off:
+      type: array
+      maxItems: 500
+      description: Every tool turned off, by name.
+      items:
+        type: string
+        minLength: 1
+        maxLength: 64

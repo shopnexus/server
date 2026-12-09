@@ -535,8 +535,10 @@ AgentApprovalStatus:
 AgentApproval:
   type: object
   additionalProperties: false
-  description: A change an agent asked for, the API call it would make.
-  required: [id, conversation_id, turn_id, member_id, operation, method, path, status, created_at]
+  description: >-
+    A change an agent asked for: the console API call it would make (kind api), or a call of a connector's tool that
+    the server does not mark as read-only (kind mcp).
+  required: [id, kind, conversation_id, turn_id, member_id, operation, method, path, status, created_at]
   properties:
     id:
       type: string
@@ -551,16 +553,22 @@ AgentApproval:
       type: string
       format: uuid
       description: The member the agent worked for.
+    kind:
+      type: string
+      enum: [api, mcp]
+    connector:
+      $ref: "#/AgentApprovalConnector"
     operation:
       type: string
-      description: The operation's name, as AgentOperation names it.
+      description: The operation's name, as AgentOperation names it; for kind mcp, the connector's tool.
     method:
       type: string
+      description: Empty for kind mcp.
     path:
       type: string
-      description: The path with its query.
+      description: The path with its query; empty for kind mcp.
     body:
-      description: The request's JSON body; absent when it had none.
+      description: The request's JSON body, or for kind mcp the tool's input; absent when it had none.
     status:
       $ref: "#/AgentApprovalStatus"
     decided_by:
@@ -571,12 +579,25 @@ AgentApproval:
       format: date-time
     result_status:
       type: integer
-      description: The HTTP status the call answered, once approved.
+      description: The HTTP status the call answered, once approved; absent for kind mcp.
     result:
-      description: The call's JSON answer, once approved; absent when it had none.
+      description: >-
+        The call's JSON answer, once approved; absent when it had none. For a failed mcp call, the tool's error as a
+        string.
     created_at:
       type: string
       format: date-time
+AgentApprovalConnector:
+  type: object
+  additionalProperties: false
+  description: The connector whose tool a kind mcp approval calls; absent for kind api, or once the connector is removed.
+  required: [id, name]
+  properties:
+    id:
+      type: string
+      format: uuid
+    name:
+      type: string
 AgentApprovalList:
   type: object
   additionalProperties: false

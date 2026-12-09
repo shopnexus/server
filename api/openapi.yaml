@@ -601,6 +601,14 @@ paths:
     $ref: "paths/ai_settings.yaml#/skill"
   /v1/console/settings/skills/{id}/agents/{agent_id}:
     $ref: "paths/ai_settings.yaml#/skillAgent"
+  /v1/console/settings/connectors:
+    $ref: "paths/ai_settings.yaml#/connectors"
+  /v1/console/settings/connectors/{id}:
+    $ref: "paths/ai_settings.yaml#/connector"
+  /v1/console/settings/connectors/{id}/refresh:
+    $ref: "paths/ai_settings.yaml#/connectorRefresh"
+  /v1/console/settings/connectors/{id}/agents/{agent_id}:
+    $ref: "paths/ai_settings.yaml#/connectorAgent"
   /v1/console/settings/spend:
     $ref: "paths/ai_settings.yaml#/spend"
   /v1/console/settings/dashboards:

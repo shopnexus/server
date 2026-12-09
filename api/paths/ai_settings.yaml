@@ -782,3 +782,242 @@ skillAgent:
           application/json:
             schema:
               $ref: "../schemas/error.yaml#/Error"
+connectors:
+  parameters:
+    - $ref: "../parameters/common.yaml#/ConsoleCSRF"
+  get:
+    operationId: listAIConnectors
+    x-capability: none
+    x-role: admin
+    x-uc: [UC-MOD-12]
+    summary: "The org's connectors, remote MCP servers whose tools console agents may call. Admins only."
+    tags: [console, internal]
+    security:
+      - consoleAuth: []
+    responses:
+      "200":
+        description: "Done."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/ai_settings.yaml#/AIConnectorList"
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "403":
+        $ref: "../responses/common.yaml#/ConsoleForbidden"
+  post:
+    operationId: createAIConnector
+    x-capability: none
+    x-role: admin
+    x-uc: [UC-MOD-12]
+    summary: "Add a connector, on for no agent yet. Admins only; each change is a console action."
+    description: >-
+      The server connects at once and lists the server's tools, within 20 seconds. The connector is saved even when
+      that fails: status failed says why, and a refresh tries again. Its source, the command the agent runs its tools
+      with, comes from the name and never changes. The token is kept sealed and never shown again.
+    tags: [console, internal]
+    security:
+      - consoleAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../schemas/ai_settings.yaml#/AIConnectorNew"
+    responses:
+      "201":
+        description: "Saved."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/ai_settings.yaml#/AIConnector"
+      "400":
+        $ref: "../responses/common.yaml#/BadRequest"
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "403":
+        $ref: "../responses/common.yaml#/ConsoleForbidden"
+      "409":
+        $ref: "../responses/common.yaml#/AIConnectorTaken"
+      "422":
+        $ref: "../responses/common.yaml#/AIConnectorInvalid"
+connector:
+  parameters:
+    - $ref: "../parameters/common.yaml#/ConsoleCSRF"
+    - $ref: "../parameters/common.yaml#/AIConnectorID"
+  get:
+    operationId: getAIConnector
+    x-capability: none
+    x-role: admin
+    x-uc: [UC-MOD-12]
+    summary: "A connector with its tools as last listed. Admins only."
+    tags: [console, internal]
+    security:
+      - consoleAuth: []
+    responses:
+      "200":
+        description: "Done."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/ai_settings.yaml#/AIConnector"
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "403":
+        $ref: "../responses/common.yaml#/ConsoleForbidden"
+      "404":
+        $ref: "../responses/common.yaml#/AIConnectorNotFound"
+  patch:
+    operationId: updateAIConnector
+    x-capability: none
+    x-role: admin
+    x-uc: [UC-MOD-12]
+    summary: "Change a connector. Admins only; each change is a console action."
+    description: >-
+      A new url, transport, token or header connects again and lists the tools, as an add does. tools_off names
+      every tool turned off; a tool the server no longer lists drops out of it, and a new tool is on. Turns that
+      start after the change use it.
+    tags: [console, internal]
+    security:
+      - consoleAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../schemas/ai_settings.yaml#/AIConnectorPatch"
+    responses:
+      "200":
+        description: "Done."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/ai_settings.yaml#/AIConnector"
+      "400":
+        $ref: "../responses/common.yaml#/BadRequest"
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "403":
+        $ref: "../responses/common.yaml#/ConsoleForbidden"
+      "404":
+        $ref: "../responses/common.yaml#/AIConnectorNotFound"
+      "409":
+        $ref: "../responses/common.yaml#/AIConnectorTaken"
+      "422":
+        $ref: "../responses/common.yaml#/AIConnectorInvalid"
+  delete:
+    operationId: deleteAIConnector
+    x-capability: none
+    x-role: admin
+    x-uc: [UC-MOD-12]
+    summary: "Remove a connector from the org and every agent. Admins only; each removal is a console action."
+    description: "A change of its tools still waiting for approval can then only be rejected."
+    tags: [console, internal]
+    security:
+      - consoleAuth: []
+    responses:
+      "204":
+        description: "Removed."
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "403":
+        $ref: "../responses/common.yaml#/ConsoleForbidden"
+      "404":
+        $ref: "../responses/common.yaml#/AIConnectorNotFound"
+connectorRefresh:
+  parameters:
+    - $ref: "../parameters/common.yaml#/ConsoleCSRF"
+    - $ref: "../parameters/common.yaml#/AIConnectorID"
+  post:
+    operationId: refreshAIConnector
+    x-capability: none
+    x-role: admin
+    x-uc: [UC-MOD-12]
+    summary: "Connect to a connector again and list its tools. Admins only; each refresh is a console action."
+    description: "The answer says whether it connected; a failure is saved as status failed, not answered as an error."
+    tags: [console, internal]
+    security:
+      - consoleAuth: []
+    responses:
+      "200":
+        description: "Done."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/ai_settings.yaml#/AIConnector"
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "403":
+        $ref: "../responses/common.yaml#/ConsoleForbidden"
+      "404":
+        $ref: "../responses/common.yaml#/AIConnectorNotFound"
+      "409":
+        description: "The connector changed meanwhile (try_again)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
+connectorAgent:
+  parameters:
+    - $ref: "../parameters/common.yaml#/ConsoleCSRF"
+    - $ref: "../parameters/common.yaml#/AIConnectorID"
+    - name: agent_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  put:
+    operationId: enableAIConnector
+    x-capability: none
+    x-role: admin
+    x-uc: [UC-MOD-12]
+    summary: "Turn a connector on for a console agent. Admins only; each change is a console action."
+    description: "Its tools that are on reach the agent's turns that start after. A connector already on answers as it is."
+    tags: [console, internal]
+    security:
+      - consoleAuth: []
+    responses:
+      "200":
+        description: "Done."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/ai_settings.yaml#/AIConnector"
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "403":
+        $ref: "../responses/common.yaml#/ConsoleForbidden"
+      "404":
+        description: "No such connector (ai_connector_not_found), or no such console agent (ai_agent_not_found)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
+  delete:
+    operationId: disableAIConnector
+    x-capability: none
+    x-role: admin
+    x-uc: [UC-MOD-12]
+    summary: "Turn a connector off for a console agent. Admins only; each change is a console action."
+    description: "The agent's next turns lose its tools. A connector already off answers as it is."
+    tags: [console, internal]
+    security:
+      - consoleAuth: []
+    responses:
+      "200":
+        description: "Done."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/ai_settings.yaml#/AIConnector"
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "403":
+        $ref: "../responses/common.yaml#/ConsoleForbidden"
+      "404":
+        description: "No such connector (ai_connector_not_found), or no such console agent (ai_agent_not_found)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"

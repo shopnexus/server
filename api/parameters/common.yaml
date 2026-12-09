@@ -205,6 +205,13 @@ AISkillID:
   schema:
     type: string
     format: uuid
+AIConnectorID:
+  name: id
+  in: path
+  required: true
+  schema:
+    type: string
+    format: uuid
 AISkillUploadID:
   name: id
   in: path
