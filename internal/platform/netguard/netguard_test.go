@@ -20,6 +20,7 @@ func TestPublic(t *testing.T) {
 		"0.0.0.0": false, "::": false, "224.0.0.1": false, "ff02::1": false, "fd00::1": false,
 		"::ffff:10.0.0.1": false, "::ffff:127.0.0.1": false, "64:ff9b::a00:1": false, "2002:a00:1::": false,
 		"255.255.255.255": false, "192.0.2.1": false,
+		"fec0::1": false, "feff:ffff::1": false, "2001::1": false, "2001:1ff:ffff::1": false, "2001:200::1": true,
 	} {
 		if got := netguard.Public(netip.MustParseAddr(addr)); got != want {
 			t.Errorf("Public(%s) = %v, want %v", addr, got, want)

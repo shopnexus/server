@@ -20,7 +20,8 @@ import (
 var ErrRefused = errors.New("netguard: the address is not a public one")
 
 // notPublic are the ranges the netip methods leave out: shared, reserved,
-// documentation and translation ranges, which may reach private hosts.
+// documentation, translation, protocol and old site-local ranges, which
+// may reach private hosts.
 var notPublic = []netip.Prefix{
 	netip.MustParsePrefix("0.0.0.0/8"),
 	netip.MustParsePrefix("100.64.0.0/10"),
@@ -33,8 +34,10 @@ var notPublic = []netip.Prefix{
 	netip.MustParsePrefix("64:ff9b::/96"),
 	netip.MustParsePrefix("64:ff9b:1::/48"),
 	netip.MustParsePrefix("100::/64"),
+	netip.MustParsePrefix("2001::/23"),
 	netip.MustParsePrefix("2001:db8::/32"),
 	netip.MustParsePrefix("2002::/16"),
+	netip.MustParsePrefix("fec0::/10"),
 }
 
 // Public reports whether ip is a public unicast address.
