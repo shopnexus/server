@@ -5,10 +5,11 @@
 # The access log's country database is in the image, /geoip/country.mmdb.
 FROM golang:1.27.3-trixie AS build
 WORKDIR /src
-COPY go.mod go.sum ./
-RUN go mod download
 COPY . .
-RUN CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/bin/ ./cmd/... \
+# The module and build caches are cache mounts, kept between local builds
+# and out of the layers.
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/bin/ ./cmd/... \
  && mkdir -p /out/lib \
  && lib="$(go list -m -f '{{.Dir}}' github.com/k2-fsa/sherpa-onnx-go-linux)/lib/$(uname -m)-unknown-linux-gnu" \
  && cp "$lib/libsherpa-onnx-c-api.so" "$lib/libonnxruntime.so" /out/lib/
