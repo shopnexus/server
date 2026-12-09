@@ -202,6 +202,14 @@ WHERE conversation_id IN (SELECT id FROM agent_conversations WHERE subject_kind 
 	return nil
 }
 
+func (g pgGuard) EraseHiddenDigests(ctx context.Context, digests [][]byte) error {
+	if _, err := g.db.Exec(ctx, `UPDATE agent_hidden_values SET digest = NULL, value = NULL WHERE digest = ANY(@digests)`,
+		pgx.StrictNamedArgs{"digests": digests}); err != nil {
+		return fmt.Errorf("erase hidden values by digest: %w", err)
+	}
+	return nil
+}
+
 func (g pgGuard) Guardrails(ctx context.Context) (Guardrails, bool, error) {
 	var x Guardrails
 	err := g.db.QueryRow(ctx, `SELECT hide_personal_data, updated_by, updated_at FROM agent_guardrails`).

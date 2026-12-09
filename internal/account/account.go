@@ -33,6 +33,9 @@ type Settings struct {
 	Mail mailview.Mailer
 	// Quick serves the quick accounts, on a dev stack only.
 	Quick bool
+	// Forget forgets other modules' copies of an erased account's contact
+	// data.
+	Forget service.PersonalForgetter
 }
 
 // Guards returns the middlewares app puts in module.Deps: protect requires a
@@ -69,7 +72,7 @@ func Mount(d module.Deps, s Settings, media mediasvc.Service) module.Mounted[ser
 		Accounts: repository.NewAccounts(d.Pool), Follows: repository.NewFollows(d.Pool), Addresses: repository.NewAddresses(d.Pool), Credentials: repository.NewCredentials(d.Pool),
 		Sessions: repository.NewSessions(d.Pool), Signer: domain.NewSigner(s.Keys), Phones: s.Phones, Google: s.Google, Media: media,
 		Challenges: repository.NewChallenges(d.Pool), Quotas: repository.NewQuotas(d.Pool), Codes: domain.NewCodes(s.Keys.OTPKey), Mail: s.Mail,
-		Ingress: d.Ingress, Prefix: d.ServicePrefix, Now: d.Now, Log: d.Log,
+		Forget: s.Forget, Ingress: d.Ingress, Prefix: d.ServicePrefix, Now: d.Now, Log: d.Log,
 	})
 	handler.New(svc, d.Log).Register(d.Router, d.Protect, s.Quick)
 	registerGauges(d)

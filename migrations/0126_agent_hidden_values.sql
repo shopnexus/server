@@ -18,7 +18,9 @@ CREATE TABLE agent_hidden_values (
     CHECK ((digest IS NULL) = (value IS NULL))
 );
 
-CREATE UNIQUE INDEX agent_hidden_values_digest ON agent_hidden_values (conversation_id, digest);
+-- digest first, so an erased account's values are found in every
+-- conversation.
+CREATE UNIQUE INDEX agent_hidden_values_digest ON agent_hidden_values (digest, conversation_id);
 CREATE INDEX agent_hidden_values_created ON agent_hidden_values (created_at);
 CREATE INDEX agent_hidden_values_seen ON agent_hidden_values (seen_at) WHERE value IS NOT NULL;
 

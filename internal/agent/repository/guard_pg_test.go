@@ -128,6 +128,15 @@ VALUES (@c, @m, 'account', @a, @at, @at, @at)`,
 	if hidden, err = g.Hidden(ctx, other); err != nil || len(hidden) != 3 {
 		t.Fatalf("another conversation %+v %v", hidden, err)
 	}
+	// An erased account's values go from every conversation, twice as once.
+	for range 2 {
+		if err = g.EraseHiddenDigests(ctx, [][]byte{[]byte("p1"), []byte("race")}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if hidden, err = g.Hidden(ctx, other); err != nil || len(hidden) != 1 || hidden[0].Name != "PHONE_3" {
+		t.Fatalf("after erasing by digest %+v %v", hidden, err)
+	}
 }
 
 // No row is no guardrails set; a set writes its console action.

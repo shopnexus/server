@@ -32,6 +32,11 @@ func (s *Account) Erase(ctx context.Context, id uuid.UUID) error {
 		if err != nil || !changed {
 			return err
 		}
+		// Other modules' copies go first; a failure stops the erasure, so
+		// it runs again with the data still there.
+		if err = s.forgetPersonal(ctx, id); err != nil {
+			return err
+		}
 		err = s.d.Accounts.Erase(ctx, &a, uuid.NewV7(), events.Event{
 			ID: uuid.NewV7(), Kind: events.AccountDeleted, SubjectID: id, OccurredAt: now,
 		})

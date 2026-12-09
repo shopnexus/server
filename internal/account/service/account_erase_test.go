@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 	"uuid"
 
 	"github.com/shopnexus/server/internal/account/domain"
 	"github.com/shopnexus/server/internal/account/repository"
+	"github.com/shopnexus/server/internal/account/service"
 	"github.com/shopnexus/server/internal/platform/apperr"
 	"github.com/shopnexus/server/internal/platform/events"
 	"github.com/shopnexus/server/internal/platform/postgres/pgtest"
@@ -86,5 +88,44 @@ func TestEraseRetriesAConflictOnce(t *testing.T) {
 	other := seed(t, accounts)
 	if err := at(alwaysConflict{Accounts: accounts}, nil, now).Erase(context.Background(), other); !errors.Is(err, apperr.ErrTryAgain) {
 		t.Fatalf("erase after two conflicts: %v", err)
+	}
+}
+
+// forgetter counts the calls of a PersonalForgetter that fails with err.
+type forgetter struct {
+	calls int
+	err   error
+}
+
+func (f *forgetter) ForgetPersonal(context.Context, service.PersonalData) error {
+	f.calls++
+	return f.err
+}
+
+// Other modules forget the account's data before it is erased; a failure
+// stops the erasure, which then runs again.
+func TestEraseForgetsFirst(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := pgtest.New(t)
+	accounts := repository.NewAccounts(db)
+	id := seed(t, accounts)
+	f := &forgetter{err: errors.New("down")}
+	svc := service.New(service.Deps{
+		Accounts: accounts, Credentials: repository.NewCredentials(db), Addresses: repository.NewAddresses(db), Forget: f,
+		Signer: domain.NewSigner(testKeys), Now: func() time.Time { return now }, Log: discard,
+	})
+	if err := svc.Erase(ctx, id); err == nil {
+		t.Fatal("erased with the forgetting failed")
+	}
+	if st, err := svc.Status(ctx, id); err != nil || st == domain.StatusDeleted {
+		t.Fatalf("status after the failure: %s %v", st, err)
+	}
+	f.err = nil
+	if err := svc.Erase(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := svc.Status(ctx, id); err != nil || st != domain.StatusDeleted || f.calls != 2 {
+		t.Fatalf("status %s, calls %d, %v", st, f.calls, err)
 	}
 }

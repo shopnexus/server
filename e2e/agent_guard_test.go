@@ -174,3 +174,34 @@ func TestConsoleAgentGuardOff(t *testing.T) { //nolint:paralleltest // turns the
 	expectStatus(t, control(t, lan, started.TurnID, "stop", nil), 202)
 	waitTurn(t, lan, started.TurnID)
 }
+
+// Deleting an account erases its phone and street from every conversation
+// that hid them, whatever record it is about.
+func TestConsoleAgentGuardForgetsADeletedAccount(t *testing.T) {
+	t.Parallel()
+	lan := signInMember(t, consoledomain.RoleModerator)
+	customer, phone := newAccount(t)
+	other, _ := newAccount(t)
+	street := phone[8:] + " Ngõ Huế"
+	body := addressBody()
+	body["street"], body["phone"] = street, "0"+phone[3:]
+	expect[addressView](t, call(t, "POST", "/v1/addresses", body, bearer(customer.AccessToken), newKey()), http.StatusCreated)
+
+	conversation := newConversation(t, lan, "account", other.Account.ID)
+	started := hold(t, lan, conversation.ID)
+	ans := guardCheck(t, started.TurnID, "khách gọi "+phone+", giao đến "+street+", Phường Bến Thành")
+	if ans.Text == nil || *ans.Text != "khách gọi [hidden: PHONE_1], giao đến [hidden: ADDRESS_1], Phường Bến Thành" {
+		t.Fatalf("the checked text %v", ans.Text)
+	}
+	expectStatus(t, control(t, lan, started.TurnID, "stop", nil), 202)
+	waitTurn(t, lan, started.TurnID)
+
+	path := agentPath + "/conversations/" + conversation.ID + "/hidden/"
+	for _, name := range []string{"PHONE_1", "ADDRESS_1"} {
+		expect[hiddenValue](t, consoleCall(t, lan, "GET", path+name, nil), http.StatusOK)
+	}
+	check(t, "delete", call(t, "DELETE", "/v1/accounts/me", nil, bearer(customer.AccessToken)), http.StatusNoContent, "")
+	for _, name := range []string{"PHONE_1", "ADDRESS_1"} {
+		check(t, "erased "+name, consoleCall(t, lan, "GET", path+name, nil), 404, "agent_hidden_not_found")
+	}
+}

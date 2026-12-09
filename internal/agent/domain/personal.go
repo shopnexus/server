@@ -131,6 +131,25 @@ func stringEnd(text string, start int) int {
 	return len(text)
 }
 
+// KeptForm is a value of a kind given on its own, such as an account's
+// phone, in the form Personal.Value keeps; false when it is none.
+func KeptForm(kind PersonalKind, value string) (string, bool) {
+	switch kind {
+	case PersonalPhone:
+		return phoneValue(value, true)
+	case PersonalEmail:
+		v := strings.ToLower(strings.TrimSpace(value))
+		return v, strings.Contains(v, "@")
+	case PersonalAddress:
+		v := collapse(value)
+		return v, v != ""
+	case PersonalBank, PersonalIDCard:
+		return "", false // no account keeps one
+	default:
+		return "", false
+	}
+}
+
 // DigestForm is the form a value's digest is taken of, so one value
 // written two ways is found again: NFC, and for an address lower case
 // without a leading "số" and with its spaces collapsed.

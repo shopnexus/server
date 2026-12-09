@@ -200,3 +200,25 @@ func TestDigestForm(t *testing.T) {
 		t.Errorf("phone %q", got)
 	}
 }
+
+func TestKeptForm(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		kind domain.PersonalKind
+		in   string
+		want string
+		ok   bool
+	}{
+		{domain.PersonalPhone, "0912 345 678", "+84912345678", true},
+		{domain.PersonalPhone, "+84912345678", "+84912345678", true},
+		{domain.PersonalPhone, "12345", "", false},
+		{domain.PersonalEmail, " Lan@Example.com ", "lan@example.com", true},
+		{domain.PersonalAddress, " 12  Nguyễn Trãi ", "12 Nguyễn Trãi", true},
+		{domain.PersonalAddress, " ", "", false},
+		{domain.PersonalBank, "0071001234567", "", false},
+	} {
+		if got, ok := domain.KeptForm(c.kind, c.in); got != c.want || ok != c.ok {
+			t.Errorf("%s %q: %q %v", c.kind, c.in, got, ok)
+		}
+	}
+}

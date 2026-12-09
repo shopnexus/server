@@ -23,6 +23,7 @@ import (
 
 	"github.com/shopnexus/server/api"
 	"github.com/shopnexus/server/internal/account"
+	accountsvc "github.com/shopnexus/server/internal/account/service"
 	"github.com/shopnexus/server/internal/agent"
 	"github.com/shopnexus/server/internal/ai"
 	aisvc "github.com/shopnexus/server/internal/ai/service"
@@ -411,11 +412,12 @@ func mountModules(router *httpx.Router, doc *openapi3.T, pool *pgxpool.Pool, in 
 		website = cfg.ObjectStore.UploadOrigins[0]
 	}
 	mail := mailview.Mailer{Email: mailer, Site: website}
+	forget := &lateForgetter{}
 	accountm := account.Mount(d,
 		account.Settings{
 			Keys: cfg.Auth, Phones: firebase.NewPhoneVerifier(cfg.Firebase, time.Now, log),
 			Google: google.NewVerifier(cfg.Google, time.Now, log), Mail: mail,
-			Quick: cfg.Env != config.EnvProd,
+			Quick: cfg.Env != config.EnvProd, Forget: forget,
 		}, mediam.Service)
 	accounts := accountm.Service
 	consoleKeys, err := consolesvc.NewKeys(cfg.Console, hasher)
@@ -545,6 +547,7 @@ func mountModules(router *httpx.Router, doc *openapi3.T, pool *pgxpool.Pool, in 
 	if agentErr != nil {
 		return nil, nil, fmt.Errorf("agent: %w", agentErr)
 	}
+	forget.PersonalForgetter = agentm.Service
 	monitoring.Mount(d, cfg.Monitoring, consolem.Admin)
 	return slices.Concat(accountm.Services, erasureServices, mediam.Services, catalogm.Services, shippingm.Services, dealm.Services, discoverym.Services,
 		chatm.Services, supportm.Services, feedbackm.Services, trustm.Services, notificationm.Services, assistm.Services, chototm.Services, aiServices,
@@ -662,6 +665,10 @@ func (a *App) Close(ctx context.Context) error {
 // lateDeals is deal's service for the modules that mount before deal and
 // call it only once requests come.
 type lateDeals struct{ dealsvc.Service }
+
+// lateForgetter is agent's PersonalForgetter for account, which mounts
+// before agent and calls it only once requests come.
+type lateForgetter struct{ accountsvc.PersonalForgetter }
 
 // orderRefs reads orders for chat's link cards.
 func orderRefs(ctx context.Context, deals dealsvc.Service, ids []uuid.UUID) (map[uuid.UUID]chatsvc.OrderRef, error) {

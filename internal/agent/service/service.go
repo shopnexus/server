@@ -266,6 +266,9 @@ type Service interface {
 	// a deleted account and erases its hidden values; the worker calls it on account.deleted, and a
 	// second call finds nothing.
 	AccountDeleted(ctx context.Context, account uuid.UUID) error
+	// ForgetPersonal erases an erased account's contact data from every
+	// conversation that hid it; account calls it before the erasure.
+	accountsvc.PersonalForgetter
 }
 
 // ReadsKeptFor is how long a read of personal data stays recorded, and a

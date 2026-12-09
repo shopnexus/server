@@ -496,6 +496,9 @@ type Guard interface {
 	// EraseAccountHidden erases the values of the conversations about an
 	// account.
 	EraseAccountHidden(ctx context.Context, account uuid.UUID) error
+	// EraseHiddenDigests erases the values of these digests in every
+	// conversation; erasing one again does nothing.
+	EraseHiddenDigests(ctx context.Context, digests [][]byte) error
 	// Guardrails reads the row; false when there is none.
 	Guardrails(ctx context.Context) (Guardrails, bool, error)
 	// SetGuardrails writes the row, with its console action.

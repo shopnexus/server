@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"uuid"
 
+	accountsvc "github.com/shopnexus/server/internal/account/service"
 	"github.com/shopnexus/server/internal/agent/domain"
 	"github.com/shopnexus/server/internal/agent/repository"
 )
@@ -100,6 +101,29 @@ func (s *Agent) SweepReads(ctx context.Context) error {
 			return nil
 		}
 	}
+}
+
+// ForgetPersonal erases an erased account's phones, emails and streets
+// from every conversation that hid them (account's PersonalForgetter).
+func (s *Agent) ForgetPersonal(ctx context.Context, p accountsvc.PersonalData) error {
+	var digests [][]byte
+	for _, list := range []struct {
+		kind   domain.PersonalKind
+		values []string
+	}{{domain.PersonalPhone, p.Phones}, {domain.PersonalEmail, p.Emails}, {domain.PersonalAddress, p.Streets}} {
+		for _, v := range list.values {
+			if kept, ok := domain.KeptForm(list.kind, v); ok {
+				digests = append(digests, s.digestOf(list.kind, kept))
+			}
+		}
+	}
+	if len(digests) == 0 {
+		return nil
+	}
+	if err := s.d.Guard.EraseHiddenDigests(ctx, digests); err != nil {
+		return fmt.Errorf("erase the account's hidden values: %w", err)
+	}
+	return nil
 }
 
 // AccountDeleted blanks the command outputs of the conversation about a

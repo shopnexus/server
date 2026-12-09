@@ -243,6 +243,9 @@ type Deps struct {
 	Codes       domain.Codes
 	Mail        mailview.Mailer
 	Media       mediasvc.Service
+	// Forget forgets other modules' copies of an erased account's contact
+	// data; nil when none keeps any.
+	Forget PersonalForgetter
 	// Ingress and Prefix reach this process's Restate services.
 	Ingress *ingress.Client
 	Prefix  string
