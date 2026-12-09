@@ -601,6 +601,28 @@ paths:
     $ref: "paths/ai_settings.yaml#/skill"
   /v1/console/settings/skills/{id}/agents/{agent_id}:
     $ref: "paths/ai_settings.yaml#/skillAgent"
+  /v1/console/settings/plugins:
+    $ref: "paths/ai_settings.yaml#/plugins"
+  /v1/console/settings/plugins/marketplaces:
+    $ref: "paths/ai_settings.yaml#/pluginMarketplaces"
+  /v1/console/settings/plugins/marketplaces/{id}:
+    $ref: "paths/ai_settings.yaml#/pluginMarketplace"
+  /v1/console/settings/plugins/marketplaces/{id}/refresh:
+    $ref: "paths/ai_settings.yaml#/pluginMarketplaceRefresh"
+  /v1/console/settings/plugins/marketplaces/{id}/plugins:
+    $ref: "paths/ai_settings.yaml#/pluginMarketplacePlugins"
+  /v1/console/settings/plugins/reviews:
+    $ref: "paths/ai_settings.yaml#/pluginReviews"
+  /v1/console/settings/plugins/uploads:
+    $ref: "paths/ai_settings.yaml#/pluginUploads"
+  /v1/console/settings/plugins/reviews/{id}:
+    $ref: "paths/ai_settings.yaml#/pluginReview"
+  /v1/console/settings/plugins/reviews/{id}/install:
+    $ref: "paths/ai_settings.yaml#/pluginReviewInstall"
+  /v1/console/settings/plugins/{id}:
+    $ref: "paths/ai_settings.yaml#/plugin"
+  /v1/console/settings/plugins/{id}/agents/{agent_id}:
+    $ref: "paths/ai_settings.yaml#/pluginAgent"
   /v1/console/settings/connectors:
     $ref: "paths/ai_settings.yaml#/connectors"
   /v1/console/settings/connectors/{id}:

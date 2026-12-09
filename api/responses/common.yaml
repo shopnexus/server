@@ -165,6 +165,68 @@ AIConnectorInvalid:
     application/json:
       schema:
         $ref: "../schemas/error.yaml#/Error"
+AIPluginMarketplaceNotFound:
+  description: >-
+    No such marketplace (ai_marketplace_not_found).
+  content:
+    application/json:
+      schema:
+        $ref: "../schemas/error.yaml#/Error"
+AIPluginMarketplaceInvalid:
+  description: >-
+    The repo is not on GitHub, or GitHub has no public repo of it with a .claude-plugin/marketplace.json the server reads (ai_marketplace_invalid, the message says why).
+  content:
+    application/json:
+      schema:
+        $ref: "../schemas/error.yaml#/Error"
+AIPluginGitHubUnavailable:
+  description: >-
+    GitHub could not be reached or did not answer in time (ai_github_unavailable); try again later.
+  content:
+    application/json:
+      schema:
+        $ref: "../schemas/error.yaml#/Error"
+AIPluginReviewNotFound:
+  description: >-
+    No such review: it was installed, discarded or is over 24 hours old (ai_plugin_review_not_found).
+  content:
+    application/json:
+      schema:
+        $ref: "../schemas/error.yaml#/Error"
+AIPluginNotFound:
+  description: >-
+    No such plugin (ai_plugin_not_found).
+  content:
+    application/json:
+      schema:
+        $ref: "../schemas/error.yaml#/Error"
+AIPluginTooLarge:
+  description: >-
+    The upload is over 20 MB, the repo over 200 MB, or the plugin unpacks to more than 50 MB or 5000 files (ai_plugin_too_large).
+  content:
+    application/json:
+      schema:
+        $ref: "../schemas/error.yaml#/Error"
+AIPluginConflict:
+  description: >-
+    A skill has the plugin's name (ai_plugin_name_taken), one of its servers has the source of a connector it does not own (ai_plugin_connector_taken), or the plugin changed meanwhile (try_again).
+  content:
+    application/json:
+      schema:
+        $ref: "../schemas/error.yaml#/Error"
+AIPluginChoicesInvalid:
+  description: >-
+    A choice is refused (ai_plugin_install_invalid, field_codes say which): a host that is no host name, a secret name that is not capitals, digits and _, a value under 8 B or over 4 KB, a setting the plugin lacks or a sensitive one, or context the plugin lacks or past a turn's context.
+  content:
+    application/json:
+      schema:
+        $ref: "../schemas/error.yaml#/Error"
+AIConnectorPluginOwned:
+  description: "A plugin owns the connector: it goes with the plugin, on for the plugin's agents (ai_connector_plugin_owned)."
+  content:
+    application/json:
+      schema:
+        $ref: "../schemas/error.yaml#/Error"
 AISkillUploadNotFound:
   description: "No such upload: it was installed, discarded or is over 24 hours old (ai_skill_upload_not_found)."
   content:

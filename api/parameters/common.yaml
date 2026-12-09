@@ -219,6 +219,27 @@ AISkillUploadID:
   schema:
     type: string
     format: uuid
+AIPluginMarketplaceID:
+  name: id
+  in: path
+  required: true
+  schema:
+    type: string
+    format: uuid
+AIPluginReviewID:
+  name: id
+  in: path
+  required: true
+  schema:
+    type: string
+    format: uuid
+AIPluginID:
+  name: id
+  in: path
+  required: true
+  schema:
+    type: string
+    format: uuid
 MonitoringWindow:
   name: window
   in: query

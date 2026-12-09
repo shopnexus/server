@@ -63,6 +63,7 @@ type stubTurn struct {
 	MemoryTool   bool
 	Guard        bool // the turn asks the server to check what its model reads
 	Skills       []api.Skill
+	Plugins      []api.Plugin
 	Steers       []stubControl
 
 	id      string
@@ -175,6 +176,7 @@ type stubTurnRequest struct {
 	Subagents   json.RawMessage `json:"subagents"`
 	MemoryTool  bool            `json:"memory_tool"`
 	Skills      []api.Skill     `json:"skills"`
+	Plugins     []api.Plugin    `json:"plugins"`
 	Workspace   *struct {
 		From *struct {
 			Version string `json:"version"`
@@ -472,7 +474,7 @@ func (a *stubAgent) serveTurn(w http.ResponseWriter, r *http.Request, req stubTu
 	t.Vision, t.Attachments, t.Decisions = req.Vision, req.Attachments, req.Decisions
 	t.Effort, t.Temperature, t.Subagents = req.Effort, req.Temperature, len(req.Subagents) > 0 && string(req.Subagents) != "null"
 	t.MemoryTool, t.Guard = req.MemoryTool, len(req.Guard) > 0 && string(req.Guard) != "null"
-	t.Skills = req.Skills
+	t.Skills, t.Plugins = req.Skills, req.Plugins
 	t.Compact, t.Aside, t.Egress = nil, "", req.Egress
 	if req.Compact != nil {
 		t.Compact = &req.Compact.Focus

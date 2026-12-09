@@ -346,6 +346,14 @@ Action:
         - ai.connector_delete
         - ai.connector_enable
         - ai.connector_disable
+        - ai.plugin_install
+        - ai.plugin_update
+        - ai.plugin_remove
+        - ai.plugin_enable
+        - ai.plugin_disable
+        - ai.marketplace_add
+        - ai.marketplace_refresh
+        - ai.marketplace_remove
         - dashboard.floor
         - feedback.status
         - feedback.reply
@@ -360,7 +368,7 @@ Action:
         kind:
           type: string
           enum: [account, member, ticket, listing, ai_provider, ai_model, ai_agent, ai_settings, ai_skill,
-                 ai_connector, dashboard, feedback]
+                 ai_connector, ai_plugin, ai_marketplace, dashboard, feedback]
         id:
           type: string
           format: uuid
@@ -372,7 +380,7 @@ Action:
       description: >-
         What the action needs beyond its name, such as a suspension's reason and end. Never a secret. The report
         actions carry resolution_id; listing.hide and listing.unhide carry account_id, the listing's seller. The ai.* actions
-        on a provider or a model carry its name, since their target id is a hash of it.
+        on a provider, a model, a skill or a plugin carry its name, since their target id is a hash of it.
 ActionList:
   type: object
   additionalProperties: false

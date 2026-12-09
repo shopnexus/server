@@ -836,9 +836,11 @@ AIConnector:
         $ref: "#/AIConnectorSkipped"
     agents:
       type: array
-      description: The console agents that have it on.
+      description: The console agents that have it on; a plugin's connector is on for the plugin's agents.
       items:
         $ref: "#/AISkillAgent"
+    plugin:
+      $ref: "#/AIConnectorPlugin"
     created_by:
       type: string
       format: uuid
@@ -851,6 +853,19 @@ AIConnector:
     updated_at:
       type: string
       format: date-time
+AIConnectorPlugin:
+  type: object
+  additionalProperties: false
+  description: >-
+    The plugin that owns the connector, one of its servers. Only its tools turn on or off here; the plugin's
+    settings own the rest, and it goes with the plugin.
+  required: [id, name]
+  properties:
+    id:
+      type: string
+      format: uuid
+    name:
+      type: string
 AIConnectorTransport:
   type: string
   enum: [http, sse]
@@ -950,3 +965,558 @@ AIConnectorPatch:
         type: string
         minLength: 1
         maxLength: 64
+AIPluginMarketplace:
+  type: object
+  additionalProperties: false
+  description: A GitHub repo whose .claude-plugin/marketplace.json lists Claude Code plugins, read at one commit.
+  required: [id, repo, name, description, commit, plugins, added_by, added_at, refreshed_at]
+  properties:
+    id:
+      type: string
+      format: uuid
+    repo:
+      type: string
+      description: owner/name on github.com, lowercase.
+    name:
+      type: string
+      description: The marketplace's name, as its file gives it.
+    description:
+      type: string
+    commit:
+      type: string
+      description: The commit it was read at, until a refresh.
+    plugins:
+      type: integer
+      description: How many plugins it lists.
+    added_by:
+      type: string
+      format: uuid
+    added_at:
+      type: string
+      format: date-time
+    refreshed_by:
+      type: string
+      format: uuid
+    refreshed_at:
+      type: string
+      format: date-time
+AIPluginMarketplaceList:
+  type: object
+  additionalProperties: false
+  required: [items]
+  properties:
+    items:
+      type: array
+      description: By repo.
+      items:
+        $ref: "#/AIPluginMarketplace"
+AIPluginMarketplaceNew:
+  type: object
+  additionalProperties: false
+  required: [repo]
+  properties:
+    repo:
+      type: string
+      minLength: 3
+      maxLength: 200
+      description: owner/name, github.com/owner/name or its https://github.com/ address.
+AIPluginSource:
+  type: object
+  additionalProperties: false
+  description: Where a plugin's files are, a folder of a GitHub repo at a commit.
+  required: [repo, path, sha]
+  properties:
+    repo:
+      type: string
+    path:
+      type: string
+      description: The plugin's folder in the repo; empty for its root.
+    sha:
+      type: string
+AIPluginEntry:
+  type: object
+  additionalProperties: false
+  description: A plugin a marketplace lists.
+  required: [name, description, installable]
+  properties:
+    name:
+      type: string
+    description:
+      type: string
+    version:
+      type: string
+    author:
+      type: string
+    category:
+      type: string
+    homepage:
+      type: string
+    source:
+      $ref: "#/AIPluginSource"
+    installable:
+      type: boolean
+      description: Whether its source is a GitHub repo at a pinned commit, which the server reads.
+    why:
+      type: string
+      description: Why it is not installable.
+    installed:
+      $ref: "#/AIPluginInstalled"
+AIPluginEntryList:
+  type: object
+  additionalProperties: false
+  required: [items]
+  properties:
+    items:
+      type: array
+      description: In the marketplace's order.
+      items:
+        $ref: "#/AIPluginEntry"
+AIPluginInstalled:
+  type: object
+  additionalProperties: false
+  description: The installed plugin of the same name.
+  required: [id, version]
+  properties:
+    id:
+      type: string
+      format: uuid
+    version:
+      type: string
+AIPluginOrigin:
+  type: object
+  additionalProperties: false
+  description: Where an admin took the plugin from.
+  required: [kind]
+  properties:
+    kind:
+      type: string
+      enum: [marketplace, upload]
+    marketplace_id:
+      type: string
+      format: uuid
+    marketplace:
+      type: string
+      description: The marketplace's repo.
+    repo:
+      type: string
+    path:
+      type: string
+    sha:
+      type: string
+    file:
+      type: string
+      description: The uploaded zip's name.
+AIPluginReviewNew:
+  type: object
+  additionalProperties: false
+  required: [marketplace_id, plugin]
+  properties:
+    marketplace_id:
+      type: string
+      format: uuid
+    plugin:
+      type: string
+      minLength: 1
+      maxLength: 200
+      description: The plugin's name in the marketplace.
+AIPluginSkill:
+  type: object
+  additionalProperties: false
+  required: [name, from, when, requires, catalog_bytes]
+  properties:
+    name:
+      type: string
+      description: A member chooses it in the ask box as /plugin:name.
+    from:
+      type: string
+      description: Where in the plugin it comes from, skills/x or commands/x.md.
+    when:
+      type: string
+    requires:
+      type: array
+      items:
+        type: string
+    catalog_bytes:
+      type: integer
+      description: What its line takes of an agent's skill list.
+AIPluginContext:
+  type: object
+  additionalProperties: false
+  description: A text the plugin puts before every turn, such as an output style; it reaches turns only once accepted.
+  required: [from, name, text, bytes, "on"]
+  properties:
+    from:
+      type: string
+      description: Its file in the plugin, which accepts it in context.
+    name:
+      type: string
+    text:
+      type: string
+    bytes:
+      type: integer
+    "on":
+      type: boolean
+      description: Whether it is accepted.
+AIPluginServer:
+  type: object
+  additionalProperties: false
+  description: One of the plugin's MCP servers. An http or sse one at https runs as a connector the plugin owns.
+  required: [name, transport, headers, runs]
+  properties:
+    name:
+      type: string
+    transport:
+      type: string
+    url:
+      type: string
+      description: May hold ${VAR}s, which its secrets and settings fill in.
+    command:
+      type: array
+      description: A local server's command, which is not run.
+      items:
+        type: string
+    headers:
+      type: array
+      description: The names of the headers it sends.
+      items:
+        type: string
+    source:
+      type: string
+      description: The command its tools run with, as a connector.
+    runs:
+      type: boolean
+    why:
+      type: string
+      description: Why it does not run.
+    connector_id:
+      type: string
+      format: uuid
+      description: Its connector, once installed.
+    status:
+      type: string
+      enum: [connected, failed]
+      description: How its connector's last connect went.
+AIPluginSetting:
+  type: object
+  additionalProperties: false
+  description: A value the plugin asks for. A sensitive one is given as the secret it names.
+  required: [key, sensitive]
+  properties:
+    key:
+      type: string
+    title:
+      type: string
+    description:
+      type: string
+    default:
+      type: string
+    sensitive:
+      type: boolean
+    secret:
+      type: string
+      description: The secret a sensitive setting is given as.
+    value:
+      type: string
+      description: The value set, of one not sensitive.
+AIPluginNeed:
+  type: object
+  additionalProperties: false
+  required: [name, from]
+  properties:
+    name:
+      type: string
+    from:
+      type: string
+      description: The part of the plugin that needs it.
+    why:
+      type: string
+AIPluginNeeds:
+  type: object
+  additionalProperties: false
+  description: What the plugin's parts need beyond the sandbox, as read from its files; the admin may allow more.
+  required: [commands, hosts, secrets]
+  properties:
+    commands:
+      type: array
+      items:
+        $ref: "#/AIPluginNeed"
+    hosts:
+      type: array
+      items:
+        $ref: "#/AIPluginNeed"
+    secrets:
+      type: array
+      items:
+        $ref: "#/AIPluginNeed"
+AIPluginPart:
+  type: object
+  additionalProperties: false
+  required: [part, text]
+  properties:
+    part:
+      type: string
+    text:
+      type: string
+AIPluginReview:
+  type: object
+  additionalProperties: false
+  description: A plugin read for review, as it would be installed.
+  required:
+    [id, name, version, description, dialect, skills, catalog_bytes, context, servers, settings, bin, needs, notes,
+     unsupported, catalog_max_bytes, context_max_bytes, secrets, file_count, size_bytes, digest, source, created_at]
+  properties:
+    id:
+      type: string
+      format: uuid
+    name:
+      type: string
+    version:
+      type: string
+    description:
+      type: string
+    dialect:
+      type: string
+      description: The harness its files are written for, such as claude-code.
+    skills:
+      type: array
+      items:
+        $ref: "#/AIPluginSkill"
+    catalog_bytes:
+      type: integer
+      description: What its skills take of an agent's skill list together.
+    context:
+      type: array
+      items:
+        $ref: "#/AIPluginContext"
+    servers:
+      type: array
+      items:
+        $ref: "#/AIPluginServer"
+    settings:
+      type: array
+      items:
+        $ref: "#/AIPluginSetting"
+    bin:
+      type: array
+      description: The commands it puts on the sandbox's PATH.
+      items:
+        type: string
+    needs:
+      $ref: "#/AIPluginNeeds"
+    notes:
+      type: array
+      description: Parts that work differently than in its harness.
+      items:
+        $ref: "#/AIPluginPart"
+    unsupported:
+      type: array
+      description: Parts left out, such as hooks, subagents and links, and why.
+      items:
+        $ref: "#/AIPluginPart"
+    catalog_max_bytes:
+      type: integer
+    context_max_bytes:
+      type: integer
+      description: The most accepted context a turn takes, of every plugin together.
+    secrets:
+      type: array
+      description: The secrets the plugin names, each a value an admin may give at install.
+      items:
+        type: string
+    file_count:
+      type: integer
+    size_bytes:
+      type: integer
+      format: int64
+    digest:
+      type: string
+    source:
+      $ref: "#/AIPluginOrigin"
+    replaces:
+      $ref: "#/AIPluginInstalled"
+    created_at:
+      type: string
+      format: date-time
+AIPluginSecretValue:
+  type: object
+  additionalProperties: false
+  required: [name]
+  properties:
+    name:
+      type: string
+      minLength: 1
+      maxLength: 64
+      pattern: "^[A-Z][A-Z0-9_]*$"
+    value:
+      type: string
+      minLength: 8
+      maxLength: 4096
+      description: Sealed and never shown again; leave it out to keep the value the plugin has.
+AIPluginSettingValue:
+  type: object
+  additionalProperties: false
+  required: [key, value]
+  properties:
+    key:
+      type: string
+      minLength: 1
+      maxLength: 200
+    value:
+      type: string
+      maxLength: 1000
+AIPluginInstall:
+  type: object
+  additionalProperties: false
+  description: What an admin allows a plugin.
+  properties:
+    hosts:
+      type: array
+      maxItems: 50
+      description: >-
+        The hosts its turns reach without asking, such as api.example.com, *.example.com or with :port; needs.hosts
+        is a start.
+      items:
+        type: string
+        minLength: 1
+        maxLength: 260
+    secrets:
+      type: array
+      maxItems: 20
+      description: The secrets its turns and servers get, by name, beyond the ones it names if need be.
+      items:
+        $ref: "#/AIPluginSecretValue"
+    settings:
+      type: array
+      maxItems: 100
+      description: Values of its settings that are not sensitive; one not set takes its default.
+      items:
+        $ref: "#/AIPluginSettingValue"
+    context:
+      type: array
+      maxItems: 100
+      description: The context accepted, by from.
+      items:
+        type: string
+        minLength: 1
+        maxLength: 500
+AIPluginPatch:
+  allOf:
+    - $ref: "#/AIPluginInstall"
+    - minProperties: 1
+AIPluginSecret:
+  type: object
+  additionalProperties: false
+  required: [name]
+  properties:
+    name:
+      type: string
+    hint:
+      type: string
+      description: The value's last 4 characters; absent when it is under 12 characters.
+AIPlugin:
+  type: object
+  additionalProperties: false
+  description: A Claude Code plugin installed for the org, which an admin turns on per console agent.
+  required:
+    [id, name, version, description, dialect, skills, catalog_bytes, context, servers, settings, bin, needs, notes,
+     unsupported, catalog_max_bytes, context_max_bytes, digest, size_bytes, file_count, source, hosts, secrets, agents,
+     installed_by, installed_at, updated_at]
+  properties:
+    id:
+      type: string
+      format: uuid
+    name:
+      type: string
+      description: Its skills' group, as plugin:skill.
+    version:
+      type: string
+    description:
+      type: string
+    dialect:
+      type: string
+    skills:
+      type: array
+      items:
+        $ref: "#/AIPluginSkill"
+    catalog_bytes:
+      type: integer
+    context:
+      type: array
+      items:
+        $ref: "#/AIPluginContext"
+    servers:
+      type: array
+      items:
+        $ref: "#/AIPluginServer"
+    settings:
+      type: array
+      items:
+        $ref: "#/AIPluginSetting"
+    bin:
+      type: array
+      items:
+        type: string
+    needs:
+      $ref: "#/AIPluginNeeds"
+    notes:
+      type: array
+      items:
+        $ref: "#/AIPluginPart"
+    unsupported:
+      type: array
+      items:
+        $ref: "#/AIPluginPart"
+    catalog_max_bytes:
+      type: integer
+    context_max_bytes:
+      type: integer
+    digest:
+      type: string
+    size_bytes:
+      type: integer
+      format: int64
+    file_count:
+      type: integer
+    source:
+      $ref: "#/AIPluginOrigin"
+    hosts:
+      type: array
+      description: The hosts its turns reach without asking.
+      items:
+        type: string
+    secrets:
+      type: array
+      description: Its secrets, by name, never with their values.
+      items:
+        $ref: "#/AIPluginSecret"
+    agents:
+      type: array
+      description: The console agents that have it on.
+      items:
+        $ref: "#/AISkillAgent"
+    installed_by:
+      type: string
+      format: uuid
+    installed_at:
+      type: string
+      format: date-time
+    updated_by:
+      type: string
+      format: uuid
+    updated_at:
+      type: string
+      format: date-time
+AIPluginList:
+  type: object
+  additionalProperties: false
+  required: [items, catalog_max_bytes, context_max_bytes]
+  properties:
+    items:
+      type: array
+      description: By name.
+      items:
+        $ref: "#/AIPlugin"
+    catalog_max_bytes:
+      type: integer
+    context_max_bytes:
+      type: integer

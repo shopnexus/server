@@ -677,6 +677,12 @@ skillUploadInstall:
         $ref: "../responses/common.yaml#/ConsoleForbidden"
       "404":
         $ref: "../responses/common.yaml#/AISkillUploadNotFound"
+      "409":
+        description: "A plugin has the skill's name (ai_plugin_name_taken)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
       "422":
         description: "The new version's line would put an agent that has the skill on past its skill list (ai_skill_list_full)."
         content:
@@ -902,7 +908,9 @@ connector:
       "404":
         $ref: "../responses/common.yaml#/AIConnectorNotFound"
       "409":
-        description: "The connector changed meanwhile (try_again)."
+        description: >-
+          The connector changed meanwhile (try_again), or a plugin owns it and the patch changes more than tools_off
+          (ai_connector_plugin_owned).
         content:
           application/json:
             schema:
@@ -928,6 +936,8 @@ connector:
         $ref: "../responses/common.yaml#/ConsoleForbidden"
       "404":
         $ref: "../responses/common.yaml#/AIConnectorNotFound"
+      "409":
+        $ref: "../responses/common.yaml#/AIConnectorPluginOwned"
 connectorRefresh:
   parameters:
     - $ref: "../parameters/common.yaml#/ConsoleCSRF"
@@ -998,6 +1008,8 @@ connectorAgent:
           application/json:
             schema:
               $ref: "../schemas/error.yaml#/Error"
+      "409":
+        $ref: "../responses/common.yaml#/AIConnectorPluginOwned"
   delete:
     operationId: disableAIConnector
     x-capability: none
@@ -1021,6 +1033,525 @@ connectorAgent:
         $ref: "../responses/common.yaml#/ConsoleForbidden"
       "404":
         description: "No such connector (ai_connector_not_found), or no such console agent (ai_agent_not_found)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
+      "409":
+        $ref: "../responses/common.yaml#/AIConnectorPluginOwned"
+plugins:
+  parameters:
+    - $ref: "../parameters/common.yaml#/ConsoleCSRF"
+  get:
+    operationId: listAIPlugins
+    x-capability: none
+    x-role: admin
+    x-uc: [UC-MOD-12]
+    summary: "The org's installed Claude Code plugins, each with the console agents that have it on. Admins only."
+    description: >-
+      A plugin's skills count in an agent's skill list with its skills, as plugin:skill, and its accepted context
+      counts against context_max_bytes of each turn.
+    tags: [console, internal]
+    security:
+      - consoleAuth: []
+    responses:
+      "200":
+        description: "Done."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/ai_settings.yaml#/AIPluginList"
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "403":
+        $ref: "../responses/common.yaml#/ConsoleForbidden"
+pluginMarketplaces:
+  parameters:
+    - $ref: "../parameters/common.yaml#/ConsoleCSRF"
+  get:
+    operationId: listAIPluginMarketplaces
+    x-capability: none
+    x-role: admin
+    x-uc: [UC-MOD-12]
+    summary: "The plugin marketplaces added, GitHub repos that list Claude Code plugins. Admins only."
+    tags: [console, internal]
+    security:
+      - consoleAuth: []
+    responses:
+      "200":
+        description: "Done."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/ai_settings.yaml#/AIPluginMarketplaceList"
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "403":
+        $ref: "../responses/common.yaml#/ConsoleForbidden"
+  post:
+    operationId: addAIPluginMarketplace
+    x-capability: none
+    x-role: admin
+    x-uc: [UC-MOD-12]
+    summary: "Add a GitHub repo as a plugin marketplace. Admins only; each change is a console action."
+    description: >-
+      The server reads the repo's .claude-plugin/marketplace.json at the commit its default branch is on now, and
+      keeps that commit until a refresh. Nothing is installed.
+    tags: [console, internal]
+    security:
+      - consoleAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../schemas/ai_settings.yaml#/AIPluginMarketplaceNew"
+    responses:
+      "201":
+        description: "Added."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/ai_settings.yaml#/AIPluginMarketplace"
+      "400":
+        $ref: "../responses/common.yaml#/BadRequest"
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "403":
+        $ref: "../responses/common.yaml#/ConsoleForbidden"
+      "409":
+        description: "The repo is a marketplace already (ai_marketplace_taken)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
+      "422":
+        $ref: "../responses/common.yaml#/AIPluginMarketplaceInvalid"
+      "503":
+        $ref: "../responses/common.yaml#/AIPluginGitHubUnavailable"
+pluginMarketplace:
+  parameters:
+    - $ref: "../parameters/common.yaml#/ConsoleCSRF"
+    - $ref: "../parameters/common.yaml#/AIPluginMarketplaceID"
+  delete:
+    operationId: removeAIPluginMarketplace
+    x-capability: none
+    x-role: admin
+    x-uc: [UC-MOD-12]
+    summary: "Remove a plugin marketplace. Admins only; each removal is a console action."
+    description: "The plugins installed from it stay installed."
+    tags: [console, internal]
+    security:
+      - consoleAuth: []
+    responses:
+      "204":
+        description: "Removed."
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "403":
+        $ref: "../responses/common.yaml#/ConsoleForbidden"
+      "404":
+        $ref: "../responses/common.yaml#/AIPluginMarketplaceNotFound"
+pluginMarketplaceRefresh:
+  parameters:
+    - $ref: "../parameters/common.yaml#/ConsoleCSRF"
+    - $ref: "../parameters/common.yaml#/AIPluginMarketplaceID"
+  post:
+    operationId: refreshAIPluginMarketplace
+    x-capability: none
+    x-role: admin
+    x-uc: [UC-MOD-12]
+    summary: "Read a plugin marketplace again at its default branch's commit now. Admins only; each refresh is a console action."
+    description: "Installed plugins do not change; a newer version installs through its own review."
+    tags: [console, internal]
+    security:
+      - consoleAuth: []
+    responses:
+      "200":
+        description: "Done."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/ai_settings.yaml#/AIPluginMarketplace"
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "403":
+        $ref: "../responses/common.yaml#/ConsoleForbidden"
+      "404":
+        $ref: "../responses/common.yaml#/AIPluginMarketplaceNotFound"
+      "409":
+        description: "The marketplace changed meanwhile (try_again)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
+      "422":
+        $ref: "../responses/common.yaml#/AIPluginMarketplaceInvalid"
+      "503":
+        $ref: "../responses/common.yaml#/AIPluginGitHubUnavailable"
+pluginMarketplacePlugins:
+  parameters:
+    - $ref: "../parameters/common.yaml#/ConsoleCSRF"
+    - $ref: "../parameters/common.yaml#/AIPluginMarketplaceID"
+  get:
+    operationId: listAIPluginMarketplacePlugins
+    x-capability: none
+    x-role: admin
+    x-uc: [UC-MOD-12]
+    summary: "The plugins a marketplace lists, each installable or why not. Admins only."
+    tags: [console, internal]
+    security:
+      - consoleAuth: []
+    responses:
+      "200":
+        description: "Done."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/ai_settings.yaml#/AIPluginEntryList"
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "403":
+        $ref: "../responses/common.yaml#/ConsoleForbidden"
+      "404":
+        $ref: "../responses/common.yaml#/AIPluginMarketplaceNotFound"
+pluginReviews:
+  parameters:
+    - $ref: "../parameters/common.yaml#/ConsoleCSRF"
+  post:
+    operationId: reviewAIPlugin
+    x-capability: none
+    x-role: admin
+    x-uc: [UC-MOD-12]
+    summary: "Read a marketplace's plugin from GitHub for review. Admins only."
+    description: |
+      The server downloads the plugin's repo at its pinned commit, within
+      2 minutes, reads the plugin's folder (at most 50 MB and 5000 files;
+      links are left out), packs it and keeps it for review: nothing
+      changes until it is installed. A review not installed within 24
+      hours is deleted.
+    tags: [console, internal]
+    security:
+      - consoleAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../schemas/ai_settings.yaml#/AIPluginReviewNew"
+    responses:
+      "201":
+        description: "Kept for review."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/ai_settings.yaml#/AIPluginReview"
+      "400":
+        $ref: "../responses/common.yaml#/BadRequest"
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "403":
+        $ref: "../responses/common.yaml#/ConsoleForbidden"
+      "404":
+        description: "No such marketplace (ai_marketplace_not_found), or it lists no plugin of that name (ai_plugin_entry_not_found)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
+      "413":
+        $ref: "../responses/common.yaml#/AIPluginTooLarge"
+      "422":
+        description: >-
+          The plugin has no source on GitHub at a pinned commit (ai_plugin_not_installable, the message says why), or
+          its files are no plugin (ai_plugin_invalid).
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
+      "503":
+        $ref: "../responses/common.yaml#/AIPluginGitHubUnavailable"
+pluginUploads:
+  parameters:
+    - $ref: "../parameters/common.yaml#/ConsoleCSRF"
+  post:
+    operationId: uploadAIPlugin
+    x-capability: none
+    x-role: admin
+    x-uc: [UC-MOD-12]
+    summary: "Upload a plugin's folder as a zip for review. Admins only."
+    description: |
+      The body is the zip's bytes, at most 20 MB, sent as
+      application/octet-stream; it unpacks to at most 50 MB and 5000 files,
+      with no links. The review is kept as one from a marketplace is.
+    tags: [console, internal]
+    security:
+      - consoleAuth: []
+    parameters:
+      - name: name
+        in: query
+        required: true
+        description: The file's name, ending in .zip.
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 255
+    requestBody:
+      required: true
+      content:
+        application/octet-stream:
+          schema:
+            type: string
+            format: binary
+    responses:
+      "201":
+        description: "Kept for review."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/ai_settings.yaml#/AIPluginReview"
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "403":
+        $ref: "../responses/common.yaml#/ConsoleForbidden"
+      "413":
+        $ref: "../responses/common.yaml#/AIPluginTooLarge"
+      "422":
+        description: "The file is no zip of a plugin (ai_plugin_invalid, the message says why)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
+pluginReview:
+  parameters:
+    - $ref: "../parameters/common.yaml#/ConsoleCSRF"
+    - $ref: "../parameters/common.yaml#/AIPluginReviewID"
+  get:
+    operationId: getAIPluginReview
+    x-capability: none
+    x-role: admin
+    x-uc: [UC-MOD-12]
+    summary: "A plugin kept for review, as it would be installed. Admins only."
+    tags: [console, internal]
+    security:
+      - consoleAuth: []
+    responses:
+      "200":
+        description: "Done."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/ai_settings.yaml#/AIPluginReview"
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "403":
+        $ref: "../responses/common.yaml#/ConsoleForbidden"
+      "404":
+        $ref: "../responses/common.yaml#/AIPluginReviewNotFound"
+  delete:
+    operationId: discardAIPluginReview
+    x-capability: none
+    x-role: admin
+    x-uc: [UC-MOD-12]
+    summary: "Discard a plugin review without installing it. Admins only."
+    tags: [console, internal]
+    security:
+      - consoleAuth: []
+    responses:
+      "204":
+        description: "Discarded."
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "403":
+        $ref: "../responses/common.yaml#/ConsoleForbidden"
+      "404":
+        $ref: "../responses/common.yaml#/AIPluginReviewNotFound"
+pluginReviewInstall:
+  parameters:
+    - $ref: "../parameters/common.yaml#/ConsoleCSRF"
+    - $ref: "../parameters/common.yaml#/AIPluginReviewID"
+  post:
+    operationId: installAIPlugin
+    x-capability: none
+    x-role: admin
+    x-uc: [UC-MOD-12]
+    summary: "Install a reviewed plugin for the org with the hosts, secrets, settings and context allowed. Admins only; each install is a console action."
+    description: >-
+      A plugin of a new name is on for no agent yet. One whose name is installed is replaced as a new version, on
+      for the same agents; a secret given with no value keeps the one it had. Its http and sse servers at https
+      become connectors it owns, connected at once; local (stdio) servers are not run. Its context reaches turns
+      only as accepted here. A new version counts from an agent's first turn in a conversation.
+    tags: [console, internal]
+    security:
+      - consoleAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../schemas/ai_settings.yaml#/AIPluginInstall"
+    responses:
+      "200":
+        description: "Installed."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/ai_settings.yaml#/AIPlugin"
+      "400":
+        $ref: "../responses/common.yaml#/BadRequest"
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "403":
+        $ref: "../responses/common.yaml#/ConsoleForbidden"
+      "404":
+        $ref: "../responses/common.yaml#/AIPluginReviewNotFound"
+      "409":
+        $ref: "../responses/common.yaml#/AIPluginConflict"
+      "422":
+        $ref: "../responses/common.yaml#/AIPluginChoicesInvalid"
+plugin:
+  parameters:
+    - $ref: "../parameters/common.yaml#/ConsoleCSRF"
+    - $ref: "../parameters/common.yaml#/AIPluginID"
+  get:
+    operationId: getAIPlugin
+    x-capability: none
+    x-role: admin
+    x-uc: [UC-MOD-12]
+    summary: "An installed plugin with its parts, servers and choices. Admins only."
+    tags: [console, internal]
+    security:
+      - consoleAuth: []
+    responses:
+      "200":
+        description: "Done."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/ai_settings.yaml#/AIPlugin"
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "403":
+        $ref: "../responses/common.yaml#/ConsoleForbidden"
+      "404":
+        $ref: "../responses/common.yaml#/AIPluginNotFound"
+  patch:
+    operationId: updateAIPlugin
+    x-capability: none
+    x-role: admin
+    x-uc: [UC-MOD-12]
+    summary: "Change an installed plugin's hosts, secrets, settings or accepted context. Admins only; each change is a console action."
+    description: >-
+      Each field given replaces the one it has. New secrets or settings connect its servers again. Turns that start
+      after the change use it.
+    tags: [console, internal]
+    security:
+      - consoleAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../schemas/ai_settings.yaml#/AIPluginPatch"
+    responses:
+      "200":
+        description: "Done."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/ai_settings.yaml#/AIPlugin"
+      "400":
+        $ref: "../responses/common.yaml#/BadRequest"
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "403":
+        $ref: "../responses/common.yaml#/ConsoleForbidden"
+      "404":
+        $ref: "../responses/common.yaml#/AIPluginNotFound"
+      "409":
+        $ref: "../responses/common.yaml#/AIPluginConflict"
+      "422":
+        $ref: "../responses/common.yaml#/AIPluginChoicesInvalid"
+  delete:
+    operationId: removeAIPlugin
+    x-capability: none
+    x-role: admin
+    x-uc: [UC-MOD-12]
+    summary: "Remove a plugin, with its connectors, from the org and every agent. Admins only; each removal is a console action."
+    description: "Conversations already started lose it from their next turn; its secrets are deleted."
+    tags: [console, internal]
+    security:
+      - consoleAuth: []
+    responses:
+      "204":
+        description: "Removed."
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "403":
+        $ref: "../responses/common.yaml#/ConsoleForbidden"
+      "404":
+        $ref: "../responses/common.yaml#/AIPluginNotFound"
+pluginAgent:
+  parameters:
+    - $ref: "../parameters/common.yaml#/ConsoleCSRF"
+    - $ref: "../parameters/common.yaml#/AIPluginID"
+    - name: agent_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  put:
+    operationId: enableAIPlugin
+    x-capability: none
+    x-role: admin
+    x-uc: [UC-MOD-12]
+    summary: "Turn a plugin on for a console agent. Admins only; each change is a console action."
+    description: >-
+      Its connectors reach the agent's turns that start after; its skills, context, hosts and secrets count from the
+      agent's first turn in a conversation. A plugin already on answers as it is.
+    tags: [console, internal]
+    security:
+      - consoleAuth: []
+    responses:
+      "200":
+        description: "Done."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/ai_settings.yaml#/AIPlugin"
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "403":
+        $ref: "../responses/common.yaml#/ConsoleForbidden"
+      "404":
+        description: "No such plugin (ai_plugin_not_found), or no such console agent (ai_agent_not_found)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
+  delete:
+    operationId: disableAIPlugin
+    x-capability: none
+    x-role: admin
+    x-uc: [UC-MOD-12]
+    summary: "Turn a plugin off for a console agent. Admins only; each change is a console action."
+    description: "Its conversations lose it from their next turn. A plugin already off answers as it is."
+    tags: [console, internal]
+    security:
+      - consoleAuth: []
+    responses:
+      "200":
+        description: "Done."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/ai_settings.yaml#/AIPlugin"
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "403":
+        $ref: "../responses/common.yaml#/ConsoleForbidden"
+      "404":
+        description: "No such plugin (ai_plugin_not_found), or no such console agent (ai_agent_not_found)."
         content:
           application/json:
             schema:
