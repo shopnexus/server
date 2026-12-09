@@ -77,25 +77,24 @@ func (d Draft) Listing() catalogdomain.ListingInput {
 // names the fields to check: on a listing, those set without the listing
 // stating them; on a draft, those the rules refused.
 type Import struct {
-	ID              uuid.UUID   `json:"id"`
-	AccountID       uuid.UUID   `json:"account_id"`
-	ListID          int64       `json:"list_id"`
-	OID             string      `json:"oid"`
-	State           ImportState `json:"state"`
-	ListingID       *uuid.UUID  `json:"listing_id,omitempty"`
-	Review          []string    `json:"review"`
-	MissingSpecKeys []string    `json:"missing_spec_keys"`
-	Reason          string      `json:"reason,omitempty"`
-	Draft           *Draft      `json:"draft,omitempty"`
-	AdPrice         int64       `json:"ad_price"`
-	AdGone          bool        `json:"ad_gone"`
-	UpdatedAt       time.Time   `json:"updated_at"`
+	ID        uuid.UUID   `json:"id"`
+	AccountID uuid.UUID   `json:"account_id"`
+	ListID    int64       `json:"list_id"`
+	OID       string      `json:"oid"`
+	State     ImportState `json:"state"`
+	ListingID *uuid.UUID  `json:"listing_id,omitempty"`
+	Review    []string    `json:"review"`
+	Reason    string      `json:"reason,omitempty"`
+	Draft     *Draft      `json:"draft,omitempty"`
+	AdPrice   int64       `json:"ad_price"`
+	AdGone    bool        `json:"ad_gone"`
+	UpdatedAt time.Time   `json:"updated_at"`
 }
 
 // NewImport starts an import.
 func NewImport(id, account uuid.UUID, listID int64, oid string, now time.Time) Import {
 	return Import{
-		ID: id, AccountID: account, ListID: listID, OID: oid, State: Importing, Review: []string{}, MissingSpecKeys: []string{},
+		ID: id, AccountID: account, ListID: listID, OID: oid, State: Importing, Review: []string{},
 		UpdatedAt: now,
 	}
 }
@@ -130,7 +129,7 @@ func (i *Import) DraftEnds() time.Time { return i.UpdatedAt.Add(DraftLife) }
 
 // Listed records the listing the import posted and the fields to review.
 func (i *Import) Listed(listing uuid.UUID, review []string, adPrice int64, now time.Time) {
-	i.State, i.ListingID, i.Review, i.MissingSpecKeys = Listed, &listing, append([]string{}, review...), []string{}
+	i.State, i.ListingID, i.Review = Listed, &listing, append([]string{}, review...)
 	i.Reason, i.Draft, i.AdPrice, i.UpdatedAt = "", nil, adPrice, now
 }
 
@@ -141,17 +140,14 @@ func (i *Import) Drafted(d Draft, refused *apperr.Error, adPrice int64, now time
 		review = append(review, f)
 	}
 	slices.Sort(review)
-	i.State, i.ListingID, i.Review, i.MissingSpecKeys = Drafted, nil, review, slices.Clone(refused.Details.MissingSpecKeys)
-	if i.MissingSpecKeys == nil {
-		i.MissingSpecKeys = []string{}
-	}
+	i.State, i.ListingID, i.Review = Drafted, nil, review
 	i.Reason, i.Draft, i.AdPrice, i.UpdatedAt = "", &d, adPrice, now
 }
 
 // Ended ends the import without a listing: skipped, which may start
 // again, or unsupported, which never does.
 func (i *Import) Ended(state ImportState, reason string, now time.Time) {
-	i.State, i.ListingID, i.Review, i.MissingSpecKeys = state, nil, []string{}, []string{}
+	i.State, i.ListingID, i.Review = state, nil, []string{}
 	i.Reason, i.Draft, i.UpdatedAt = reason, nil, now
 }
 

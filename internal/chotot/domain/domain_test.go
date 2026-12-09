@@ -125,11 +125,10 @@ func TestImportStates(t *testing.T) {
 	if imp.State != domain.Listed || *imp.ListingID != listing || imp.Review[0] != "condition" || !imp.Settled(now.Add(1000*time.Hour)) {
 		t.Fatalf("listed %+v", imp)
 	}
-	refused := catalogdomain.ErrInvalidListing.WithField("specs", apperr.MissingSpecs, "missing").
-		WithField("category_code", apperr.Required, "required").WithMissingSpecs([]string{"storage"})
+	refused := catalogdomain.ErrInvalidListing.WithField("price", apperr.Required, "required").
+		WithField("category_code", apperr.Required, "required")
 	imp.Drafted(domain.Draft{Title: "Máy"}, refused, 500_000, now)
-	if imp.State != domain.Drafted || imp.ListingID != nil || strings.Join(imp.Review, ",") != "category_code,specs" ||
-		imp.MissingSpecKeys[0] != "storage" || imp.Draft == nil {
+	if imp.State != domain.Drafted || imp.ListingID != nil || strings.Join(imp.Review, ",") != "category_code,price" || imp.Draft == nil {
 		t.Fatalf("draft %+v", imp)
 	}
 	if !imp.Settled(now.Add(domain.DraftLife-time.Second)) || imp.Settled(now.Add(domain.DraftLife)) {

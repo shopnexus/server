@@ -19,8 +19,7 @@ func NewCategories(db *pgxpool.Pool) Categories { return pgCategories{db} }
 func (s pgCategories) Tree(ctx context.Context, t locale.Tag) ([]domain.Category, error) {
 	rows, err := s.db.Query(ctx, `
 SELECT c.code, coalesce(c.parent_code, ''), coalesce(n.name, c.display_name),
-       coalesce((SELECT json_agg(json_build_object('key', s.key, 'name', coalesce(sn.name, s.display_name),
-                                           'required', s.key = ANY(c.required_spec_keys)) ORDER BY k.i)
+       coalesce((SELECT json_agg(json_build_object('key', s.key, 'name', coalesce(sn.name, s.display_name)) ORDER BY k.i)
                  FROM unnest(c.spec_keys) WITH ORDINALITY AS k (key, i) JOIN specs s ON s.key = k.key
                  LEFT JOIN spec_names sn ON sn.key = s.key AND sn.locale = @locale), '[]'),
        ARRAY(SELECT s.display_name FROM unnest(c.spec_keys) WITH ORDINALITY AS k (key, i)
@@ -44,8 +43,7 @@ func (s pgCategories) Leaf(ctx context.Context, code string) (bool, []domain.Spe
 	err := s.db.QueryRow(ctx, `
 SELECT coalesce((SELECT json_agg(json_build_object('key', s.key, 'names',
                     jsonb_build_object(@vi::text, s.display_name) ||
-                    coalesce((SELECT jsonb_object_agg(n.locale, n.name) FROM spec_names n WHERE n.key = s.key), '{}'),
-                    'required', s.key = ANY(c.required_spec_keys)) ORDER BY k.i)
+                    coalesce((SELECT jsonb_object_agg(n.locale, n.name) FROM spec_names n WHERE n.key = s.key), '{}')) ORDER BY k.i)
                  FROM unnest(c.spec_keys) WITH ORDINALITY AS k (key, i) JOIN specs s ON s.key = k.key), '[]')
 FROM categories c WHERE c.code = @code AND c.parent_code IS NOT NULL`,
 		pgx.StrictNamedArgs{"code": code, "vi": string(locale.Vietnamese)}).Scan(&specs)

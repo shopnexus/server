@@ -314,16 +314,11 @@ func (r *run) build(ctx context.Context, x row) (*catalogdomain.Listing, error) 
 	}
 	place := r.pl.places[x.Commune]
 	refsIn := catalogdomain.Refs{CategoryIsLeaf: true, CommuneExists: true, CommunePoint: catalogdomain.Point{Lat: place.Lat, Lng: place.Lng}}
-	// A pack's listing may lack a spec its category requires, so the refs
-	// hold the ones it names: those get their keys, and none is missing.
 	_, names, err := r.categories.Leaf(ctx, x.Category)
 	if err != nil {
 		return nil, fmt.Errorf("read the specs of %s: %w", x.Category, err)
 	}
-	keyed := catalogdomain.KeySpecs(in.Specs, names)
-	refsIn.Specs = slices.DeleteFunc(names, func(n catalogdomain.SpecNames) bool {
-		return !slices.ContainsFunc(keyed, func(s catalogdomain.Spec) bool { return s.Key == n.Key })
-	})
+	refsIn.Specs = names
 	l, err := catalogdomain.NewListing(x.id, seller, in, refsIn, x.CreatedAt)
 	if err != nil {
 		r.warnf("listing %s: %v", x.Key, err)

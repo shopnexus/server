@@ -193,7 +193,7 @@ type Service interface {
 	// from, with its category's display name; d's specs are keyed as
 	// KeySpecs keys them.
 	EmbeddingText(ctx context.Context, d domain.ListingInput) (string, error)
-	// KeySpecs gives specs the keys of the specs the category asks for that
+	// KeySpecs gives specs the keys of the specs the category suggests that
 	// they name, with those specs' Vietnamese names as labels, as a listing
 	// under the category stores them.
 	KeySpecs(ctx context.Context, categoryCode string, specs []domain.Spec) ([]domain.Spec, error)

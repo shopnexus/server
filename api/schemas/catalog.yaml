@@ -61,7 +61,7 @@ SpecInput:
   additionalProperties: false
   required: [value]
   description: |
-    A spec as a request sends it. A spec the category asks for goes by its
+    A spec as a request sends it. A spec the category suggests goes by its
     key from Category.specs, or by label alone, its name in any language
     the server writes, case aside; either way the listing stores the key. Any
     other label is a spec of the seller's own. A spec with neither key nor
@@ -84,7 +84,7 @@ Spec:
   properties:
     key:
       type: string
-      description: The key of a spec the category asks for; absent on a spec the seller named.
+      description: The key of a spec the category suggests; absent on a spec the seller named.
     label:
       type: string
       description: A keyed spec's name in the request's language, as "Hãng" or "Brand"; the seller's own label on the others.
@@ -289,7 +289,7 @@ Category:
       description: The name in the request's language, as "Điện thoại" or "Phones".
     specs:
       type: array
-      description: The specs a listing under it shows, in order; those marked required must have a value. Empty on a root and on "Khác".
+      description: The specs it suggests for a listing, in order; none is required. Empty on a root and on "Khác".
       items:
         $ref: "#/CategorySpec"
     spec_labels:
@@ -301,7 +301,7 @@ Category:
 CategorySpec:
   type: object
   additionalProperties: false
-  required: [key, name, required]
+  required: [key, name]
   properties:
     key:
       type: string
@@ -310,9 +310,6 @@ CategorySpec:
     name:
       type: string
       description: In the request's language, as "Hãng" or "Brand".
-    required:
-      type: boolean
-      description: True when a listing under the category must give this spec a value; the others are suggestions.
 CategoryGuessRequest:
   type: object
   additionalProperties: false

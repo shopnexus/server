@@ -128,7 +128,7 @@ ChototDraft:
 ChototImport:
   type: object
   additionalProperties: false
-  required: [list_id, state, listing_id, review, missing_spec_keys, reason, draft, updated_at]
+  required: [list_id, state, listing_id, review, reason, draft, updated_at]
   description: |
     What became of bringing one Chợ Tốt listing over. Each listing is
     brought over once per account: importing it again answers this.
@@ -139,8 +139,7 @@ ChototImport:
       them (condition, set to used), for the seller to check; it empties
       once the seller edits the listing.
     - draft: the listing rules refused to post it; review names the fields
-      to fill (from invalid_listing), and missing_spec_keys the specs the
-      category requires. draft holds what was filled. POST
+      to fill (from invalid_listing). draft holds what was filled. POST
       /v1/me/chotot/drafts/{list_id}/listing posts it, and DELETE
       /v1/me/chotot/drafts/{list_id} discards it.
     - skipped: not brought over this time; reason says why
@@ -163,10 +162,6 @@ ChototImport:
       items:
         type: string
       description: Field names of ListingInput.
-    missing_spec_keys:
-      type: array
-      items:
-        type: string
     reason:
       type: [string, "null"]
     draft:

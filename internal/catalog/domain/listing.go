@@ -79,7 +79,7 @@ type Photo struct {
 	Keys     PhotoKeys `json:"keys"`
 }
 
-// Spec is one of a listing's specs. Key names a spec the category asks for,
+// Spec is one of a listing's specs. Key names a spec the category suggests,
 // whose Vietnamese name is then the label; a spec the seller names has no
 // key and keeps their label.
 type Spec struct {
@@ -179,9 +179,6 @@ func (l *Listing) apply(d ListingInput, refs Refs, now time.Time) error {
 		}
 		keyed[s.Key] = true
 	}
-	if keys, labels := missingSpecs(refs.Specs, specs); len(keys) > 0 {
-		e = e.WithField("specs", apperr.MissingSpecs, "a value for "+strings.Join(labels, ", ")).WithMissingSpecs(keys)
-	}
 	if d.Spot != nil && Distance(*d.Spot, refs.CommunePoint) > MaxGPSKm {
 		e = e.WithField("gps", apperr.OutOfRange, "within 30 km of the commune")
 	}
@@ -228,17 +225,6 @@ func KeySpecs(specs []Spec, names []SpecNames) []Spec {
 		out[i] = s
 	}
 	return out
-}
-
-// missingSpecs are the keys and Vietnamese names of the required specs of
-// names that no spec of specs gives a value.
-func missingSpecs(names []SpecNames, specs []Spec) (keys, labels []string) {
-	for _, n := range names {
-		if n.Required && !slices.ContainsFunc(specs, func(s Spec) bool { return s.Key == n.Key && s.Value != "" }) {
-			keys, labels = append(keys, n.Key), append(labels, n.Names[locale.Vietnamese])
-		}
-	}
-	return keys, labels
 }
 
 func within(s string, maxRunes int) bool {

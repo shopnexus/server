@@ -104,16 +104,9 @@ func TestWithRetryAfterRoundsUp(t *testing.T) {
 	}
 }
 
-// A missing spec list is the error's own, and the codes of a length or a
-// count tell empty, short and long apart.
-func TestMissingSpecsAndLengths(t *testing.T) {
+// The codes of a length or a count tell empty, short and long apart.
+func TestLengths(t *testing.T) {
 	t.Parallel()
-	keys := []string{"color"}
-	got := apperr.New(apperr.KindInvalid, "invalid_listing", "x").WithMissingSpecs(keys)
-	keys[0] = "changed"
-	if d := got.Details; len(d.MissingSpecKeys) != 1 || d.MissingSpecKeys[0] != "color" {
-		t.Fatalf("missing specs %v", d.MissingSpecKeys)
-	}
 	for _, c := range []struct {
 		got, want apperr.FieldCode
 	}{

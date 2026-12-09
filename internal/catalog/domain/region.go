@@ -8,26 +8,23 @@ type Category struct {
 	Code        string `json:"code"`
 	ParentCode  string `json:"parent_code,omitempty"`
 	DisplayName string `json:"display_name"`
-	// Specs are the specs a listing under it shows, in order; none on a root
-	// or a "Khác". The required ones must have a value.
+	// Specs are the specs a listing under it suggests, in order; none on a
+	// root or a "Khác". None is required.
 	Specs []CategorySpec `json:"specs"`
 	// SpecLabels are the specs' Vietnamese names, for older apps.
 	SpecLabels []string `json:"spec_labels"`
 }
 
-// CategorySpec is a spec a category suggests, named in one language;
-// Required ones must have a value.
+// CategorySpec is a spec a category suggests, named in one language.
 type CategorySpec struct {
-	Key      string `json:"key"`
-	Name     string `json:"name"`
-	Required bool   `json:"required"`
+	Key  string `json:"key"`
+	Name string `json:"name"`
 }
 
 // SpecNames is a spec a category suggests, named in every language.
 type SpecNames struct {
-	Key      string                `json:"key"`
-	Names    map[locale.Tag]string `json:"names"`
-	Required bool                  `json:"required"`
+	Key   string                `json:"key"`
+	Names map[locale.Tag]string `json:"names"`
 }
 
 // Province is a province or centrally governed city.

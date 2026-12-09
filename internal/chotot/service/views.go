@@ -44,14 +44,13 @@ type DraftView struct {
 
 // ImportView is the ChototImport schema.
 type ImportView struct {
-	ListID          int64              `json:"list_id"`
-	State           domain.ImportState `json:"state"`
-	ListingID       *uuid.UUID         `json:"listing_id"`
-	Review          []string           `json:"review"`
-	MissingSpecKeys []string           `json:"missing_spec_keys"`
-	Reason          *string            `json:"reason"`
-	Draft           *DraftView         `json:"draft"`
-	UpdatedAt       time.Time          `json:"updated_at"`
+	ListID    int64              `json:"list_id"`
+	State     domain.ImportState `json:"state"`
+	ListingID *uuid.UUID         `json:"listing_id"`
+	Review    []string           `json:"review"`
+	Reason    *string            `json:"reason"`
+	Draft     *DraftView         `json:"draft"`
+	UpdatedAt time.Time          `json:"updated_at"`
 }
 
 // ImportListView is the ChototImportList schema.
@@ -142,7 +141,7 @@ func (d Deps) importViews(ctx context.Context, account uuid.UUID, imps []domain.
 	for k := range imps {
 		i := &imps[k]
 		out[k] = ImportView{
-			ListID: i.ListID, State: i.State, ListingID: i.ListingID, Review: i.Review, MissingSpecKeys: i.MissingSpecKeys,
+			ListID: i.ListID, State: i.State, ListingID: i.ListingID, Review: i.Review,
 			Reason: nonEmpty(i.Reason), UpdatedAt: i.UpdatedAt,
 		}
 		if !i.WaitsAsDraft(now) {

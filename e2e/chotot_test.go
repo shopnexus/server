@@ -32,13 +32,12 @@ type chototLink struct {
 }
 
 type chototImport struct {
-	ListID          int64    `json:"list_id"`
-	State           string   `json:"state"`
-	ListingID       *string  `json:"listing_id"`
-	Review          []string `json:"review"`
-	MissingSpecKeys []string `json:"missing_spec_keys"`
-	Reason          *string  `json:"reason"`
-	Draft           *struct {
+	ListID    int64    `json:"list_id"`
+	State     string   `json:"state"`
+	ListingID *string  `json:"listing_id"`
+	Review    []string `json:"review"`
+	Reason    *string  `json:"reason"`
+	Draft     *struct {
 		Title       string `json:"title"`
 		Price       *int64 `json:"price"`
 		Description string `json:"description"`

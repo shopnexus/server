@@ -325,7 +325,7 @@ chototDraftListing:
             schema:
               $ref: "../schemas/error.yaml#/Error"
       "422":
-        description: "A field breaks a rule (invalid_listing, with fields and details.missing_spec_keys), or an upload is not the caller's or already used (invalid_upload)."
+        description: "A field breaks a rule (invalid_listing, with fields), or an upload is not the caller's or already used (invalid_upload)."
         content:
           application/json:
             schema:

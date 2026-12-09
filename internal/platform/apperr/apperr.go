@@ -7,7 +7,6 @@ import (
 	"errors"
 	"maps"
 	"math"
-	"slices"
 	"time"
 	"uuid"
 )
@@ -50,20 +49,19 @@ type Error struct {
 type FieldCode string
 
 const (
-	Required     FieldCode = "required"      // absent or empty
-	TooShort     FieldCode = "too_short"     // text under its least length
-	TooLong      FieldCode = "too_long"      // text over its most length
-	TooFew       FieldCode = "too_few"       // a list under its least count
-	TooMany      FieldCode = "too_many"      // a list over its most count
-	OutOfRange   FieldCode = "out_of_range"  // a number or a time outside its bounds
-	OffStep      FieldCode = "off_step"      // an amount between two steps
-	Invalid      FieldCode = "invalid"       // the wrong type or format
-	NotAllowed   FieldCode = "not_allowed"   // a value the field does not take here
-	Unknown      FieldCode = "unknown"       // names nothing that exists
-	Duplicate    FieldCode = "duplicate"     // a list holds an item twice
-	OneOf        FieldCode = "one_of"        // takes exactly one of several fields
-	MissingSpecs FieldCode = "missing_specs" // specs the category requires; details.missing_spec_keys
-	InUse        FieldCode = "in_use"        // something else still uses it
+	Required   FieldCode = "required"     // absent or empty
+	TooShort   FieldCode = "too_short"    // text under its least length
+	TooLong    FieldCode = "too_long"     // text over its most length
+	TooFew     FieldCode = "too_few"      // a list under its least count
+	TooMany    FieldCode = "too_many"     // a list over its most count
+	OutOfRange FieldCode = "out_of_range" // a number or a time outside its bounds
+	OffStep    FieldCode = "off_step"     // an amount between two steps
+	Invalid    FieldCode = "invalid"      // the wrong type or format
+	NotAllowed FieldCode = "not_allowed"  // a value the field does not take here
+	Unknown    FieldCode = "unknown"      // names nothing that exists
+	Duplicate  FieldCode = "duplicate"    // a list holds an item twice
+	OneOf      FieldCode = "one_of"       // takes exactly one of several fields
+	InUse      FieldCode = "in_use"       // something else still uses it
 )
 
 // Length is the code of a text of n characters outside min to max: empty,
@@ -102,8 +100,6 @@ type Details struct {
 	RetryAfter   *int    `json:"retry_after,omitempty"`   // seconds
 	AttemptsLeft *int    `json:"attempts_left,omitempty"` // guesses a code still takes
 	Reason       *string `json:"reason,omitempty"`        // a carrier's words
-	// MissingSpecKeys are the keys of the specs a listing lacks.
-	MissingSpecKeys []string `json:"missing_spec_keys,omitempty"`
 	// Profile is the profile on another site that the server read.
 	Profile *Profile `json:"profile,omitempty"`
 	// BoostID is the boost that runs on a listing.
@@ -195,14 +191,6 @@ func (e *Error) WithRetryAfter(wait time.Duration) *Error {
 func (e *Error) WithAttemptsLeft(n int) *Error {
 	c := *e
 	c.Details.AttemptsLeft = &n
-	return &c
-}
-
-// WithMissingSpecs returns a copy of e whose missing_spec_keys detail is
-// keys.
-func (e *Error) WithMissingSpecs(keys []string) *Error {
-	c := *e
-	c.Details.MissingSpecKeys = slices.Clone(keys)
 	return &c
 }
 

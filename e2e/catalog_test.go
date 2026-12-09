@@ -230,14 +230,6 @@ func TestPostListingRefusals(t *testing.T) {
 	if e := errorOf(t, res); res.Status == 422 && (e.Fields["price"] == "" || e.FieldCodes["price"] != "out_of_range") {
 		t.Errorf("no price field: %s", res.Body)
 	}
-	// Only a required spec is missing: an iPhone needs its model and storage.
-	unfilled := draftWith(upload(t, token, photo))
-	unfilled["category_code"], unfilled["specs"] = "phones.iphone", []map[string]string{{"label": "Dòng máy", "value": "iPhone 13"}}
-	res = post(unfilled, bearer(token))
-	if e := errorOf(t, res); res.Status != 422 || e.FieldCodes["specs"] != "missing_specs" ||
-		fmt.Sprint(e.Details["missing_spec_keys"]) != "[storage]" || e.Details["missing_specs"] != nil {
-		t.Errorf("missing specs: %d %s", res.Status, res.Body)
-	}
 	other, _ := newAccount(t)
 	check(t, "another account's upload", post(draftWith(upload(t, other.AccessToken, photo)), bearer(token)),
 		422, "invalid_upload")
@@ -399,30 +391,29 @@ FROM listings, jsonb_array_elements(specs) WITH ORDINALITY AS s (e, i) WHERE id 
 			t.Errorf("%s: in English %+v", name, en.Specs)
 		}
 	}
+	// Every spec is a suggestion: an iPhone with its model alone posts.
 	body := draftWith(upload(t, token, photoWithGPS(t)))
 	body["category_code"] = "phones.iphone"
-	body["specs"] = []map[string]string{{"key": "model", "value": "iPhone 13"}, {"key": "frame_size", "value": "26 inch"}}
+	body["specs"] = []map[string]string{{"key": "model", "value": "iPhone 13"}}
+	expect[specListing](t, call(t, "POST", "/v1/listings", body, bearer(token), newKey()), http.StatusCreated)
+	body = draftWith(upload(t, token, photoWithGPS(t)))
+	body["specs"] = []map[string]string{{"key": "brand", "value": "Asama"}, {"key": "color", "value": "Đỏ"}}
 	res := call(t, "POST", "/v1/listings", body, bearer(token), newKey())
-	if e := errorOf(t, res); res.Status != 422 || e.FieldCodes["specs"] != "missing_specs" ||
-		fmt.Sprint(e.Details["missing_spec_keys"]) != "[storage]" {
-		t.Errorf("a key the category lacks and missing specs: %d %s", res.Status, res.Body)
+	if e := errorOf(t, res); res.Status != 422 || e.FieldCodes["specs"] != "unknown" || e.Details != nil {
+		t.Errorf("a key the category lacks: %d %s", res.Status, res.Body)
 	}
 	type category struct {
 		Code  string `json:"code"`
 		Specs []struct {
-			Key      string `json:"key"`
-			Name     string `json:"name"`
-			Required bool   `json:"required"`
+			Key  string `json:"key"`
+			Name string `json:"name"`
 		} `json:"specs"`
 		SpecLabels []string `json:"spec_labels"`
 	}
 	for _, c := range expect[page[category]](t, call(t, "GET", "/v1/categories", nil, english), 200).Items {
-		if c.Code == "vehicles.bicycle" && (fmt.Sprint(c.Specs) != "[{brand Brand false} {vehicle_type Vehicle type false} {frame_size Frame size false}]" ||
+		if c.Code == "vehicles.bicycle" && (fmt.Sprint(c.Specs) != "[{brand Brand} {vehicle_type Vehicle type} {frame_size Frame size}]" ||
 			fmt.Sprint(c.SpecLabels) != "[Hãng Loại xe Cỡ khung]") {
 			t.Errorf("bicycle specs in English: %+v", c)
-		}
-		if c.Code == "phones.iphone" && fmt.Sprint(c.Specs) != "[{model Model true} {storage Storage true} {color Color false} {battery Battery false}]" {
-			t.Errorf("iphone specs in English: %+v", c)
 		}
 	}
 }

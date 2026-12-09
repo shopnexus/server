@@ -21,12 +21,12 @@ type pgImports struct{ db *pgxpool.Pool }
 func NewImports(db *pgxpool.Pool) Imports { return pgImports{db} }
 
 // importColumns are an Import's columns in its field order.
-const importColumns = `id, account_id, list_id, oid, import_state, listing_id, review, missing_spec_keys,
+const importColumns = `id, account_id, list_id, oid, import_state, listing_id, review,
 coalesce(reason, ''), draft, ad_price, ad_gone, updated_at`
 
 func scanImport(row pgx.Row) (domain.Import, error) {
 	var i domain.Import
-	err := row.Scan(&i.ID, &i.AccountID, &i.ListID, &i.OID, &i.State, &i.ListingID, &i.Review, &i.MissingSpecKeys,
+	err := row.Scan(&i.ID, &i.AccountID, &i.ListID, &i.OID, &i.State, &i.ListingID, &i.Review,
 		&i.Reason, &i.Draft, &i.AdPrice, &i.AdGone, &i.UpdatedAt)
 	return i, err //nolint:wrapcheck // the caller wraps
 }
@@ -46,7 +46,7 @@ func collectImports(rows pgx.Rows, err error) ([]domain.Import, error) {
 func importArgs(imp domain.Import) pgx.StrictNamedArgs {
 	return pgx.StrictNamedArgs{
 		"id": imp.ID, "account": imp.AccountID, "list_id": imp.ListID, "oid": imp.OID, "state": imp.State,
-		"listing": imp.ListingID, "review": imp.Review, "missing": imp.MissingSpecKeys, "reason": imp.Reason,
+		"listing": imp.ListingID, "review": imp.Review, "reason": imp.Reason,
 		"draft": imp.Draft, "ad_price": imp.AdPrice, "ad_gone": imp.AdGone, "updated_at": imp.UpdatedAt,
 	}
 }
@@ -86,12 +86,12 @@ WHERE account_id = @account AND list_id = ANY(@ids)`, pgx.StrictNamedArgs{"accou
 				continue
 			}
 			if _, err = tx.Exec(ctx, `INSERT INTO chotot_imports (id, account_id, list_id, oid, import_state, listing_id,
-    review, missing_spec_keys, reason, draft, ad_price, ad_gone, updated_at)
-VALUES (@id, @account, @list_id, @oid, @state, @listing, @review, @missing, NULLIF(@reason, ''), @draft, @ad_price,
+    review, reason, draft, ad_price, ad_gone, updated_at)
+VALUES (@id, @account, @list_id, @oid, @state, @listing, @review, NULLIF(@reason, ''), @draft, @ad_price,
     @ad_gone, @updated_at)
 ON CONFLICT (account_id, list_id) DO UPDATE SET id = excluded.id, oid = excluded.oid,
     import_state = excluded.import_state, listing_id = excluded.listing_id, review = excluded.review,
-    missing_spec_keys = excluded.missing_spec_keys, reason = excluded.reason, draft = excluded.draft,
+    reason = excluded.reason, draft = excluded.draft,
     ad_price = excluded.ad_price, ad_gone = excluded.ad_gone, updated_at = excluded.updated_at`,
 				importArgs(imp)); err != nil {
 				return err //nolint:wrapcheck // wrapped below
@@ -113,7 +113,7 @@ func (s pgImports) Save(ctx context.Context, imp domain.Import, from domain.Impo
 	args := importArgs(imp)
 	args["from"] = from
 	tag, err := s.db.Exec(ctx, `UPDATE chotot_imports SET import_state = @state, listing_id = @listing, review = @review,
-    missing_spec_keys = @missing, reason = NULLIF(@reason, ''), draft = @draft, ad_price = @ad_price,
+    reason = NULLIF(@reason, ''), draft = @draft, ad_price = @ad_price,
     ad_gone = @ad_gone, updated_at = @updated_at
 WHERE id = @id AND import_state = @from
     AND account_id = @account AND list_id = @list_id AND oid = @oid`, args)
