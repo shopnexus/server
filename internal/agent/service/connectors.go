@@ -165,7 +165,9 @@ func (s *Agent) UpdateConnector(ctx context.Context, caller authn.ConsoleMember,
 	details := map[string]any{"name": c.Name}
 	reconnect := false
 	if in.Name != nil {
-		c.Name = strings.TrimSpace(*in.Name)
+		if c.Name = strings.TrimSpace(*in.Name); c.Name == "" {
+			return ConnectorView{}, domain.ErrConnectorInvalid.WithField("name", apperr.Required, "the name is blank")
+		}
 		details["name"] = c.Name
 	}
 	if in.URL != nil && *in.URL != c.URL {
