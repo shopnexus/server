@@ -289,7 +289,7 @@ Category:
       description: The name in the request's language, as "Điện thoại" or "Phones".
     specs:
       type: array
-      description: The specs a listing under it must fill, in order. Empty on a root and on "Khác".
+      description: The specs a listing under it shows, in order; those marked required must have a value. Empty on a root and on "Khác".
       items:
         $ref: "#/CategorySpec"
     spec_labels:
@@ -301,7 +301,7 @@ Category:
 CategorySpec:
   type: object
   additionalProperties: false
-  required: [key, name]
+  required: [key, name, required]
   properties:
     key:
       type: string
@@ -310,6 +310,9 @@ CategorySpec:
     name:
       type: string
       description: In the request's language, as "Hãng" or "Brand".
+    required:
+      type: boolean
+      description: True when a listing under the category must give this spec a value; the others are suggestions.
 CategoryGuessRequest:
   type: object
   additionalProperties: false

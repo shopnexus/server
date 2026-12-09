@@ -314,7 +314,7 @@ func (r *run) build(ctx context.Context, x row) (*catalogdomain.Listing, error) 
 	}
 	place := r.pl.places[x.Commune]
 	refsIn := catalogdomain.Refs{CategoryIsLeaf: true, CommuneExists: true, CommunePoint: catalogdomain.Point{Lat: place.Lat, Lng: place.Lng}}
-	// A pack's listing may lack a spec its category asks for, so the refs
+	// A pack's listing may lack a spec its category requires, so the refs
 	// hold the ones it names: those get their keys, and none is missing.
 	_, names, err := r.categories.Leaf(ctx, x.Category)
 	if err != nil {

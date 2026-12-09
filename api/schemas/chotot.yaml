@@ -140,7 +140,7 @@ ChototImport:
       once the seller edits the listing.
     - draft: the listing rules refused to post it; review names the fields
       to fill (from invalid_listing), and missing_spec_keys the specs the
-      category asks for. draft holds what was filled. POST
+      category requires. draft holds what was filled. POST
       /v1/me/chotot/drafts/{list_id}/listing posts it, and DELETE
       /v1/me/chotot/drafts/{list_id} discards it.
     - skipped: not brought over this time; reason says why

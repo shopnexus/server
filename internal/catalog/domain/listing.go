@@ -108,7 +108,7 @@ type ListingInput struct {
 // listing input.
 type Refs struct {
 	CategoryIsLeaf bool
-	// Specs are the specs the category asks for.
+	// Specs are the specs the category suggests.
 	Specs         []SpecNames
 	CommuneExists bool
 	CommunePoint  Point // the chosen commune's point
@@ -230,11 +230,11 @@ func KeySpecs(specs []Spec, names []SpecNames) []Spec {
 	return out
 }
 
-// missingSpecs are the keys and Vietnamese names of the specs of names that
-// no spec of specs gives a value.
+// missingSpecs are the keys and Vietnamese names of the required specs of
+// names that no spec of specs gives a value.
 func missingSpecs(names []SpecNames, specs []Spec) (keys, labels []string) {
 	for _, n := range names {
-		if !slices.ContainsFunc(specs, func(s Spec) bool { return s.Key == n.Key && s.Value != "" }) {
+		if n.Required && !slices.ContainsFunc(specs, func(s Spec) bool { return s.Key == n.Key && s.Value != "" }) {
 			keys, labels = append(keys, n.Key), append(labels, n.Names[locale.Vietnamese])
 		}
 	}

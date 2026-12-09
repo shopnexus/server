@@ -56,7 +56,7 @@ Error:
               minItems: 1
               items:
                 type: string
-              description: The keys of the specs the listing's category asks for that it lacks, in the category's order, sent with invalid_listing when field_codes.specs is missing_specs.
+              description: The keys of the specs the listing's category requires that it lacks, in the category's order, sent with invalid_listing when field_codes.specs is missing_specs.
             profile:
               type: object
               additionalProperties: false

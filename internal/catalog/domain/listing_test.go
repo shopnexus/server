@@ -419,14 +419,19 @@ func TestPublishedTellsTheFirst(t *testing.T) {
 	}
 }
 
-// storage and color are two specs a category asks for.
-var storage, color = domain.SpecNames{Key: "storage", Names: map[locale.Tag]string{locale.Vietnamese: "Dung lượng", locale.English: "Storage"}},
-	domain.SpecNames{Key: "color", Names: map[locale.Tag]string{locale.Vietnamese: "Màu", locale.English: "Color"}}
+// storage, color and battery are specs a category suggests; color and
+// battery are required.
+var storage, color, battery = domain.SpecNames{Key: "storage", Names: map[locale.Tag]string{locale.Vietnamese: "Dung lượng", locale.English: "Storage"}},
+	domain.SpecNames{Key: "color", Names: map[locale.Tag]string{locale.Vietnamese: "Màu", locale.English: "Color"}, Required: true},
+	domain.SpecNames{Key: "battery", Names: map[locale.Tag]string{locale.Vietnamese: "Pin", locale.English: "Battery"}, Required: true}
 
 func TestCategorySpecsRequired(t *testing.T) {
 	t.Parallel()
-	refs := domain.Refs{CategoryIsLeaf: true, CommuneExists: true, Specs: []domain.SpecNames{storage, color}}
-	_, err := domain.NewListing(uuid.NewV7(), uuid.NewV7(), draft(), refs, now)
+	refs := domain.Refs{CategoryIsLeaf: true, CommuneExists: true, Specs: []domain.SpecNames{storage, color, battery}}
+	// Only the required specs a listing lacks are missing.
+	d := draft()
+	d.Specs = []domain.Spec{{Key: "battery", Value: "90%"}}
+	_, err := domain.NewListing(uuid.NewV7(), uuid.NewV7(), d, refs, now)
 	var e *apperr.Error
 	if !errors.As(err, &e) || !strings.Contains(e.Fields["specs"], "Màu") || strings.Contains(e.Fields["specs"], "Dung lượng") {
 		t.Fatalf("missing Màu: %v", err)
@@ -434,6 +439,7 @@ func TestCategorySpecsRequired(t *testing.T) {
 	if e.FieldCodes["specs"] != apperr.MissingSpecs || !slices.Equal(e.Details.MissingSpecKeys, []string{"color"}) {
 		t.Fatalf("code %q, details %+v", e.FieldCodes["specs"], e.Details)
 	}
+	refs.Specs = []domain.SpecNames{storage, color}
 	// A spec by key, by its Vietnamese or English name (case aside), or
 	// one the seller names, stores the same keys and the Vietnamese names.
 	want := []domain.Spec{{Key: "storage", Label: "Dung lượng", Value: "128GB"}, {Key: "color", Label: "Màu", Value: "Trắng"}, {Label: "Hộp", Value: "Còn"}}

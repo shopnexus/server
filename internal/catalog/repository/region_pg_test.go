@@ -2,6 +2,7 @@ package repository_test
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"testing"
 
@@ -63,7 +64,8 @@ func TestCategories(t *testing.T) {
 		}
 	}
 	if _, specs, leafErr := s.Leaf(ctx, "phones.iphone"); leafErr != nil || len(specs) != 4 || specs[0].Key != "model" ||
-		specs[0].Names[locale.Vietnamese] != "Dòng máy" || specs[0].Names[locale.English] != "Model" {
+		specs[0].Names[locale.Vietnamese] != "Dòng máy" || specs[0].Names[locale.English] != "Model" ||
+		!specs[0].Required || !specs[1].Required || specs[2].Required || specs[3].Required {
 		t.Errorf("iphone specs %v, %v", specs, leafErr)
 	}
 	// spec_labels, which the release before reads, names the keys in
@@ -109,7 +111,7 @@ LEFT JOIN category_names n ON n.code = c.code AND n.locale = @locale WHERE n.cod
 	if err != nil || len(en) != len(tree) {
 		t.Fatalf("%d English categories, %v", len(en), err)
 	}
-	names := map[string]string{}
+	names, required := map[string]string{}, map[string][]string{}
 	for i, c := range en {
 		if c.Code != tree[i].Code || !slices.Equal(c.SpecLabels, tree[i].SpecLabels) || len(c.Specs) != len(tree[i].Specs) {
 			t.Errorf("%d: %s, want %s", i, c.Code, tree[i].Code)
@@ -120,6 +122,15 @@ LEFT JOIN category_names n ON n.code = c.code AND n.locale = @locale WHERE n.cod
 				t.Errorf("%s: spec %d %s, want %s", c.Code, j, sp.Key, tree[i].Specs[j].Key)
 			}
 			names[c.Code+"/"+sp.Key] = sp.Name
+			if sp.Required {
+				required[c.Code] = append(required[c.Code], sp.Key)
+			}
+		}
+	}
+	// A few categories require a spec or two; most require none.
+	for code, want := range map[string]string{"phones.iphone": "[model storage]", "laptop.monitor": "[screen_size]", "vehicles.bicycle": "[]"} {
+		if got := fmt.Sprint(required[code]); got != want {
+			t.Errorf("%s requires %s, want %s", code, got, want)
 		}
 	}
 	for code, want := range map[string]string{"phones.iphone/color": "Color", "laptop.monitor/screen_size": "Screen size", "furniture.bed/dimensions": "Dimensions"} {
