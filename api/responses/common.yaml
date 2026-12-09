@@ -216,7 +216,7 @@ AIPluginConflict:
         $ref: "../schemas/error.yaml#/Error"
 AIPluginChoicesInvalid:
   description: >-
-    A choice is refused (ai_plugin_install_invalid, field_codes say which): a host that is no host name, a secret name that is not capitals, digits and _, a value under 8 B or over 4 KB, a setting the plugin lacks or a sensitive one, or context the plugin lacks or past a turn's context.
+    A choice is refused (ai_plugin_install_invalid, field_codes say which): a host that is no host name, a secret name that is not capitals, digits and _, a value under 8 B or over 4 KB, a setting the plugin lacks or a sensitive one, or context the plugin lacks or past a turn's context. Or an agent with the plugin on would pass its skill list with its skills (ai_skill_list_full), or a turn's context with its other plugins (ai_plugin_context_full).
   content:
     application/json:
       schema:

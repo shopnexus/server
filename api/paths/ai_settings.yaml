@@ -684,7 +684,9 @@ skillUploadInstall:
             schema:
               $ref: "../schemas/error.yaml#/Error"
       "422":
-        description: "The new version's line would put an agent that has the skill on past its skill list (ai_skill_list_full)."
+        description: >-
+          The new version's line would put an agent that has the skill on past its skill list, its plugins' skills too
+          (ai_skill_list_full).
         content:
           application/json:
             schema:
@@ -756,7 +758,7 @@ skillAgent:
             schema:
               $ref: "../schemas/error.yaml#/Error"
       "422":
-        description: "The agent's skill list would go past catalog_max_bytes (ai_skill_list_full)."
+        description: "The agent's skill list, its plugins' skills too, would go past catalog_max_bytes (ai_skill_list_full)."
         content:
           application/json:
             schema:
@@ -1525,6 +1527,14 @@ pluginAgent:
         $ref: "../responses/common.yaml#/ConsoleForbidden"
       "404":
         description: "No such plugin (ai_plugin_not_found), or no such console agent (ai_agent_not_found)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
+      "422":
+        description: >-
+          The plugin's skills with the agent's skills and other plugins would pass its skill list (ai_skill_list_full),
+          or its accepted context with the other plugins' would pass a turn's (ai_plugin_context_full).
         content:
           application/json:
             schema:

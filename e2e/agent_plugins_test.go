@@ -192,8 +192,11 @@ func pluginRepo(name, mcp, sha string) stubRepo {
 		".claude-plugin/marketplace.json": `{"name": "acme", "plugins": [
   {"name": "` + name + `", "source": "./plugins/tickets", "description": "Ticket tools."},
   {"name": "elsewhere", "source": {"source": "url", "url": "https://gitlab.com/acme/x.git", "sha": "` + sha + `"}},
-  {"name": "big", "source": "./plugins/big"}
+  {"name": "big", "source": "./plugins/big"},
+  {"name": "styles-` + strings.TrimPrefix(name, "tickets-") + `", "source": "./plugins/styles"}
 ]}`,
+		"plugins/styles/.claude-plugin/plugin.json":  `{"name": "styles-` + strings.TrimPrefix(name, "tickets-") + `", "version": "1"}`,
+		"plugins/styles/output-styles/long.md":       "---\nname: Long\ndescription: Long answers.\n---\n" + strings.Repeat("a", 8180) + "\n",
 		"plugins/tickets/.claude-plugin/plugin.json": `{"name": "` + name + `", "version": "1.0.0", "description": "Ticket tools."}`,
 		"plugins/tickets/skills/triage/SKILL.md":     "---\nname: triage\ndescription: Sorts new tickets by urgency.\n---\nSort the open tickets.\n",
 		"plugins/tickets/commands/close.md":          "---\ndescription: Close a ticket\n---\nClose the ticket the member names.\n",
@@ -262,7 +265,7 @@ func TestConsoleAgentPlugins(t *testing.T) {
 	check(t, "GitHub down", consoleCall(t, minh, "POST", marketplaces, map[string]any{"repo": repo}), 503, "ai_github_unavailable")
 	githubStub.setDown(false)
 	mk := expect[aiMarketplace](t, consoleCall(t, minh, "POST", marketplaces, map[string]any{"repo": "https://github.com/" + strings.ToUpper(repo)}), 201)
-	if mk.Repo != repo || mk.Name != "acme" || mk.Commit != sha || mk.Plugins != 3 {
+	if mk.Repo != repo || mk.Name != "acme" || mk.Commit != sha || mk.Plugins != 4 {
 		t.Fatalf("the marketplace %+v", mk)
 	}
 	check(t, "a marketplace twice", consoleCall(t, minh, "POST", marketplaces, map[string]any{"repo": repo}), 409, "ai_marketplace_taken")
@@ -276,7 +279,7 @@ func TestConsoleAgentPlugins(t *testing.T) {
 		Installable bool   `json:"installable"`
 		Why         string `json:"why"`
 	}]](t, consoleCall(t, minh, "GET", one+"/plugins", nil), 200)
-	if len(entries.Items) != 3 || !entries.Items[0].Installable || entries.Items[1].Installable || entries.Items[1].Why == "" {
+	if len(entries.Items) != 4 || !entries.Items[0].Installable || entries.Items[1].Installable || entries.Items[1].Why == "" {
 		t.Fatalf("the entries %+v", entries.Items)
 	}
 	check(t, "the plugins of no marketplace", consoleCall(t, minh, "GET", marketplaces+"/"+some+"/plugins", nil), 404, "ai_marketplace_not_found")
@@ -454,6 +457,15 @@ func TestConsoleAgentPlugins(t *testing.T) {
 	}
 	expect[agentTurnState](t, control(t, lan, started.TurnID, "stop", nil), 202)
 	waitTurn(t, lan, started.TurnID)
+
+	// A plugin whose context, with the agent's other plugins', passes a
+	// turn's is refused.
+	rs := expect[aiPluginReview](t, consoleCall(t, minh, "POST", reviews, map[string]any{"marketplace_id": mk.ID, "plugin": "styles-" + suffix}), 201)
+	styles := expect[aiPlugin](t, consoleCall(t, minh, "POST", reviews+"/"+rs.ID+"/install", map[string]any{
+		"context": []string{"output-styles/long.md"},
+	}), 200)
+	check(t, "context past a turn's", consoleCall(t, minh, "PUT", plugins+"/"+styles.ID+"/agents/"+agent.ID, nil), 422, "ai_plugin_context_full")
+	expectStatus(t, consoleCall(t, minh, "DELETE", plugins+"/"+styles.ID, nil), 204)
 
 	// A new version keeps the secret given before.
 	r2 := expect[aiPluginReview](t, consoleCall(t, minh, "POST", reviews, map[string]any{"marketplace_id": mk.ID, "plugin": name}), 201)
