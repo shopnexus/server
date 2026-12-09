@@ -91,6 +91,14 @@ func (h *Handler) Register(r *httpx.Router, moderator, admin func(http.Handler) 
 	adm("DELETE /v1/console/settings/skills/{id}", h.RemoveSkill)
 	adm("PUT /v1/console/settings/skills/{id}/agents/{agent_id}", h.EnableSkill)
 	adm("DELETE /v1/console/settings/skills/{id}/agents/{agent_id}", h.DisableSkill)
+	adm("GET /v1/console/settings/connectors", h.ListConnectors)
+	adm("POST /v1/console/settings/connectors", h.CreateConnector)
+	adm("GET /v1/console/settings/connectors/{id}", h.GetConnector)
+	adm("PATCH /v1/console/settings/connectors/{id}", h.UpdateConnector)
+	adm("DELETE /v1/console/settings/connectors/{id}", h.DeleteConnector)
+	adm("POST /v1/console/settings/connectors/{id}/refresh", h.RefreshConnector)
+	adm("PUT /v1/console/settings/connectors/{id}/agents/{agent_id}", h.EnableConnector)
+	adm("DELETE /v1/console/settings/connectors/{id}/agents/{agent_id}", h.DisableConnector)
 }
 
 // items is a list response, {items}.

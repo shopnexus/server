@@ -303,7 +303,7 @@ func (s *Agent) decisions(ctx context.Context, conversation uuid.UUID) ([]api.De
 	out := make([]api.Decision, 0, len(list))
 	for i := range list {
 		ids = append(ids, list[i].ID)
-		out = append(out, decisionOf(list[i]))
+		out = append(out, s.decisionOf(ctx, list[i]))
 	}
 	return out, ids, nil
 }

@@ -174,15 +174,30 @@ type Approval struct {
 	// for a row from before they were kept.
 	CallID    string
 	CallInput json.RawMessage
+	// Kind is api or mcp. An mcp row's CallSource is its connector's
+	// source; ConnectorID and ConnectorName are nil once it is removed.
+	Kind              string
+	ConnectorID       *uuid.UUID
+	ConnectorName     *string
+	CallSource        string
+	ResultAttachments []ResultFile
+}
+
+// ResultFile is a file an approved call returned, kept as an object.
+type ResultFile struct {
+	Name   string `json:"name"`
+	Key    string `json:"key"`
+	Digest string `json:"digest"`
 }
 
 // Decision is what a member decided on a pending approval.
 type Decision struct {
-	Status       string
-	By           uuid.UUID
-	At           time.Time
-	ResultStatus *int
-	ResultBody   json.RawMessage
+	Status            string
+	By                uuid.UUID
+	At                time.Time
+	ResultStatus      *int
+	ResultBody        json.RawMessage
+	ResultAttachments []ResultFile
 }
 
 // ApprovalFilter picks the approvals of the conversations Member may
@@ -399,6 +414,10 @@ type Files interface {
 	// SentFiles lists the files the agent sent in a conversation, or in
 	// its turn when turn is set, oldest first.
 	SentFiles(ctx context.Context, conversation uuid.UUID, turn *uuid.UUID) ([]File, error)
+	// AddResultFile stores a file a tool's result gave, which the runtime
+	// fetches into the workspace: its conversation's from the start, sent
+	// by no call, so the member's lists leave it out.
+	AddResultFile(ctx context.Context, f File) error
 }
 
 // Workspace is a row of agent_workspaces: a saved version of a

@@ -9,6 +9,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"net/http"
 	"sync"
 	"time"
 	"uuid"
@@ -257,6 +258,21 @@ type Service interface {
 	InstallSkill(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID) (SkillView, error)
 	RemoveSkill(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID) error
 	SetAgentSkill(ctx context.Context, caller authn.ConsoleMember, skill, agent uuid.UUID, on bool) (SkillView, error)
+	// Connectors lists the org's connectors, remote MCP servers, each with
+	// the console agents that have it on; Connector reads one.
+	Connectors(ctx context.Context) (ConnectorList, error)
+	Connector(ctx context.Context, id uuid.UUID) (ConnectorView, error)
+	// CreateConnector adds a connector, on for no agent: it connects and
+	// lists the server's tools at once, and saves it however that went.
+	CreateConnector(ctx context.Context, caller authn.ConsoleMember, in NewConnector) (ConnectorView, error)
+	// UpdateConnector changes one; a new address or credentials connect
+	// again. RefreshConnector connects again and relists.
+	UpdateConnector(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID, in ConnectorPatch) (ConnectorView, error)
+	RefreshConnector(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID) (ConnectorView, error)
+	// DeleteConnector removes one from the org and its agents.
+	DeleteConnector(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID) error
+	// SetAgentConnector turns a connector on or off for a console agent.
+	SetAgentConnector(ctx context.Context, caller authn.ConsoleMember, connector, agent uuid.UUID, on bool) (ConnectorView, error)
 	// SyncDocs writes the docs skill anew when the docs site changed.
 	SyncDocs(ctx context.Context) error
 	// SweepSkills deletes the old uploads and the bundles nothing names.
@@ -308,6 +324,10 @@ type Deps struct {
 	Egress        repository.Egress
 	Memory        repository.Memory
 	Skills        repository.Skills
+	// Connectors are the org's remote MCP servers, which MCPHTTP reaches:
+	// a client that dials only public addresses.
+	Connectors repository.Connectors
+	MCPHTTP    *http.Client
 	// Box seals the conversations' secrets and hidden values; GuardKey
 	// keys the hidden values' digests.
 	Box      Sealer
@@ -373,6 +393,7 @@ type Agent struct {
 	d       Deps
 	limiter *limiter
 	hub     *hub
+	pool    *connectorPool
 	// runs are the runs this replica follows, which StopRuns cancels.
 	runs     sync.WaitGroup
 	runsCtx  context.Context //nolint:containedctx // the runs outlive the requests that start them, until StopRuns.
@@ -386,5 +407,5 @@ func New(d Deps) *Agent {
 		d.Log = slog.New(slog.DiscardHandler)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Agent{d: d, limiter: newLimiter(), hub: newHub(), runsCtx: ctx, stopRuns: cancel}
+	return &Agent{d: d, limiter: newLimiter(), hub: newHub(), pool: newConnectorPool(), runsCtx: ctx, stopRuns: cancel}
 }

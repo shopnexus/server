@@ -104,6 +104,7 @@ func (s *Agent) start(ctx context.Context, r run) error {
 	if len(req.Skills) > 0 {
 		sources = append(sources, s.skillURLs(req.Skills))
 	}
+	sources = append(sources, s.connectorSources(ctx, r.agent.ID)...)
 	var found *webHosts
 	if r.agent.Runtime.WebSearch {
 		found = newWebHosts()
@@ -235,6 +236,7 @@ func (s *Agent) stopRun(t repository.Turn) {
 func (s *Agent) StopRuns() {
 	s.stopRuns()
 	s.runs.Wait()
+	s.pool.closeAll()
 }
 
 // runtimeControl sends a control to the runtime for the turn running in

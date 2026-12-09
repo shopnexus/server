@@ -1,10 +1,13 @@
 package service
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/den-agent/den/api"
 
 	"github.com/shopnexus/server/internal/agent/domain"
 	"github.com/shopnexus/server/internal/agent/repository"
@@ -49,6 +52,8 @@ func TestDecisionOf(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 12, 8, 9, 30, 0, 0, time.UTC)
 	ok, conflict := 200, 409
+	s := &Agent{}
+	decisionOf := func(a repository.Approval) api.Decision { return s.decisionOf(context.Background(), a) }
 	approved := decisionOf(repository.Approval{
 		Operation: "suspendAccount", Status: domain.ApprovalApproved, ResultStatus: &ok, DecidedAt: &at,
 		ResultBody: json.RawMessage(`{"status":"suspended"}`), CallID: "c-1", CallInput: json.RawMessage(`{"id":"a1"}`),
@@ -70,5 +75,12 @@ func TestDecisionOf(t *testing.T) {
 	rejected := decisionOf(old)
 	if rejected.Declined == nil || rejected.Call.ID != old.ID.String() || string(rejected.Call.Input) != `{"reason":"spam"}` {
 		t.Errorf("rejected %+v", rejected)
+	}
+	tool := decisionOf(repository.Approval{
+		Kind: domain.ApprovalMCP, CallSource: "crm", Operation: "close_ticket", Status: domain.ApprovalFailed, CallID: "c-3",
+		CallInput: json.RawMessage(`{"id":7}`), ResultBody: json.RawMessage(`"ticket 7 is closed already"`),
+	})
+	if tool.Call.Source != "crm" || tool.Call.Tool != "close_ticket" || tool.Error != "ticket 7 is closed already" {
+		t.Errorf("a connector's failed call %+v", tool)
 	}
 }

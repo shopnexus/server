@@ -142,6 +142,8 @@ type TurnState struct {
 // Approval is the AgentApproval schema.
 type Approval struct {
 	ID             uuid.UUID       `json:"id"`
+	Kind           string          `json:"kind"`
+	Connector      *ApprovalOf     `json:"connector,omitempty"`
 	ConversationID uuid.UUID       `json:"conversation_id"`
 	TurnID         uuid.UUID       `json:"turn_id"`
 	MemberID       uuid.UUID       `json:"member_id"`
@@ -157,9 +159,19 @@ type Approval struct {
 	CreatedAt      time.Time       `json:"created_at"`
 }
 
+// ApprovalOf is the AgentApprovalConnector schema.
+type ApprovalOf struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}
+
 func approvalView(a repository.Approval) Approval {
+	var of *ApprovalOf
+	if a.ConnectorID != nil && a.ConnectorName != nil {
+		of = &ApprovalOf{ID: *a.ConnectorID, Name: *a.ConnectorName}
+	}
 	return Approval{
-		ID: a.ID, ConversationID: a.ConversationID, TurnID: a.TurnID, MemberID: a.MemberID, Operation: a.Operation,
+		ID: a.ID, Kind: a.Kind, Connector: of, ConversationID: a.ConversationID, TurnID: a.TurnID, MemberID: a.MemberID, Operation: a.Operation,
 		Method: a.Method, Path: a.Path, Body: a.Body, Status: a.Status, DecidedBy: a.DecidedBy, DecidedAt: a.DecidedAt,
 		ResultStatus: a.ResultStatus, Result: a.ResultBody, CreatedAt: a.CreatedAt,
 	}

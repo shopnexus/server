@@ -37,6 +37,19 @@ VALUES (@id, @member, @name, @type, @size, @sha256, @key, @at)`, pgx.StrictNamed
 	return nil
 }
 
+func (s pgFiles) AddResultFile(ctx context.Context, f File) error {
+	if _, err := s.db.Exec(ctx, `INSERT INTO agent_files (id, member_id, conversation_id, name, content_type, size, sha256,
+    object_key, created_at, sent_at)
+VALUES (@id, @member, @conversation, @name, @type, @size, @digest, @key, @at, @at) ON CONFLICT (id) DO NOTHING`,
+		pgx.StrictNamedArgs{
+			"id": f.ID, "member": f.MemberID, "conversation": f.ConversationID, "name": f.Name, "type": f.ContentType,
+			"size": f.Size, "digest": f.SHA256, "key": f.ObjectKey, "at": f.CreatedAt,
+		}); err != nil {
+		return fmt.Errorf("insert a result's agent file: %w", err)
+	}
+	return nil
+}
+
 func (s pgFiles) File(ctx context.Context, id uuid.UUID) (File, error) {
 	rows, err := s.db.Query(ctx, `SELECT `+fileColumns+` FROM agent_files WHERE id = @id`, pgx.StrictNamedArgs{"id": id})
 	if err != nil {

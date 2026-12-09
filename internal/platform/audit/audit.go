@@ -83,6 +83,14 @@ const (
 	AISkillRemove  ActionKind = "ai.skill_remove"
 	AISkillEnable  ActionKind = "ai.skill_enable"
 	AISkillDisable ActionKind = "ai.skill_disable"
+	// AIConnectorCreate and the ai.connector_* kinds after it are changes to
+	// the org's connectors; enable and disable turn one on or off for an agent.
+	AIConnectorCreate  ActionKind = "ai.connector_create"
+	AIConnectorUpdate  ActionKind = "ai.connector_update"
+	AIConnectorRefresh ActionKind = "ai.connector_refresh"
+	AIConnectorDelete  ActionKind = "ai.connector_delete"
+	AIConnectorEnable  ActionKind = "ai.connector_enable"
+	AIConnectorDisable ActionKind = "ai.connector_disable"
 	// DashboardFloor changes the lowest role that opens ops dashboards.
 	DashboardFloor ActionKind = "dashboard.floor"
 	// FeedbackStatus and the feedback.* kinds after it are staff's work on
@@ -110,6 +118,8 @@ const (
 	TargetAISettings TargetKind = "ai_settings"
 	// TargetAISkill is a skill, by its name: a new version keeps its target.
 	TargetAISkill TargetKind = "ai_skill"
+	// TargetAIConnector is a connector, by its id.
+	TargetAIConnector TargetKind = "ai_connector"
 	// TargetDashboard is an ops dashboard, named by its app.
 	TargetDashboard TargetKind = "dashboard"
 	TargetFeedback  TargetKind = "feedback"
@@ -126,6 +136,8 @@ func Member(id uuid.UUID) Target  { return Target{Kind: TargetMember, ID: id} }
 func Ticket(id uuid.UUID) Target  { return Target{Kind: TargetTicket, ID: id} }
 func Listing(id uuid.UUID) Target { return Target{Kind: TargetListing, ID: id} }
 func AIAgent(id uuid.UUID) Target { return Target{Kind: TargetAIAgent, ID: id} }
+
+func AIConnector(id uuid.UUID) Target { return Target{Kind: TargetAIConnector, ID: id} }
 
 func Feedback(id uuid.UUID) Target { return Target{Kind: TargetFeedback, ID: id} }
 

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 	"uuid"
@@ -59,7 +60,7 @@ func (s *Agent) Hold(ctx context.Context, turn authn.Turn, op domain.Operation, 
 	a := repository.Approval{
 		ID: req.ID, ConversationID: turn.ConversationID, TurnID: turn.ID, MemberID: turn.MemberID, Operation: op.Name,
 		Method: req.Method, Path: req.Path, Headers: req.Headers, Body: req.Body, Status: domain.ApprovalPending,
-		CallID: req.CallID, CallInput: req.CallInput,
+		CallID: req.CallID, CallInput: req.CallInput, Kind: domain.ApprovalAPI,
 		CreatedAt: s.d.Now().UTC().Truncate(time.Microsecond),
 	}
 	if a.Headers == nil {
@@ -137,9 +138,9 @@ func (s *Agent) visibleApproval(ctx context.Context, caller authn.ConsoleMember,
 // now: the member it was asked for is still active and their role, as
 // caller's, may make it; otherwise it stays pending. A 2xx answer approves
 // it, any other fails it; the answer is kept for the console and the agent.
+// A connector's tool call runs as runApproved says.
 func (s *Agent) Approve(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID, replay Replay) (Approval, error) {
 	return s.decide(ctx, caller, id, func(a repository.Approval) (repository.Decision, error) {
-		op, known := s.d.Ops.Named(a.Operation)
 		asker, err := s.d.Console.ActiveMember(ctx, a.MemberID)
 		switch {
 		case errors.Is(err, authn.ErrUnauthenticated):
@@ -147,6 +148,11 @@ func (s *Agent) Approve(ctx context.Context, caller authn.ConsoleMember, id uuid
 			return repository.Decision{}, domain.ErrApprovalRequesterForbidden
 		case err != nil:
 			return repository.Decision{}, fmt.Errorf("read the member the agent asked for: %w", err)
+		case a.Kind == domain.ApprovalMCP:
+			return s.runApproved(ctx, a)
+		}
+		op, known := s.d.Ops.Named(a.Operation)
+		switch {
 		case !known || !op.Allows(string(asker.Role)):
 			// E9
 			return repository.Decision{}, domain.ErrApprovalRequesterForbidden
@@ -165,6 +171,52 @@ func (s *Agent) Approve(ctx context.Context, caller authn.ConsoleMember, id uuid
 		return d, nil
 	})
 }
+
+// runApproved runs an approved call of a connector's tool, while its
+// connector is there, on for the turn's agent, with the tool on; else it
+// stays pending. The tool's answer approves it, its error fails it.
+func (s *Agent) runApproved(ctx context.Context, a repository.Approval) (repository.Decision, error) {
+	if a.ConnectorID == nil {
+		return repository.Decision{}, domain.ErrApprovalConnectorOff
+	}
+	c, err := s.d.Connectors.Connector(ctx, *a.ConnectorID)
+	if errors.Is(err, repository.ErrNotFound) {
+		return repository.Decision{}, domain.ErrApprovalConnectorOff
+	}
+	if err != nil {
+		return repository.Decision{}, fmt.Errorf("read the approval's connector: %w", err)
+	}
+	turn, err := s.d.Conversations.Turn(ctx, a.TurnID)
+	if err != nil {
+		return repository.Decision{}, fmt.Errorf("read the approval's turn: %w", err)
+	}
+	if !slices.ContainsFunc(c.Agents, func(x repository.SkillAgent) bool { return x.ID == turn.AgentID }) ||
+		!slices.Contains(toolsOn(c), a.Operation) {
+		return repository.Decision{}, domain.ErrApprovalConnectorOff
+	}
+	src, err := s.connectorSource(ctx, c, domain.ConnectFor)
+	if err != nil {
+		return repository.Decision{}, domain.ErrUnavailable.WithCause(err)
+	}
+	run := &approvedRun{conversation: a.ConversationID, member: a.MemberID, files: map[string]repository.ResultFile{}}
+	callCtx, cancel := context.WithTimeout(context.WithValue(ctx, approvedKey{}, run), approvedCallFor)
+	defer cancel()
+	res, err := src.Run(callCtx, a.Operation, a.CallInput)
+	if err != nil {
+		text, _ := json.Marshal(err.Error())
+		return repository.Decision{Status: domain.ApprovalFailed, ResultBody: text}, nil
+	}
+	d := repository.Decision{Status: domain.ApprovalApproved, ResultBody: res.JSON}
+	for _, f := range res.Attachments {
+		if kept, ok := run.files[f.URL]; ok {
+			d.ResultAttachments = append(d.ResultAttachments, kept)
+		}
+	}
+	return d, nil
+}
+
+// approvedCallFor bounds an approved call of a connector's tool.
+const approvedCallFor = 2 * time.Minute
 
 // Reject is UC-MOD-08's rejection of a change: nothing runs.
 func (s *Agent) Reject(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID) (Approval, error) {
@@ -212,10 +264,14 @@ func asJSON(body []byte) json.RawMessage {
 }
 
 // decisionOf is a decided approval as the outcome of the tool call that
-// asked for it, which the runtime tells the model of. A row from before
-// calls were kept names its approval and its request's body instead.
-func decisionOf(a repository.Approval) api.Decision {
+// asked for it, which the runtime tells the model of, its files presigned.
+// A row from before calls were kept names its approval and its request's
+// body instead.
+func (s *Agent) decisionOf(ctx context.Context, a repository.Approval) api.Decision {
 	call := api.Call{ID: a.CallID, Source: domain.ToolSource, Tool: a.Operation, Input: a.CallInput}
+	if a.Kind == domain.ApprovalMCP {
+		call.Source = a.CallSource
+	}
 	if call.ID == "" {
 		call.ID = a.ID.String()
 	}
@@ -229,10 +285,22 @@ func decisionOf(a repository.Approval) api.Decision {
 	if a.DecidedAt != nil {
 		d.At = *a.DecidedAt
 	}
-	switch a.Status {
-	case domain.ApprovalApproved:
+	switch {
+	case a.Status == domain.ApprovalApproved:
 		d.Output = a.ResultBody
-	case domain.ApprovalFailed:
+		for _, f := range a.ResultAttachments {
+			u, err := s.d.Objects.PresignInternalGet(ctx, f.Key, fileURLFor)
+			if err != nil {
+				s.d.Log.WarnContext(ctx, "agent: presign a decision's file", "approval_id", a.ID, "err", err)
+				continue
+			}
+			d.Attachments = append(d.Attachments, api.Attachment{Name: f.Name, URL: u, Digest: f.Digest})
+		}
+	case a.Status == domain.ApprovalFailed && a.Kind == domain.ApprovalMCP:
+		if json.Unmarshal(a.ResultBody, &d.Error) != nil || d.Error == "" {
+			d.Error = "the tool failed and said nothing"
+		}
+	case a.Status == domain.ApprovalFailed:
 		status := 0
 		if a.ResultStatus != nil {
 			status = *a.ResultStatus
@@ -258,7 +326,7 @@ func (s *Agent) tellRunning(ctx context.Context, a repository.Approval) {
 		if t.Status != domain.TurnRunning {
 			continue
 		}
-		m := client.Message{Decisions: []api.Decision{decisionOf(a)}}
+		m := client.Message{Decisions: []api.Decision{s.decisionOf(ctx, a)}}
 		if err = s.runtimeControl(ctx, a.ConversationID, "steer", t.ID, m); err != nil {
 			return
 		}

@@ -28,6 +28,7 @@ import (
 	"github.com/shopnexus/server/internal/platform/events"
 	"github.com/shopnexus/server/internal/platform/httpx"
 	"github.com/shopnexus/server/internal/platform/module"
+	"github.com/shopnexus/server/internal/platform/netguard"
 	"github.com/shopnexus/server/internal/platform/objectstore"
 	"github.com/shopnexus/server/internal/platform/secret"
 	"github.com/shopnexus/server/internal/provider/bifrost"
@@ -124,6 +125,7 @@ func Mount(d module.Deps, s Settings, moderator, admin func(http.Handler) http.H
 		Secrets: repository.NewSecrets(d.Pool), Box: s.Secrets, Egress: repository.NewEgress(d.Pool),
 		Guard: repository.NewGuard(d.Pool), GuardKey: s.GuardKey,
 		Memory: repository.NewMemory(d.Pool), Skills: repository.NewSkills(d.Pool),
+		Connectors: repository.NewConnectors(d.Pool), MCPHTTP: netguard.NewClient(),
 		Gateway: s.Gateway, Ring: s.Ring,
 		Console: consoles, Accounts: accounts, Catalog: catalog, Deals: deals, Shipping: shipping, Support: support, Trust: trust,
 		TextMin: s.TextMin, PhotoMin: s.PhotoMin,

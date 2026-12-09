@@ -12,13 +12,17 @@ import (
 )
 
 const approvalColumns = `a.id, a.conversation_id, a.turn_id, a.member_id, a.operation, a.method, a.path, a.headers, a.body,
-    a.status, a.decided_by, a.decided_at, a.result_status, a.result_body, a.created_at, coalesce(a.call_id, ''), a.call_input`
+    a.status, a.decided_by, a.decided_at, a.result_status, a.result_body, a.created_at, coalesce(a.call_id, ''), a.call_input,
+    a.kind, a.connector_id, k.display_name, coalesce(a.call_source, ''), coalesce(a.result_attachments, '[]')`
+
+// approvalFrom is the approvals with their connectors.
+const approvalFrom = ` FROM agent_approvals AS a LEFT JOIN agent_connectors AS k ON k.id = a.connector_id`
 
 func scanApproval(r pgx.CollectableRow) (Approval, error) {
 	var a Approval
 	if err := r.Scan(&a.ID, &a.ConversationID, &a.TurnID, &a.MemberID, &a.Operation, &a.Method, &a.Path, &a.Headers,
 		&a.Body, &a.Status, &a.DecidedBy, &a.DecidedAt, &a.ResultStatus, &a.ResultBody, &a.CreatedAt, &a.CallID,
-		&a.CallInput); err != nil {
+		&a.CallInput, &a.Kind, &a.ConnectorID, &a.ConnectorName, &a.CallSource, &a.ResultAttachments); err != nil {
 		return a, fmt.Errorf("scan agent approval: %w", err)
 	}
 	return a, nil
@@ -43,14 +47,24 @@ func jsonOrNil(raw json.RawMessage) any {
 	return raw
 }
 
+// filesOrNil is files for a jsonb column, NULL when none.
+func filesOrNil(files []ResultFile) any {
+	if len(files) == 0 {
+		return nil
+	}
+	return files
+}
+
 func (s pgConversations) AddApproval(ctx context.Context, a Approval) error {
 	if _, err := s.db.Exec(ctx, `INSERT INTO agent_approvals (id, conversation_id, turn_id, member_id, operation, method,
-    path, headers, body, status, created_at, call_id, call_input)
+    path, headers, body, status, created_at, call_id, call_input, kind, connector_id, call_source)
 VALUES (@id, @conversation, @turn, @member, @operation, @method, @path, @headers, @body, 'pending', @at,
-    nullif(@call_id, ''), @call_input)`, pgx.StrictNamedArgs{
+    nullif(@call_id, ''), @call_input, @kind, @connector, nullif(@source, ''))
+ON CONFLICT (id) DO NOTHING`, pgx.StrictNamedArgs{
 		"id": a.ID, "conversation": a.ConversationID, "turn": a.TurnID, "member": a.MemberID, "operation": a.Operation,
 		"method": a.Method, "path": a.Path, "headers": a.Headers, "body": jsonOrNil(a.Body), "at": a.CreatedAt,
-		"call_id": a.CallID, "call_input": jsonOrNil(a.CallInput),
+		"call_id": a.CallID, "call_input": jsonOrNil(a.CallInput), "kind": a.Kind, "connector": a.ConnectorID,
+		"source": a.CallSource,
 	}); err != nil {
 		return fmt.Errorf("insert agent approval: %w", err)
 	}
@@ -58,7 +72,7 @@ VALUES (@id, @conversation, @turn, @member, @operation, @method, @path, @headers
 }
 
 func (s pgConversations) Approval(ctx context.Context, id uuid.UUID) (Approval, error) {
-	list, err := collectApprovals(s.db.Query(ctx, `SELECT `+approvalColumns+` FROM agent_approvals AS a WHERE a.id = @id`,
+	list, err := collectApprovals(s.db.Query(ctx, `SELECT `+approvalColumns+approvalFrom+` WHERE a.id = @id`,
 		pgx.StrictNamedArgs{"id": id}))
 	if err != nil {
 		return Approval{}, err
@@ -70,7 +84,7 @@ func (s pgConversations) Approval(ctx context.Context, id uuid.UUID) (Approval, 
 }
 
 func (s pgConversations) Approvals(ctx context.Context, f ApprovalFilter) ([]Approval, error) {
-	return collectApprovals(s.db.Query(ctx, `SELECT `+approvalColumns+` FROM agent_approvals AS a
+	return collectApprovals(s.db.Query(ctx, `SELECT `+approvalColumns+approvalFrom+`
 JOIN agent_conversations AS c ON c.id = a.conversation_id
 WHERE (c.subject_kind IS NOT NULL OR c.member_id = @member)
     AND (@conversation::uuid IS NULL OR a.conversation_id = @conversation)
@@ -83,7 +97,7 @@ ORDER BY a.created_at DESC, a.id LIMIT @limit`, pgx.StrictNamedArgs{
 func (s pgConversations) Decide(ctx context.Context, id uuid.UUID, decide func(Approval) (Decision, error)) (Approval, error) {
 	var out Approval
 	err := inTx(ctx, s.db, "decide agent approval", func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT `+approvalColumns+` FROM agent_approvals AS a WHERE a.id = @id FOR UPDATE`,
+		rows, err := tx.Query(ctx, `SELECT `+approvalColumns+approvalFrom+` WHERE a.id = @id FOR UPDATE OF a`,
 			pgx.StrictNamedArgs{"id": id})
 		if err != nil {
 			return fmt.Errorf("lock agent approval: %w", err)
@@ -102,14 +116,15 @@ func (s pgConversations) Decide(ctx context.Context, id uuid.UUID, decide func(A
 			return err
 		}
 		if _, err = tx.Exec(ctx, `UPDATE agent_approvals SET status = @status, decided_by = @by, decided_at = @at,
-    result_status = @result_status, result_body = @result_body
+    result_status = @result_status, result_body = @result_body, result_attachments = @attachments
 WHERE id = @id`, pgx.StrictNamedArgs{
 			"id": id, "status": d.Status, "by": d.By, "at": d.At, "result_status": d.ResultStatus,
-			"result_body": jsonOrNil(d.ResultBody),
+			"result_body": jsonOrNil(d.ResultBody), "attachments": filesOrNil(d.ResultAttachments),
 		}); err != nil {
 			return fmt.Errorf("decide agent approval: %w", err)
 		}
 		a.Status, a.DecidedBy, a.DecidedAt, a.ResultStatus, a.ResultBody = d.Status, &d.By, &d.At, d.ResultStatus, d.ResultBody
+		a.ResultAttachments = d.ResultAttachments
 		out = a
 		return nil
 	})
@@ -117,7 +132,7 @@ WHERE id = @id`, pgx.StrictNamedArgs{
 }
 
 func (s pgConversations) Unreported(ctx context.Context, conversation uuid.UUID) ([]Approval, error) {
-	return collectApprovals(s.db.Query(ctx, `SELECT `+approvalColumns+` FROM agent_approvals AS a
+	return collectApprovals(s.db.Query(ctx, `SELECT `+approvalColumns+approvalFrom+`
 WHERE a.conversation_id = @id AND a.status <> 'pending' AND a.reported_at IS NULL ORDER BY a.decided_at, a.id`,
 		pgx.StrictNamedArgs{"id": conversation}))
 }
