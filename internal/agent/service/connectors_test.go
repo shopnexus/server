@@ -161,7 +161,7 @@ func TestConnectorSettings(t *testing.T) {
 	s, db, admin, _ := connectorsOn(t, m.srv)
 
 	c, err := s.CreateConnector(ctx, admin, NewConnector{
-		Name: "CRM", URL: m.srv.URL, Transport: domain.TransportHTTP, Token: "tok-12345678",
+		Name: "CRM", URL: m.srv.URL, Transport: domain.TransportHTTP, Token: "tok-12345678", //gitleaks:allow (a test token)
 	})
 	if err != nil {
 		t.Fatal(err)
