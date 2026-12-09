@@ -50,6 +50,7 @@ type aiAgent struct {
 		Temperature *float64 `json:"temperature"`
 		Subagents   bool     `json:"subagents"`
 		Memory      bool     `json:"memory"`
+		WebSearch   bool     `json:"web_search"`
 	} `json:"runtime"`
 }
 

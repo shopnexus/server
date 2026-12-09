@@ -116,6 +116,7 @@ func required() map[string]string {
 		"TRUST_CALL_TIMEOUT":           "20s",
 		"TRUST_SCAM_CHECKS":            "on",
 		"AGENT_URL":                    "http://agent.example.test:8080",
+		"SEARXNG_URL":                  "http://searxng.example.test:8080",
 		"MONITORING_METRICS_URL":       "http://lgtm.example.test:9090",
 		"MONITORING_LOGS_URL":          "",
 		"FCM_CREDENTIALS":              "",
@@ -226,7 +227,7 @@ func TestLoadAllSet(t *testing.T) {
 			CallTimeout: 20 * time.Second, ScamChecks: true,
 		},
 		Agent: AgentConfig{
-			RuntimeURL: "http://agent.example.test:8080",
+			RuntimeURL: "http://agent.example.test:8080", SearchURL: "http://searxng.example.test:8080",
 		}, Monitoring: MonitoringConfig{MetricsURL: "http://lgtm.example.test:9090", LogsURL: ""},
 
 		Firebase: FirebaseConfig{

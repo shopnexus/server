@@ -58,7 +58,8 @@ func (s *Agent) sees(ctx context.Context, a repository.Agent) bool {
 
 // start sends a run to the runtime over the conversation's history and
 // r.first, with the tools the turn may call, and the member's memory notes
-// on r.first's message when the agent keeps notes. Once the runtime takes
+// on r.first's message when the agent keeps notes. A host the run's web
+// searches found is reached without asking. Once the runtime takes
 // it, r.first joins the history and the run's stream is followed in the
 // background until it ends, which runs the turn's calls meanwhile; an
 // error means the run did not start.
@@ -95,7 +96,14 @@ func (s *Agent) start(ctx context.Context, r run) error {
 		s.d.Tools(s.d.Ops.Granted(nonNil(r.turn.Capabilities), r.turn.Role), r.token, hide),
 		filesSource(func(ctx context.Context, in sendInput) (sentFile, error) { return s.sendFile(ctx, r.turn, in) }),
 	)
-	egress, asks, err := s.egressOf(ctx, r)
+	var found *webHosts
+	if r.agent.Runtime.WebSearch {
+		found = newWebHosts()
+		sources = append(sources, webSource(func(ctx context.Context, in webSearchInput) (webResults, error) {
+			return s.searchWeb(ctx, found, in)
+		}, hide))
+	}
+	egress, asks, err := s.egressOf(ctx, r, found)
 	if err != nil {
 		return err
 	}

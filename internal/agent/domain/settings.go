@@ -132,7 +132,8 @@ var (
 
 // AgentRuntime is how a console agent's turns run in the agent runtime,
 // beyond its limits. The zero value takes the runtime's defaults: the
-// model's effort and temperature, no subagents, no memory, no internet.
+// model's effort and temperature, no subagents, no memory, no internet
+// and no web search.
 type AgentRuntime struct {
 	// Effort is the model's reasoning effort, one of Efforts; "" for the
 	// model's default.
@@ -149,6 +150,9 @@ type AgentRuntime struct {
 	// asking, any other host once the member allows it in the chat.
 	Egress      bool     `json:"egress,omitempty"`
 	EgressHosts []string `json:"egress_hosts,omitempty"`
+	// WebSearch gives the agent a web search, whose results' hosts its
+	// commands reach without asking; it needs Egress.
+	WebSearch bool `json:"web_search,omitempty"`
 }
 
 // Efforts are the reasoning efforts an agent may set.
@@ -177,7 +181,7 @@ func (r AgentRuntime) Check(kind AgentKind) (AgentRuntime, error) {
 	if r.Temperature != nil && (*r.Temperature < 0 || *r.Temperature > 2) {
 		return r, invalid
 	}
-	if len(r.EgressHosts) > MaxEgressHosts || (!r.Egress && len(r.EgressHosts) > 0) {
+	if len(r.EgressHosts) > MaxEgressHosts || (!r.Egress && (len(r.EgressHosts) > 0 || r.WebSearch)) {
 		return r, invalid
 	}
 	hosts := make([]string, 0, len(r.EgressHosts))
@@ -201,5 +205,5 @@ func (r AgentRuntime) Check(kind AgentKind) (AgentRuntime, error) {
 func (r AgentRuntime) Equal(o AgentRuntime) bool {
 	sameTemp := (r.Temperature == nil) == (o.Temperature == nil) && (r.Temperature == nil || *r.Temperature == *o.Temperature)
 	return r.Effort == o.Effort && sameTemp && r.Subagents == o.Subagents && r.Memory == o.Memory && r.Egress == o.Egress &&
-		slices.Equal(r.EgressHosts, o.EgressHosts)
+		slices.Equal(r.EgressHosts, o.EgressHosts) && r.WebSearch == o.WebSearch
 }

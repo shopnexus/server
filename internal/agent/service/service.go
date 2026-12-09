@@ -22,6 +22,7 @@ import (
 	dealsvc "github.com/shopnexus/server/internal/deal/service"
 	"github.com/shopnexus/server/internal/platform/authn"
 	"github.com/shopnexus/server/internal/provider/bifrost"
+	"github.com/shopnexus/server/internal/provider/searxng"
 	shippingsvc "github.com/shopnexus/server/internal/shipping/service"
 	supportsvc "github.com/shopnexus/server/internal/support/service"
 	trustsvc "github.com/shopnexus/server/internal/trust/service"
@@ -322,8 +323,15 @@ type Deps struct {
 	// the turn's token (the handler's Tools).
 	// hide, if set, hides the personal data in their results.
 	Tools func(ops []domain.Operation, token string, hide HideResult) *client.Source
-	Now   func() time.Time
-	Log   *slog.Logger
+	// Web searches the web for a turn whose agent has web search.
+	Web WebSearch
+	Now func() time.Time
+	Log *slog.Logger
+}
+
+// WebSearch searches the web (searxng.Client).
+type WebSearch interface {
+	Search(ctx context.Context, query string) ([]searxng.Result, error)
 }
 
 // Objects is the object store the files members attach are kept in, a

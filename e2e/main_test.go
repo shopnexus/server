@@ -52,6 +52,7 @@ var (
 	chototStub = newChotot()        // Chợ Tốt's gateway and CDN
 	agentStub  = newAgent()         // the agent runtime
 	monitor    = newMonitoring()    // the stack's Prometheus and Loki
+	searchStub = newSearch()        // SearXNG, the console agent's web search
 	gateway    = newGateway()       // Bifrost, whose callers reach the stubs above
 	phones     = newPhones()        // every push the server sends
 	mails      = newInbox()         // every mail the server sends
@@ -161,7 +162,7 @@ func setup(closers *[]func()) error {
 		},
 		Trust: config.TrustConfig{CallTimeout: 5 * time.Second, ScamChecks: true},
 		Agent: config.AgentConfig{
-			RuntimeURL: agentStub.url(),
+			RuntimeURL: agentStub.url(), SearchURL: searchStub.url(),
 		},
 		Monitoring: config.MonitoringConfig{MetricsURL: monitor.metricsURL(), LogsURL: monitor.logsURL()},
 		Firebase:   issuer.Config(false),

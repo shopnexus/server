@@ -31,6 +31,7 @@ import (
 	"github.com/shopnexus/server/internal/platform/objectstore"
 	"github.com/shopnexus/server/internal/platform/secret"
 	"github.com/shopnexus/server/internal/provider/bifrost"
+	"github.com/shopnexus/server/internal/provider/searxng"
 	shippingsvc "github.com/shopnexus/server/internal/shipping/service"
 	supportsvc "github.com/shopnexus/server/internal/support/service"
 	trustsvc "github.com/shopnexus/server/internal/trust/service"
@@ -46,6 +47,8 @@ const (
 	turnSweepEvery = time.Minute
 	// missGap is the least time between two reconciles a missed key asks for.
 	missGap = time.Minute
+	// searchFor is how long a turn's web search may take.
+	searchFor = 10 * time.Second
 )
 
 // periodic are the agent's jobs, each with its period.
@@ -123,6 +126,7 @@ func Mount(d module.Deps, s Settings, moderator, admin func(http.Handler) http.H
 		Tools: func(ops []domain.Operation, token string, hide service.HideResult) *client.Source {
 			return h.Tools(ops, token, hide)
 		},
+		Web: searxng.Client{URL: s.Config.SearchURL, HTTP: httpx.NewClient(searchFor)},
 		Now: d.Now,
 		Log: d.Log,
 	})

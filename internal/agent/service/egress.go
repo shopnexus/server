@@ -60,9 +60,9 @@ type HostView struct {
 }
 
 // egressOf is the turn's internet access, and the source that asks a
-// member about a host the agent does not list; none when the agent has
-// no internet.
-func (s *Agent) egressOf(ctx context.Context, r run) (*api.Egress, *client.Source, error) {
+// member about a host the agent does not list and found does not hold;
+// none when the agent has no internet.
+func (s *Agent) egressOf(ctx context.Context, r run, found *webHosts) (*api.Egress, *client.Source, error) {
 	if !r.agent.Runtime.Egress {
 		return nil, nil, nil
 	}
@@ -74,7 +74,12 @@ func (s *Agent) egressOf(ctx context.Context, r run) (*api.Egress, *client.Sourc
 	for i := range allowed {
 		hosts = append(hosts, allowed[i].Host)
 	}
-	src := client.Egress(func(ctx context.Context, a api.EgressAsk) error { return s.askEgress(ctx, r.turn, a) })
+	src := client.Egress(func(ctx context.Context, a api.EgressAsk) error {
+		if found.has(a.Host, a.Port) {
+			return nil
+		}
+		return s.askEgress(ctx, r.turn, a)
+	})
 	return &api.Egress{Hosts: hosts, Ask: true}, src, nil
 }
 

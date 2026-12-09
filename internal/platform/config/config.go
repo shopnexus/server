@@ -295,6 +295,9 @@ type AgentConfig struct {
 	// The runtime checks no caller: the network policy to-agent lets only
 	// the server reach it.
 	RuntimeURL string
+	// SearchURL is SEARXNG_URL, the SearXNG instance on the internal
+	// network that a console agent's web search asks.
+	SearchURL string
 }
 
 // MonitoringConfig says where module monitoring reads the stack's
@@ -709,7 +712,7 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 			CallTimeout: duration("TRUST_CALL_TIMEOUT"), ScamChecks: oneOf("TRUST_SCAM_CHECKS", "on", "off") == "on",
 		},
 		Agent: AgentConfig{
-			RuntimeURL: need("AGENT_URL"),
+			RuntimeURL: need("AGENT_URL"), SearchURL: need("SEARXNG_URL"),
 		},
 		Monitoring: MonitoringConfig{
 			MetricsURL: set("MONITORING_METRICS_URL"), LogsURL: set("MONITORING_LOGS_URL"),

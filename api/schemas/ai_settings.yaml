@@ -231,7 +231,8 @@ AIAgentRuntime:
   additionalProperties: false
   description: >-
     How a console agent's turns run in the agent runtime, beyond its limits; an app agent's is empty. A field
-    left out takes the runtime's default: the model's effort and temperature, no subagents, no memory, no internet.
+    left out takes the runtime's default: the model's effort and temperature, no subagents, no memory, no internet,
+    no web search.
   properties:
     effort:
       type: string
@@ -261,6 +262,11 @@ AIAgentRuntime:
       items:
         type: string
         maxLength: 260
+    web_search:
+      type: boolean
+      description: >-
+        The agent may search the web, and its commands reach the hosts of a turn's results without asking; needs
+        egress.
 AIAgentCaller:
   type: object
   additionalProperties: false

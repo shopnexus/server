@@ -47,7 +47,7 @@ type stubTurn struct {
 	History      []agentMessage
 	Tools        map[string]bool // the shopnexus tools the turn got
 	Sources      map[string]bool // the names of the turn's sources
-	ReadOnly     map[string]bool // those marked read-only, which the turn's subagents get
+	ReadOnly     map[string]bool // those marked read-only, which the turn's subagents get; "source tool" past shopnexus
 	Model        string
 	ModelKey     string
 	Vision       bool
@@ -447,6 +447,8 @@ func (a *stubAgent) serveTurn(w http.ResponseWriter, r *http.Request, req stubTu
 			if src.Name == "shopnexus" {
 				tools[tool.Name] = true
 				readOnly[tool.Name] = tool.ReadOnly
+			} else {
+				readOnly[src.Name+" "+tool.Name] = tool.ReadOnly
 			}
 		}
 	}
