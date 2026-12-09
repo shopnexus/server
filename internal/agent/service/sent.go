@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -41,9 +42,19 @@ func filesSource(send func(ctx context.Context, in sendInput) (sentFile, error))
 
 // sendFile runs a call of files send for a turn: it keeps the file in the
 // object store as a file of the turn's conversation and tells the turn's
-// stream. A run of a call that already sent its file sends nothing more.
-// Its errors are what the model reads.
+// stream. A run of a call that already sent its file answers with that
+// file and stores nothing more. Its errors are what the model reads.
 func (s *Agent) sendFile(ctx context.Context, t repository.Turn, in sendInput) (sentFile, error) {
+	call := client.CallOf(ctx).ID
+	switch stored, err := s.d.Files.SentFile(ctx, t.ID, call); {
+	case err == nil:
+		// Told again, as a crash may have come before the first event.
+		s.emitEvent(ctx, t.ID, "file.sent", map[string]domain.File{"file": fileView(stored)})
+		return sentFile{Name: stored.Name, Size: stored.Size, Type: stored.ContentType}, nil
+	case !errors.Is(err, repository.ErrNotFound):
+		s.d.Log.ErrorContext(ctx, "agent: read a file the agent sent", "turn_id", t.ID, "err", err)
+		return sentFile{}, errNotStored
+	}
 	switch {
 	case in.File.IsDir():
 		return sentFile{}, errors.New("this is a directory: send one file, such as an archive of it")
@@ -74,27 +85,54 @@ func (s *Agent) sendFile(ctx context.Context, t repository.Turn, in sendInput) (
 	h := sha256.New()
 	id := uuid.NewV7()
 	key := "agent-files/" + id.String()
-	if err = s.d.Objects.Put(ctx, key, contentType, io.TeeReader(io.MultiReader(bytes.NewReader(head), body), h), in.File.Size); err != nil {
-		s.d.Log.ErrorContext(ctx, "agent: store a file the agent sent", "turn_id", t.ID, "err", err)
-		return sentFile{}, errors.New("the file was not sent: it could not be stored; try again later")
-	}
-	conversation := t.ConversationID
-	stored, err := s.d.Files.AddSentFile(ctx, repository.File{
-		ID: id, MemberID: t.MemberID, ConversationID: &conversation, Name: name, ContentType: contentType, Size: in.File.Size,
-		SHA256: h.Sum(nil), ObjectKey: key, CreatedAt: s.d.Now().UTC().Truncate(time.Microsecond), TurnID: &t.ID,
-		CallID: client.CallOf(ctx).ID,
-	})
-	if err != nil || stored.ID != id {
+	drop := func() {
 		if delErr := s.d.Objects.Delete(context.WithoutCancel(ctx), key); delErr != nil {
 			s.d.Log.WarnContext(ctx, "agent: delete a sent file's bytes the row does not hold", "key", key, "err", delErr)
 		}
 	}
+	download := &readErr{r: body}
+	err = s.d.Objects.Put(ctx, key, contentType, io.TeeReader(io.MultiReader(bytes.NewReader(head), download), h), in.File.Size)
+	// The store may stop at Size bytes, before the EOF where den checks the
+	// digest, so it is checked here too.
+	sum := h.Sum(nil)
+	if download.err != nil || (err == nil && "sha256:"+hex.EncodeToString(sum) != in.File.Digest) {
+		drop()
+		s.d.Log.ErrorContext(ctx, "agent: download a file the agent sent", "turn_id", t.ID, "err", download.err)
+		return sentFile{}, errors.New("the file was not sent: it changed or broke while it was read; try again")
+	}
+	if err != nil {
+		drop()
+		s.d.Log.ErrorContext(ctx, "agent: store a file the agent sent", "turn_id", t.ID, "err", err)
+		return sentFile{}, errNotStored
+	}
+	conversation := t.ConversationID
+	stored, err := s.d.Files.AddSentFile(ctx, repository.File{
+		ID: id, MemberID: t.MemberID, ConversationID: &conversation, Name: name, ContentType: contentType, Size: in.File.Size,
+		SHA256: sum, ObjectKey: key, CreatedAt: s.d.Now().UTC().Truncate(time.Microsecond), TurnID: &t.ID, CallID: call,
+	})
+	if err != nil || stored.ID != id {
+		drop()
+	}
 	if err != nil {
 		s.d.Log.ErrorContext(ctx, "agent: record a file the agent sent", "turn_id", t.ID, "err", err)
-		return sentFile{}, errors.New("the file was not sent: it could not be stored; try again later")
+		return sentFile{}, errNotStored
 	}
-	if stored.ID == id {
-		s.emitEvent(ctx, t.ID, "file.sent", map[string]domain.File{"file": fileView(stored)})
-	}
+	s.emitEvent(ctx, t.ID, "file.sent", map[string]domain.File{"file": fileView(stored)})
 	return sentFile{Name: stored.Name, Size: stored.Size, Type: stored.ContentType}, nil
+}
+
+var errNotStored = errors.New("the file was not sent: it could not be stored; try again later")
+
+// readErr keeps the first error but EOF that reading r gave.
+type readErr struct {
+	r   io.Reader
+	err error
+}
+
+func (e *readErr) Read(p []byte) (int, error) {
+	n, err := e.r.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) && e.err == nil {
+		e.err = err
+	}
+	return n, err //nolint:wrapcheck // a reader returns io.EOF as is
 }

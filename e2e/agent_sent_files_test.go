@@ -15,11 +15,17 @@ import (
 // path with body as its bytes.
 func sendCall(t *testing.T, turn, path string, body []byte, size int64, name string) stubResult {
 	t.Helper()
+	return sendAs(t, turn, "", stubFile{path: path, body: body, size: size}, name)
+}
+
+// sendAs is sendCall of f as call callID, "" for a new call.
+func sendAs(t *testing.T, turn, callID string, f stubFile, name string) stubResult {
+	t.Helper()
 	extra := map[string]any{}
 	if name != "" {
 		extra["name"] = name
 	}
-	res, ok := agentStub.callWithFile(turn, "files", "send", "file", path, body, size, extra)
+	res, ok := agentStub.callWithFile(turn, callID, "files", "send", "file", f, extra)
 	if !ok {
 		t.Fatalf("turn %s took no files call", turn)
 	}
@@ -44,6 +50,8 @@ func xlsxBytes(t *testing.T) []byte {
 // The agent sends the member files it made: each becomes a file of the
 // conversation, named and typed as the member gets it, on the turn's
 // stream and in the conversation's view, downloaded as an attachment is.
+// A call run again sends its file once; bytes that miss their digest are
+// not kept.
 // What the agent sent stays the conversation's. UC-MOD-08.
 func TestConsoleAgentSendsFiles(t *testing.T) {
 	t.Parallel()
@@ -65,6 +73,16 @@ func TestConsoleAgentSendsFiles(t *testing.T) {
 	if err := json.Unmarshal(res.Output, &got); err != nil || got.Name != "orders.csv" || got.Size != int64(len(csv)) || got.Type != "text/csv" {
 		t.Fatalf("the csv sent: %+v %v", res, err)
 	}
+	// The call run again answers with its file, downloads nothing and
+	// tells the stream again.
+	again := sendAs(t, held.TurnID, res.CallID, stubFile{path: "/workspace/out/orders.csv", body: []byte("đổi"), size: 6}, "")
+	if !bytes.Equal(again.Output, res.Output) || agentStub.downloads(conv.ID, res.CallID) != 1 {
+		t.Fatalf("the csv's call run again: %+v, %d downloads", again, agentStub.downloads(conv.ID, res.CallID))
+	}
+	if res = sendAs(t, held.TurnID, "", stubFile{path: "/workspace/torn.csv", body: []byte("1,2\n"), size: 4, digest: digestOf([]byte("1,2,3\n"))},
+		""); !strings.Contains(res.Error, "changed or broke") {
+		t.Fatalf("a file whose bytes miss its digest: %+v", res)
+	}
 	xlsx := xlsxBytes(t)
 	res = sendCall(t, held.TurnID, "/workspace/report.xlsx", xlsx, int64(len(xlsx)), "Báo cáo tháng 11")
 	if err := json.Unmarshal(res.Output, &got); err != nil || got.Name != "Báo cáo tháng 11.xlsx" ||
@@ -84,7 +102,7 @@ func TestConsoleAgentSendsFiles(t *testing.T) {
 	expectStatus(t, control(t, lan, held.TurnID, "stop", nil), http.StatusAccepted)
 	turn := waitTurn(t, lan, held.TurnID)
 	if events := string(consoleCall(t, lan, "GET", agentPath+"/turns/"+held.TurnID+"/events", nil).Body); strings.Count(events,
-		`"type":"file.sent"`) != 3 {
+		`"type":"file.sent"`) != 4 {
 		t.Errorf("the file events in %s", events)
 	}
 	if len(turn.Files) != 3 || turn.Files[0].Name != "orders.csv" || turn.Files[1].Name != "Báo cáo tháng 11.xlsx" ||

@@ -140,20 +140,13 @@ RETURNING object_key`, pgx.StrictNamedArgs{"before": before, "limit": limit})
 }
 
 func (s pgFiles) AddSentFile(ctx context.Context, f File) (File, error) {
-	// The second SELECT reads the snapshot from before the insert: it finds
-	// only a row an earlier run of the call stored.
-	rows, err := s.db.Query(ctx, `WITH added AS (
-    INSERT INTO agent_files (id, member_id, conversation_id, name, content_type, size, sha256, object_key, created_at,
-        sent_at, turn_id, call_id)
-    VALUES (@id, @member, @conversation, @name, @type, @size, @sha256, @key, @at, @at, @turn, @call)
-    ON CONFLICT (turn_id, call_id) DO NOTHING
-    RETURNING `+fileColumns+`
-)
-SELECT id, member_id, conversation_id, name, content_type, size, sha256, object_key, created_at, sent_at, turn_id, call_id
-FROM added
-UNION ALL
-SELECT `+fileColumns+` FROM agent_files WHERE turn_id = @turn AND call_id = @call
-LIMIT 1`, pgx.StrictNamedArgs{
+	// The no-op update locks and returns the row a concurrent run of the
+	// call committed, which DO NOTHING would hide.
+	rows, err := s.db.Query(ctx, `INSERT INTO agent_files (id, member_id, conversation_id, name, content_type, size, sha256,
+    object_key, created_at, sent_at, turn_id, call_id)
+VALUES (@id, @member, @conversation, @name, @type, @size, @sha256, @key, @at, @at, @turn, @call)
+ON CONFLICT (turn_id, call_id) DO UPDATE SET call_id = excluded.call_id
+RETURNING `+fileColumns, pgx.StrictNamedArgs{
 		"id": f.ID, "member": f.MemberID, "conversation": f.ConversationID, "name": f.Name, "type": f.ContentType,
 		"size": f.Size, "sha256": f.SHA256, "key": f.ObjectKey, "at": f.CreatedAt, "turn": f.TurnID, "call": f.CallID,
 	})
@@ -163,6 +156,22 @@ LIMIT 1`, pgx.StrictNamedArgs{
 	got, err := pgx.CollectExactlyOneRow(rows, scanFile)
 	if err != nil {
 		return File{}, fmt.Errorf("insert a sent agent file: %w", err)
+	}
+	return got, nil
+}
+
+func (s pgFiles) SentFile(ctx context.Context, turn uuid.UUID, call string) (File, error) {
+	rows, err := s.db.Query(ctx, `SELECT `+fileColumns+` FROM agent_files WHERE turn_id = @turn AND call_id = @call`,
+		pgx.StrictNamedArgs{"turn": turn, "call": call})
+	if err != nil {
+		return File{}, fmt.Errorf("read a sent agent file: %w", err)
+	}
+	got, err := pgx.CollectExactlyOneRow(rows, scanFile)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return File{}, ErrNotFound
+	}
+	if err != nil {
+		return File{}, fmt.Errorf("read a sent agent file: %w", err)
 	}
 	return got, nil
 }

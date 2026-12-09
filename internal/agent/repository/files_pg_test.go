@@ -2,17 +2,20 @@ package repository_test
 
 import (
 	"context"
+	"errors"
 	"testing"
+	"time"
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/shopnexus/server/internal/agent/repository"
 	"github.com/shopnexus/server/internal/platform/postgres/pgtest"
 )
 
-// A call sends its file once: a second run of the call keeps the row
-// the first stored. The conversation lists what its turns sent, and a
+// A call sends its file once: a second run of the call, also one racing
+// the first, keeps the row the first stored. The conversation lists what its turns sent, and a
 // deleted conversation leaves the files to the sweep.
 func TestSentFilesOncePerCall(t *testing.T) {
 	t.Parallel()
@@ -59,11 +62,47 @@ VALUES (@t, @c, @m, uuidv7(), 'Console assistant', 'm', '{}', 'moderator', 'succ
 	if got, err := s.AddSentFile(ctx, file("call-1")); err != nil || got.ID != first.ID {
 		t.Fatalf("the call run again %+v %v, want %v", got, err, first.ID)
 	}
+	if got, err := s.SentFile(ctx, turn, "call-1"); err != nil || got.ID != first.ID {
+		t.Fatalf("the call's file %+v %v, want %v", got, err, first.ID)
+	}
+	if _, err := s.SentFile(ctx, turn, "call-2"); !errors.Is(err, repository.ErrNotFound) {
+		t.Fatalf("a call that sent nothing: %v, want ErrNotFound", err)
+	}
 	second := file("call-2")
 	if _, err := s.AddSentFile(ctx, second); err != nil {
 		t.Fatal(err)
 	}
-	if sent, err := s.SentFiles(ctx, conversation, nil); err != nil || len(sent) != 2 || sent[0].ID != first.ID || sent[1].ID != second.ID {
+
+	// A run racing another's uncommitted insert waits, then returns that row.
+	racer := file("call-3")
+	tx, err := db.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err = tx.Exec(ctx, `INSERT INTO agent_files (id, member_id, conversation_id, name, content_type, size, sha256,
+    object_key, created_at, sent_at, turn_id, call_id)
+VALUES (@id, @m, @c, 'report.csv', 'text/csv', 3, @sha, @key, @at, @at, @t, 'call-3')`, pgx.StrictNamedArgs{
+		"id": racer.ID, "m": member, "c": conversation, "sha": racer.SHA256, "key": racer.ObjectKey, "at": now, "t": turn,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	raced := make(chan repository.File, 1)
+	go func() {
+		got, addErr := s.AddSentFile(ctx, file("call-3"))
+		if addErr != nil {
+			t.Error(addErr)
+		}
+		raced <- got
+	}()
+	waitForLock(ctx, t, db)
+	if err = tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-raced; got.ID != racer.ID {
+		t.Fatalf("the racing run got %+v, want %v", got, racer.ID)
+	}
+	if sent, err := s.SentFiles(ctx, conversation, nil); err != nil || len(sent) != 3 || sent[0].ID != first.ID || sent[1].ID != second.ID {
 		t.Fatalf("the conversation's files %+v %v", sent, err)
 	}
 	other := uuid.NewV7()
@@ -73,7 +112,23 @@ VALUES (@t, @c, @m, uuidv7(), 'Console assistant', 'm', '{}', 'moderator', 'succ
 	if _, err := db.Exec(ctx, `DELETE FROM agent_conversations WHERE id = @c`, pgx.StrictNamedArgs{"c": conversation}); err != nil {
 		t.Fatal(err)
 	}
-	if keys, err := s.DeleteLooseFiles(ctx, now, 10); err != nil || len(keys) != 2 {
+	if keys, err := s.DeleteLooseFiles(ctx, now, 10); err != nil || len(keys) != 3 {
 		t.Fatalf("swept %v %v", keys, err)
 	}
+}
+
+// waitForLock returns once a query of the test's database waits on a lock.
+func waitForLock(ctx context.Context, t *testing.T, db *pgxpool.Pool) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		var waiting int
+		if err := db.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity
+WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting > 0 {
+			return
+		}
+	}
+	t.Fatal("no query waited on the lock")
 }

@@ -393,6 +393,8 @@ type Files interface {
 	// conversation, and returns the row its call keeps: f, or the one an
 	// earlier run of the same call stored.
 	AddSentFile(ctx context.Context, f File) (File, error)
+	// SentFile reads the file a call of the turn sent, or ErrNotFound.
+	SentFile(ctx context.Context, turn uuid.UUID, call string) (File, error)
 	// SentFiles lists the files the agent sent in a conversation, or in
 	// its turn when turn is set, oldest first.
 	SentFiles(ctx context.Context, conversation uuid.UUID, turn *uuid.UUID) ([]File, error)

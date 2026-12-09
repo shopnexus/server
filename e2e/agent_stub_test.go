@@ -37,6 +37,7 @@ type stubAgent struct {
 	refused map[string]bool            // by conversation id
 	waiting map[string]chan stubResult // calls waiting for their result, by conversation/call id
 	files   map[string][]byte          // the bytes of the files calls name, by file id
+	fetched map[string]int             // downloads, by conversation/call id
 	nextID  int
 }
 
@@ -71,6 +72,7 @@ type stubTurn struct {
 // stubCall is a call a test makes as the turn's model, and stubResult
 // what the server answered it with.
 type stubCall struct {
+	id     string // "" for a new call; a call's id runs it again
 	source string
 	tool   string
 	input  json.RawMessage
@@ -210,7 +212,8 @@ type stubNote struct {
 func newAgent() *stubAgent {
 	a := &stubAgent{
 		turns: map[string]*stubTurn{}, running: map[string]*stubTurn{}, refused: map[string]bool{}, waiting: map[string]chan stubResult{},
-		files: map[string][]byte{},
+		files:   map[string][]byte{},
+		fetched: map[string]int{},
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /invocations", a.serveInvocation)
@@ -298,6 +301,12 @@ func (a *stubAgent) call(id, tool string, input any) (res stubResult, ok bool) {
 
 // callOf is call to one of source's tools.
 func (a *stubAgent) callOf(id, source, tool string, input any) (res stubResult, ok bool) {
+	return a.callAs(id, "", source, tool, input)
+}
+
+// callAs is callOf as the call callID, so a call it names runs again, as
+// den runs one again after a crash; "" makes a new call.
+func (a *stubAgent) callAs(id, callID, source, tool string, input any) (res stubResult, ok bool) {
 	a.mu.Lock()
 	t, found := a.turns[id]
 	var calls chan stubCall
@@ -309,7 +318,7 @@ func (a *stubAgent) callOf(id, source, tool string, input any) (res stubResult, 
 		return stubResult{}, false
 	}
 	b, _ := json.Marshal(input)
-	c := stubCall{source: source, tool: tool, input: b, result: make(chan stubResult, 1)}
+	c := stubCall{id: callID, source: source, tool: tool, input: b, result: make(chan stubResult, 1)}
 	select {
 	case calls <- c:
 	case <-time.After(5 * time.Second):
@@ -330,23 +339,34 @@ type stubCallFile struct {
 	File           string `json:"file"`
 }
 
-// callWithFile makes a call of turn id's held run whose input names a
-// file of the workspace at path in field, with body as its bytes, as den
-// gives a workspace-path field; extra are the input's other fields. A
-// body of nil gives a directory.
-func (a *stubAgent) callWithFile(id, source, tool, field, path string, body []byte, size int64, extra map[string]any) (stubResult, bool) {
+// stubFile is a file of the workspace a call names. A body of nil is a
+// directory; digest "" is body's own.
+type stubFile struct {
+	path   string
+	body   []byte
+	size   int64
+	digest string
+}
+
+// callWithFile makes call callID ("" for a new one) of turn id's held run
+// whose input names f in field, as den gives a workspace-path field;
+// extra are the input's other fields.
+func (a *stubAgent) callWithFile(id, callID, source, tool, field string, f stubFile, extra map[string]any) (stubResult, bool) {
 	a.mu.Lock()
 	a.nextID++
 	file := fmt.Sprint("file-", a.nextID)
-	a.files[file] = body
+	a.files[file] = f.body
 	a.mu.Unlock()
 	kind := api.FileRegular
-	if body == nil {
+	if f.body == nil {
 		kind = api.FileDirectory
 	}
-	input := map[string]any{field: api.File{ID: file, Path: path, Type: kind, Size: size, Digest: digestOf(body)}}
+	if f.digest == "" {
+		f.digest = digestOf(f.body)
+	}
+	input := map[string]any{field: api.File{ID: file, Path: f.path, Type: kind, Size: f.size, Digest: f.digest}}
 	maps.Copy(input, extra)
-	return a.callOf(id, source, tool, input)
+	return a.callAs(id, callID, source, tool, input)
 }
 
 // serveFile answers a file a call names with its bytes, as den does.
@@ -354,6 +374,7 @@ func (a *stubAgent) serveFile(w http.ResponseWriter, f stubCallFile) {
 	a.mu.Lock()
 	_, waiting := a.waiting[f.ConversationID+"/"+f.CallID]
 	body, ok := a.files[f.File]
+	a.fetched[f.ConversationID+"/"+f.CallID]++
 	a.mu.Unlock()
 	if !waiting || !ok {
 		refuseAs(w, "no_call", "no such call or file")
@@ -494,8 +515,11 @@ func (a *stubAgent) serveTurn(w http.ResponseWriter, r *http.Request, req stubTu
 			select {
 			case c := <-calls:
 				a.mu.Lock()
-				a.nextID++
-				id := fmt.Sprint("call-", a.nextID)
+				id := c.id
+				if id == "" {
+					a.nextID++
+					id = fmt.Sprint("call-", a.nextID)
+				}
 				a.waiting[req.ConversationID+"/"+id] = c.result
 				a.mu.Unlock()
 				send("call", map[string]any{"id": id, "source": c.source, "tool": c.tool, "input": c.input})
@@ -574,4 +598,12 @@ func (a *stubAgent) serveResult(w http.ResponseWriter, res stubResult) {
 	}
 	wait <- res
 	answerJSON(w, struct{}{})
+}
+
+// downloads is how often the server downloaded a file call callID of
+// conversation names.
+func (a *stubAgent) downloads(conversation, callID string) int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.fetched[conversation+"/"+callID]
 }
