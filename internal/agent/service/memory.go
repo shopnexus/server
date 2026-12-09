@@ -137,7 +137,8 @@ func (s *Agent) updateMemory(ctx context.Context, t repository.Turn, u api.Memor
 	case errors.Is(err, repository.ErrTaken):
 		return api.MemoryUpdated{}, errors.New("nothing was saved: a new note's id was taken; call again")
 	case err != nil:
-		return api.MemoryUpdated{}, fmt.Errorf("nothing was saved: %w", err)
+		s.d.Log.ErrorContext(ctx, "agent: update the memory notes", "turn_id", t.ID, "err", err)
+		return api.MemoryUpdated{}, errors.New("nothing was saved: the notes could not be stored; try again later")
 	}
 	out := api.MemoryUpdated{Added: make([]string, 0, len(add))}
 	for _, n := range add {
@@ -149,22 +150,33 @@ func (s *Agent) updateMemory(ctx context.Context, t repository.Turn, u api.Memor
 	return out, nil
 }
 
-// memoryCleared is the context line of a message whose member forgot
-// every note the model read earlier; den takes no empty set of notes.
-const memoryCleared = "The memory notes shown earlier were all forgotten; none are kept now."
+// memoryCleared is the context line of a message whose model read notes
+// that no longer hold: all forgotten, or memory off; den takes no empty
+// set of notes.
+const memoryCleared = "The memory notes shown earlier no longer hold; none are kept now."
+
+// memoryOn says whether a's turns in c keep notes: a has memory on and c is
+// a member's own, since a record's conversation is every member's.
+func memoryOn(a repository.Agent, c repository.Conversation) bool {
+	return a.Runtime.Memory && c.SubjectKind == ""
+}
 
 // withNotes is the user message a turn starts with, history[at], with the
-// member's kept notes when the model goes by another set: on the
-// conversation's first message, and after a change made outside it.
-func (s *Agent) withNotes(ctx context.Context, member uuid.UUID, history []agent.Message, at int) (json.RawMessage, error) {
+// member's kept notes, none when memory is off, when the model goes by
+// another set: on the conversation's first message, and after a change
+// made outside it.
+func (s *Agent) withNotes(ctx context.Context, member uuid.UUID, on bool, history []agent.Message, at int) (json.RawMessage, error) {
 	m := history[at]
 	if m.Role == agent.RoleUser && !m.Notice {
-		rows, err := s.d.Memory.Notes(ctx, member)
-		if err != nil {
-			return nil, fmt.Errorf("read the memory notes: %w", err)
+		var kept []agent.Note
+		if on {
+			rows, err := s.d.Memory.Notes(ctx, member)
+			if err != nil {
+				return nil, fmt.Errorf("read the memory notes: %w", err)
+			}
+			kept = fitNotes(agentNotes(rows))
 		}
-		kept, seen := fitNotes(agentNotes(rows)), notesSeen(history[:at])
-		switch {
+		switch seen := notesSeen(history[:at]); {
 		case sameNotes(kept, seen):
 		case len(kept) > 0:
 			m.Memory = kept

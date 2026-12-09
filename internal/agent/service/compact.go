@@ -184,7 +184,13 @@ func (s *Agent) Aside(ctx context.Context, caller authn.ConsoleMember, conversat
 	req.TurnID, req.Deadline, req.Aside = uuid.NewV7().String(), s.d.Now().Add(asideFor), &api.Aside{Question: question}
 	// The same tools as the conversation's turns, so the model's cache
 	// serves the call; it calls none.
-	stream, err := s.d.Runtime.Start(ctx, req, s.d.Tools(s.d.Ops.Granted(nonNil(a.Capabilities), caller.Role), ""))
+	sources := []*client.Source{s.d.Tools(s.d.Ops.Granted(nonNil(a.Capabilities), caller.Role), "")}
+	if memoryOn(a, c) {
+		sources = append(sources, client.NewMemory(func(context.Context, api.MemoryUpdate) (api.MemoryUpdated, error) {
+			return api.MemoryUpdated{}, errors.New("an aside changes no notes")
+		}))
+	}
+	stream, err := s.d.Runtime.Start(ctx, req, sources...)
 	if errors.Is(err, client.ErrBusy) {
 		return AsideAnswer{}, domain.ErrTurnInProgress
 	}

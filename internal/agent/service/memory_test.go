@@ -42,3 +42,18 @@ func TestNotesSeen(t *testing.T) {
 		t.Error("sameNotes")
 	}
 }
+
+// With memory off, a message after notes the model read says they no
+// longer hold, once; a chat that read none is left as it is.
+func TestWithNotesOff(t *testing.T) {
+	t.Parallel()
+	var s Agent
+	read := []agent.Message{{Role: agent.RoleUser, Content: "?", Memory: []agent.Note{{ID: "na", Text: "A"}}}, {Role: agent.RoleUser, Content: "again"}}
+	if _, err := s.withNotes(t.Context(), [16]byte{}, false, read, 1); err != nil || read[1].Context != memoryCleared {
+		t.Fatalf("after notes, context %q, err %v", read[1].Context, err)
+	}
+	read = append(read, agent.Message{Role: agent.RoleUser, Content: "more"})
+	if _, err := s.withNotes(t.Context(), [16]byte{}, false, read, 2); err != nil || read[2].Context != "" {
+		t.Fatalf("once cleared, context %q, err %v", read[2].Context, err)
+	}
+}

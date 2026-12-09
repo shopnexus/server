@@ -89,15 +89,14 @@ func (s *Agent) start(ctx context.Context, r run) error {
 		req.Egress = egress
 		sources = append(sources, asks)
 	}
-	first := r.first
-	// Notes stay out of a record's conversation, which every member reads.
-	if r.agent.Runtime.Memory && r.conversation.SubjectKind == "" {
-		if len(first) > 0 {
-			first = slices.Clone(first)
-			if first[0], err = s.withNotes(ctx, r.turn.MemberID, req.History, len(req.History)-len(first)); err != nil {
-				return err
-			}
+	first, memory := r.first, memoryOn(r.agent, r.conversation)
+	if len(first) > 0 {
+		first = slices.Clone(first)
+		if first[0], err = s.withNotes(ctx, r.turn.MemberID, memory, req.History, len(req.History)-len(first)); err != nil {
+			return err
 		}
+	}
+	if memory {
 		sources = append(sources, client.NewMemory(func(ctx context.Context, u api.MemoryUpdate) (api.MemoryUpdated, error) {
 			return s.updateMemory(ctx, r.turn, u)
 		}))
