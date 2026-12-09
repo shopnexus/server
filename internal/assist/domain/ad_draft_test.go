@@ -2,9 +2,11 @@ package domain_test
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/shopnexus/server/internal/assist/domain"
+	catalogdomain "github.com/shopnexus/server/internal/catalog/domain"
 )
 
 func TestStripPhones(t *testing.T) {
@@ -31,14 +33,18 @@ func TestStripPhones(t *testing.T) {
 
 func TestAdDraft(t *testing.T) {
 	t.Parallel()
-	d, removed, err := domain.AdDraft(item("iPhone 11 64GB Trắng", "Máy zin. Liên hệ 0912 345 678."), 4_500_000)
-	if err != nil || !removed || d.Description != "Máy zin. Liên hệ." || d.Price == nil || *d.Price != 4_500_000 || len(d.Photos) != 0 {
+	specs := []catalogdomain.CategorySpec{{Key: "storage", Name: "Dung lượng"}}
+	r := domain.AdReply{Reply: item("iPhone 11 64GB Trắng", "Máy zin. Liên hệ 0912 345 678."), Specs: map[string]string{"storage": "64GB"}}
+	d, removed, err := domain.AdDraft(r, 4_500_000, specs)
+	if err != nil || !removed || d.Description != "Máy zin. Liên hệ." || d.Price == nil || *d.Price != 4_500_000 || len(d.Photos) != 0 ||
+		!slices.Equal(d.Specs, []catalogdomain.Spec{{Key: "storage", Label: "Dung lượng", Value: "64GB"}}) {
 		t.Fatalf("%+v %v %v", d, removed, err)
 	}
-	if d, removed, err = domain.AdDraft(item("iPhone 11", "Máy zin."), 5_000); err != nil || removed || d.Price != nil {
+	if d, removed, err = domain.AdDraft(domain.AdReply{Reply: item("iPhone 11", "Máy zin.")}, 5_000, specs); err != nil || removed ||
+		d.Price != nil || len(d.Specs) != 0 {
 		t.Fatalf("a price under 10,000: %+v %v %v", d, removed, err)
 	}
-	if _, _, err = domain.AdDraft(domain.Reply{}, 4_500_000); !errors.Is(err, domain.ErrNoItem) {
+	if _, _, err = domain.AdDraft(domain.AdReply{}, 4_500_000, specs); !errors.Is(err, domain.ErrNoItem) {
 		t.Fatalf("no item: %v", err)
 	}
 }

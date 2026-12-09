@@ -111,8 +111,7 @@ func guessing(t *testing.T) *embedtest.Model {
 	m.Set("Xe cộ › Xe đạp", bicycle)
 	m.Set("Điện thoại › iPhone", iphone)
 	m.Set(catalogdomain.GuessText("Xe đạp Asama xanh", "Xe đi ít, có thương lượng."), bicycle)
-	m.Set(catalogdomain.GuessText("iPhone 11 64GB Trắng, pin 81%",
-		"Máy dùng 3 năm, zin all, chưa sửa chữa. Pin 81%. Liên hệ."), iphone)
+	m.Set(catalogdomain.GuessText(iphoneAd().Subject, iphoneAd().Body), iphone)
 	m.Set(catalogdomain.GuessText("iPhone 11 Trắng", "iPhone 11 màu trắng, mặt lưng kính, cụm 2 camera sau."), iphone)
 	return m
 }
@@ -327,8 +326,19 @@ func iphoneAd() chotot.Ad {
 }
 
 // iphoneAdText is the model's text for the seller's iPhone listing; it
-// leaves the phone in the description for the regex to find.
-var iphoneAdText = reply("iPhone 11 64GB Trắng, pin 81%", "Máy dùng 3 năm, zin all, chưa sửa chữa. Pin 81%. Liên hệ 0909 123 456.")
+// leaves the phone in the description for the regex to find, and gives a
+// spec the category lacks and one it cannot tell.
+var iphoneAdText = func() string {
+	b, err := json.Marshal(domain.AdReply{
+		Subject: "món đồ", Found: true, Title: "iPhone 11 64GB Trắng, pin 81%",
+		Description: "Máy dùng 3 năm, zin all, chưa sửa chữa. Pin 81%. Liên hệ 0909 123 456.",
+		Specs:       map[string]string{"model": "iPhone 11", "storage": " 64 GB", "color": "Trắng", "battery": "81%", "ram": "4 GB", "chip": ""},
+	})
+	if err != nil {
+		panic(err)
+	}
+	return string(b)
+}()
 
 // iphonePhotoText is the model's text for the seller's photo of their
 // iPhone.

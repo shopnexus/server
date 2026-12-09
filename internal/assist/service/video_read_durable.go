@@ -280,7 +280,7 @@ func (s VideoRead) Run(ctx restate.Context, id uuid.UUID) error {
 		}
 		d, cleanErr := domain.VideoDraft(rep, r.Photos(), cut.Sharpest)
 		if cleanErr == nil {
-			d.CategoryCode = s.guessCategory(rc, id, d)
+			d.CategoryCode = s.guessCategory(rc, id, d.Title, d.Description)
 		}
 		// One line per answer, with no word of the seller's: no transcript,
 		// title or description.

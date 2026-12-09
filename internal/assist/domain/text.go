@@ -26,10 +26,19 @@ type Reply struct {
 
 // ReplySchema is Reply's JSON schema. The fields are in the order the model
 // writes them, so it names the subject before it decides.
-var ReplySchema = json.RawMessage(`{"type":"object","additionalProperties":false,` +
-	`"required":["subject","found","title","description","reason"],"properties":{` +
-	`"subject":{"type":"string"},"found":{"type":"boolean"},"title":{"type":"string"},` +
-	`"description":{"type":"string"},"reason":{"type":"string"}}}`)
+var ReplySchema = replySchema("")
+
+// replySchema is Reply's JSON schema with specs, a property's schema, after
+// the description; "" leaves specs out.
+func replySchema(specs string) json.RawMessage {
+	required, props := `"subject","found","title","description",`, ""
+	if specs != "" {
+		required, props = required+`"specs",`, `"specs":`+specs+`,`
+	}
+	return json.RawMessage(`{"type":"object","additionalProperties":false,"required":[` + required + `"reason"],` +
+		`"properties":{"subject":{"type":"string"},"found":{"type":"boolean"},"title":{"type":"string"},` +
+		`"description":{"type":"string"},` + props + `"reason":{"type":"string"}}}`)
+}
 
 // ReplySchemaName names ReplySchema in the request.
 const ReplySchemaName = "listing_read"
@@ -37,15 +46,22 @@ const ReplySchemaName = "listing_read"
 // ParseReply reads the model's whole answer. Text or a code fence around
 // the object is dropped.
 func ParseReply(raw string) (Reply, error) {
+	var r Reply
+	err := parseObject(raw, &r)
+	return r, err
+}
+
+// parseObject decodes the JSON object in raw into out, dropping any text
+// or code fence around it.
+func parseObject(raw string, out any) error {
 	start, end := strings.IndexByte(raw, '{'), strings.LastIndexByte(raw, '}')
 	if start < 0 || end < start {
-		return Reply{}, fmt.Errorf("%w: no JSON object", ErrBadReply)
+		return fmt.Errorf("%w: no JSON object", ErrBadReply)
 	}
-	var r Reply
-	if err := json.Unmarshal([]byte(raw[start:end+1]), &r); err != nil {
-		return Reply{}, fmt.Errorf("%w: %w", ErrBadReply, err)
+	if err := json.Unmarshal([]byte(raw[start:end+1]), out); err != nil {
+		return fmt.Errorf("%w: %w", ErrBadReply, err)
 	}
-	return r, nil
+	return nil
 }
 
 // ErrBadReply is an answer that is not the JSON ReplySchema asks for.

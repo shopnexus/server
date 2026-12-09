@@ -106,7 +106,7 @@ func (s PhotoRead) Run(ctx restate.Context, id uuid.UUID) error {
 		}
 		d, cleanErr := domain.PhotoDraft(rep, r.Media())
 		if cleanErr == nil {
-			d.CategoryCode = s.guessCategory(rc, id, d)
+			d.CategoryCode = s.guessCategory(rc, id, d.Title, d.Description)
 		}
 		// One line per answer, with no word of the draft's: no title or
 		// description.

@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"encoding/json"
 	"strings"
 
 	catalogdomain "github.com/shopnexus/server/internal/catalog/domain"
@@ -8,16 +9,6 @@ import (
 
 // conditionLabel is the field a Chợ Tốt listing states its condition in.
 const conditionLabel = "tình trạng"
-
-// adLabels are Chợ Tốt's names of fields that a category of ShopNexus
-// names otherwise, lowercase.
-var adLabels = map[string]string{
-	"màu sắc":          "Màu",
-	"hãng xe":          "Hãng",
-	"bộ vi xử lý":      "CPU",
-	"card màn hình":    "Card đồ họa",
-	"kích cỡ màn hình": "Kích thước",
-}
 
 // AdCondition reads a Chợ Tốt listing's condition from its fields; false
 // when it states none ShopNexus can tell.
@@ -39,20 +30,54 @@ func AdCondition(fields []catalogdomain.Spec) (catalogdomain.Condition, bool) {
 	return "", false
 }
 
-// AdSpecs are a Chợ Tốt listing's fields as specs under ShopNexus's names,
-// the condition left out, for catalog to key.
-func AdSpecs(fields []catalogdomain.Spec) []catalogdomain.Spec {
-	out := make([]catalogdomain.Spec, 0, len(fields))
-	for _, f := range fields {
-		label := strings.ToLower(strings.TrimSpace(f.Label))
-		if label == conditionLabel {
-			continue
+// AdReply is the model's answer for a Chợ Tốt listing: a read's reply and
+// the value of each of the category's specs by key, "" when the listing
+// does not tell it.
+type AdReply struct {
+	Reply
+
+	Specs map[string]string `json:"specs"`
+}
+
+// ParseAdReply reads the model's whole answer for a Chợ Tốt listing.
+func ParseAdReply(raw string) (AdReply, error) {
+	var r AdReply
+	err := parseObject(raw, &r)
+	return r, err
+}
+
+// AdReplySchema is AdReply's JSON schema for a category with specs: one
+// string per spec, named by its key and described by its name. Without
+// specs it is ReplySchema.
+func AdReplySchema(specs []catalogdomain.CategorySpec) json.RawMessage {
+	if len(specs) == 0 {
+		return ReplySchema
+	}
+	keys, props := make([]string, len(specs)), make([]string, len(specs))
+	for i, s := range specs {
+		keys[i] = jsonString(s.Key)
+		props[i] = keys[i] + `:{"type":"string","description":` + jsonString(s.Name) + `}`
+	}
+	return replySchema(`{"type":"object","additionalProperties":false,"required":[` + strings.Join(keys, ",") +
+		`],"properties":{` + strings.Join(props, ",") + `}}`)
+}
+
+// AdSpecs are the values the model gave the category's specs, in the
+// category's order, squeezed and cut to catalog's length; a key the category
+// lacks and an empty value are dropped.
+func AdSpecs(values map[string]string, specs []catalogdomain.CategorySpec) []catalogdomain.Spec {
+	out := []catalogdomain.Spec{}
+	for _, s := range specs {
+		v := cut(strings.Join(strings.Fields(values[s.Key]), " "), catalogdomain.MaxSpecText)
+		if v != "" {
+			out = append(out, catalogdomain.Spec{Key: s.Key, Label: s.Name, Value: v})
 		}
-		name := strings.TrimSpace(f.Label)
-		if n, ok := adLabels[label]; ok {
-			name = n
-		}
-		out = append(out, catalogdomain.Spec{Label: name, Value: strings.TrimSpace(f.Value)})
 	}
 	return out
+}
+
+// jsonString is s as a JSON string; a string always encodes.
+func jsonString(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
 }

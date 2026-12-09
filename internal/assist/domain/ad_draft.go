@@ -8,14 +8,16 @@ import (
 )
 
 // AdDraft is the draft of the reply to a seller's Chợ Tốt listing at the
-// listing's price, and whether a contact was taken out of its description.
-func AdDraft(r Reply, price int64) (Draft, bool, error) {
-	d, err := textDraft(r, catalogdomain.MaxDescription)
+// listing's price, with the values it gave specs, the category's, and
+// whether a contact was taken out of its description.
+func AdDraft(r AdReply, price int64, specs []catalogdomain.CategorySpec) (Draft, bool, error) {
+	d, err := textDraft(r.Reply, catalogdomain.MaxDescription)
 	if err != nil {
 		return Draft{}, false, err
 	}
 	var stripped bool
 	d.Description, stripped = StripPhones(d.Description)
+	d.Specs = AdSpecs(r.Specs, specs)
 	if price >= catalogdomain.MinPrice && price <= catalogdomain.MaxPrice {
 		d.Price = &price
 	}
