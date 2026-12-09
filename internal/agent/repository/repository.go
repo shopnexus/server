@@ -348,7 +348,8 @@ type ApprovalCount struct {
 	Approvals int
 }
 
-// File is a row of agent_files: a file a member attached to a message.
+// File is a row of agent_files: a file a member attached to a message,
+// or one the agent sent.
 // ConversationID and SentAt are set once a message names it.
 type File struct {
 	ID             uuid.UUID
@@ -361,6 +362,11 @@ type File struct {
 	ObjectKey      string
 	CreatedAt      time.Time
 	SentAt         *time.Time
+	// TurnID and CallID name the turn and the call that sent a file the
+	// agent made; a member's attachment has neither. TurnID is nil once
+	// the turn is gone.
+	TurnID *uuid.UUID
+	CallID string
 }
 
 // Files keeps agent_files. Each method is its own statement or
@@ -383,6 +389,13 @@ type Files interface {
 	// those whose conversation is gone, and those no message named,
 	// created before before. It returns their object keys.
 	DeleteLooseFiles(ctx context.Context, before time.Time, limit int) ([]string, error)
+	// AddSentFile stores a file the agent sent, already in its
+	// conversation, and returns the row its call keeps: f, or the one an
+	// earlier run of the same call stored.
+	AddSentFile(ctx context.Context, f File) (File, error)
+	// SentFiles lists the files the agent sent in a conversation, or in
+	// its turn when turn is set, oldest first.
+	SentFiles(ctx context.Context, conversation uuid.UUID, turn *uuid.UUID) ([]File, error)
 }
 
 // Workspace is a row of agent_workspaces: a saved version of a

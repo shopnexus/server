@@ -154,6 +154,7 @@ AgentMessageMeta:
 AgentFile:
   type: object
   additionalProperties: false
+  description: A file a member attached to a message, or one the agent sent in a turn.
   required: [id, name, content_type, size, created_at]
   properties:
     id:
@@ -163,7 +164,10 @@ AgentFile:
       type: string
     content_type:
       type: string
-      description: The type told from the file's first bytes, such as application/pdf or image/png.
+      description: |
+        The type told from the file's first bytes, such as application/pdf
+        or image/png; a zip or plain text takes the office or text type its
+        name's extension says, such as text/csv.
     size:
       type: integer
       minimum: 1
@@ -247,6 +251,11 @@ AgentTurn:
     finished_at:
       type: string
       format: date-time
+    files:
+      type: array
+      description: The files the agent sent the member in the turn with files send, oldest first; left out when none.
+      items:
+        $ref: "#/AgentFile"
 AgentQuestion:
   type: object
   additionalProperties: false
@@ -370,6 +379,8 @@ AgentRunEvent:
       settled it
     - memory.updated: kept, forgot, an AgentMemoryUpdate; the agent's
       memory tool changed the member's notes
+    - file.sent: file, an AgentFile the agent sent the member with
+      files send, which GET /v1/console/agent/files/{id} downloads
     - steer: text, by; a member's steer the runtime took, which a later
       step carries as a user message once the model reads it. A turn that
       ends without such a step did not read it
@@ -404,6 +415,7 @@ AgentRunEvent:
         - egress.ask
         - egress.answered
         - memory.updated
+        - file.sent
         - steer
         - turn.pausing
         - turn.paused

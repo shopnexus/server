@@ -16,18 +16,19 @@ type pgFiles struct{ db *pgxpool.Pool }
 // NewFiles keeps the files members attach to messages on db.
 func NewFiles(db *pgxpool.Pool) Files { return pgFiles{db: db} }
 
-const fileColumns = `id, member_id, conversation_id, name, content_type, size, sha256, object_key, created_at, sent_at`
+const fileColumns = `id, member_id, conversation_id, name, content_type, size, sha256, object_key, created_at, sent_at, turn_id,
+    coalesce(call_id, '') AS call_id`
 
 func scanFile(row pgx.CollectableRow) (File, error) {
 	var f File
 	err := row.Scan(&f.ID, &f.MemberID, &f.ConversationID, &f.Name, &f.ContentType, &f.Size, &f.SHA256, &f.ObjectKey,
-		&f.CreatedAt, &f.SentAt)
+		&f.CreatedAt, &f.SentAt, &f.TurnID, &f.CallID)
 	return f, scanned(err)
 }
 
 func (s pgFiles) AddFile(ctx context.Context, f File) error {
-	if _, err := s.db.Exec(ctx, `INSERT INTO agent_files (`+fileColumns+`)
-VALUES (@id, @member, NULL, @name, @type, @size, @sha256, @key, @at, NULL)`, pgx.StrictNamedArgs{
+	if _, err := s.db.Exec(ctx, `INSERT INTO agent_files (id, member_id, name, content_type, size, sha256, object_key, created_at)
+VALUES (@id, @member, @name, @type, @size, @sha256, @key, @at)`, pgx.StrictNamedArgs{
 		"id": f.ID, "member": f.MemberID, "name": f.Name, "type": f.ContentType, "size": f.Size, "sha256": f.SHA256,
 		"key": f.ObjectKey, "at": f.CreatedAt,
 	}); err != nil {
@@ -136,4 +137,46 @@ RETURNING object_key`, pgx.StrictNamedArgs{"before": before, "limit": limit})
 		return nil, fmt.Errorf("delete loose agent files: %w", err)
 	}
 	return keys, nil
+}
+
+func (s pgFiles) AddSentFile(ctx context.Context, f File) (File, error) {
+	// The second SELECT reads the snapshot from before the insert: it finds
+	// only a row an earlier run of the call stored.
+	rows, err := s.db.Query(ctx, `WITH added AS (
+    INSERT INTO agent_files (id, member_id, conversation_id, name, content_type, size, sha256, object_key, created_at,
+        sent_at, turn_id, call_id)
+    VALUES (@id, @member, @conversation, @name, @type, @size, @sha256, @key, @at, @at, @turn, @call)
+    ON CONFLICT (turn_id, call_id) DO NOTHING
+    RETURNING `+fileColumns+`
+)
+SELECT id, member_id, conversation_id, name, content_type, size, sha256, object_key, created_at, sent_at, turn_id, call_id
+FROM added
+UNION ALL
+SELECT `+fileColumns+` FROM agent_files WHERE turn_id = @turn AND call_id = @call
+LIMIT 1`, pgx.StrictNamedArgs{
+		"id": f.ID, "member": f.MemberID, "conversation": f.ConversationID, "name": f.Name, "type": f.ContentType,
+		"size": f.Size, "sha256": f.SHA256, "key": f.ObjectKey, "at": f.CreatedAt, "turn": f.TurnID, "call": f.CallID,
+	})
+	if err != nil {
+		return File{}, fmt.Errorf("insert a sent agent file: %w", err)
+	}
+	got, err := pgx.CollectExactlyOneRow(rows, scanFile)
+	if err != nil {
+		return File{}, fmt.Errorf("insert a sent agent file: %w", err)
+	}
+	return got, nil
+}
+
+func (s pgFiles) SentFiles(ctx context.Context, conversation uuid.UUID, turn *uuid.UUID) ([]File, error) {
+	rows, err := s.db.Query(ctx, `SELECT `+fileColumns+` FROM agent_files
+WHERE conversation_id = @conversation AND turn_id IS NOT NULL AND (@turn::uuid IS NULL OR turn_id = @turn)
+ORDER BY created_at, id`, pgx.StrictNamedArgs{"conversation": conversation, "turn": turn})
+	if err != nil {
+		return nil, fmt.Errorf("read sent agent files: %w", err)
+	}
+	files, err := pgx.CollectRows(rows, scanFile)
+	if err != nil {
+		return nil, fmt.Errorf("read sent agent files: %w", err)
+	}
+	return files, nil
 }

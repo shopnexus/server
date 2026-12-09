@@ -55,7 +55,11 @@ func (s *Agent) Turn(ctx context.Context, caller authn.ConsoleMember, id uuid.UU
 	if err != nil {
 		return Turn{}, err
 	}
-	return turnView(t), nil
+	sent, err := s.d.Files.SentFiles(ctx, t.ConversationID, &t.ID)
+	if err != nil {
+		return Turn{}, fmt.Errorf("read the turn's files: %w", err)
+	}
+	return turnView(t, sent), nil
 }
 
 // turnAgent reads the console agent a turn runs, turned on.

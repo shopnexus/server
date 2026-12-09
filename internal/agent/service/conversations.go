@@ -90,6 +90,10 @@ func (s *Agent) Conversation(ctx context.Context, caller authn.ConsoleMember, id
 	if err != nil {
 		return ConversationDetail{}, fmt.Errorf("read the conversation's turns: %w", err)
 	}
+	sent, err := s.d.Files.SentFiles(ctx, id, nil)
+	if err != nil {
+		return ConversationDetail{}, fmt.Errorf("read the conversation's sent files: %w", err)
+	}
 	out := ConversationDetail{Conversation: conversationView(c), Messages: make([]Message, 0, len(msgs)), Turns: make([]Turn, 0, len(turns))}
 	var seen []agent.Note // the notes the model went by, for what a memory update forgot
 	for _, m := range msgs {
@@ -103,7 +107,7 @@ func (s *Agent) Conversation(ctx context.Context, caller authn.ConsoleMember, id
 		out.Messages = append(out.Messages, v)
 	}
 	for i := range turns {
-		out.Turns = append(out.Turns, turnView(turns[i]))
+		out.Turns = append(out.Turns, turnView(turns[i], sent))
 	}
 	return out, nil
 }

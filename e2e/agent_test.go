@@ -42,6 +42,7 @@ type agentTurn struct {
 		OutputTokens int64 `json:"output_tokens"`
 		CachedTokens int64 `json:"cached_tokens"`
 	} `json:"usage"`
+	Files []agentFile `json:"files"`
 }
 
 type agentApproval struct {

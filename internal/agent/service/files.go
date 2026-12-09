@@ -34,8 +34,8 @@ const (
 )
 
 // UploadFile stores the file under a key of its own, private, and its
-// row once the bytes are in. Its type is told from its first bytes; what
-// the member's device said is not trusted.
+// row once the bytes are in. Its type is told from its first bytes, the
+// name only naming an office or text type within what the bytes show.
 func (s *Agent) UploadFile(ctx context.Context, caller authn.ConsoleMember, name string, body io.Reader, size int64) (domain.File, error) {
 	switch {
 	case size > domain.MaxFileBytes:
@@ -53,7 +53,7 @@ func (s *Agent) UploadFile(ctx context.Context, caller authn.ConsoleMember, name
 	if _, err := io.ReadFull(body, head); err != nil {
 		return domain.File{}, domain.ErrRequestInvalid.WithField("body", apperr.Invalid, "shorter than Content-Length").WithCause(err)
 	}
-	contentType, _, _ := strings.Cut(http.DetectContentType(head), ";")
+	contentType := typeOf(name, head)
 	h := sha256.New()
 	id := uuid.NewV7()
 	key := "agent-files/" + id.String()
@@ -88,6 +88,36 @@ func fileName(name string) string {
 		return ""
 	}
 	return name
+}
+
+// typeOf is a file's type told from its first bytes. A zip or plain text
+// takes the office or text type its name's extension says, which the
+// bytes cannot show; nothing else trusts the name.
+func typeOf(name string, head []byte) string {
+	sniffed, _, _ := strings.Cut(http.DetectContentType(head), ";")
+	byName, ok := namedTypes[sniffed][strings.ToLower(path.Ext(name))]
+	if ok {
+		return byName
+	}
+	return sniffed
+}
+
+// namedTypes are the types a name may give a zip or plain text.
+var namedTypes = map[string]map[string]string{
+	"application/zip": {
+		".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+		".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+		".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+		".odt":  "application/vnd.oasis.opendocument.text",
+		".ods":  "application/vnd.oasis.opendocument.spreadsheet",
+		".odp":  "application/vnd.oasis.opendocument.presentation",
+	},
+	"text/plain": {
+		".csv":  "text/csv",
+		".tsv":  "text/tab-separated-values",
+		".md":   "text/markdown",
+		".json": "application/json",
+	},
 }
 
 func fileView(f repository.File) domain.File {

@@ -37,6 +37,8 @@ const shopnexusText = "<shopnexus>\n" +
 	"The shopnexus tools call the ShopNexus API as the staff member you work for, with their rights. " +
 	"A change waits for a staff member, who approves or rejects it in the console; their decision comes to you as a message once it is made. " +
 	"shopnexus listAgentApprovals shows what became of this conversation's requests.\n" +
+	"A file the staff member should get (a report, an export, a chart) you make in the workspace with python3, which has openpyxl, python-docx, python-pptx, matplotlib and pandas, export to PDF with soffice --headless --convert-to pdf, and send with files send file=<path>.\n" +
+	"Before you send a document, render its pages to PNG with pdftoppm and look at them when you can view images, and fix what reads wrong.\n" +
 	"</shopnexus>"
 
 // member names a staff member to the model.

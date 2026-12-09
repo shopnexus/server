@@ -3,6 +3,7 @@ package e2e
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -35,6 +36,7 @@ type stubAgent struct {
 	running map[string]*stubTurn       // by conversation id
 	refused map[string]bool            // by conversation id
 	waiting map[string]chan stubResult // calls waiting for their result, by conversation/call id
+	files   map[string][]byte          // the bytes of the files calls name, by file id
 	nextID  int
 }
 
@@ -43,6 +45,7 @@ type stubTurn struct {
 	Instructions string
 	History      []agentMessage
 	Tools        map[string]bool // the shopnexus tools the turn got
+	Sources      map[string]bool // the names of the turn's sources
 	ReadOnly     map[string]bool // those marked read-only, which the turn's subagents get
 	Model        string
 	ModelKey     string
@@ -205,7 +208,10 @@ type stubNote struct {
 }
 
 func newAgent() *stubAgent {
-	a := &stubAgent{turns: map[string]*stubTurn{}, running: map[string]*stubTurn{}, refused: map[string]bool{}, waiting: map[string]chan stubResult{}}
+	a := &stubAgent{
+		turns: map[string]*stubTurn{}, running: map[string]*stubTurn{}, refused: map[string]bool{}, waiting: map[string]chan stubResult{},
+		files: map[string][]byte{},
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /invocations", a.serveInvocation)
 	a.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -220,6 +226,7 @@ func (a *stubAgent) serveInvocation(w http.ResponseWriter, r *http.Request) {
 		Turn       *stubTurnRequest `json:"turn"`
 		Control    *stubControl     `json:"control"`
 		CallResult *stubResult      `json:"call_result"`
+		CallFile   *stubCallFile    `json:"call_file"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&inv); err != nil {
 		refuseAs(w, "bad_request", "bad invocation")
@@ -233,8 +240,10 @@ func (a *stubAgent) serveInvocation(w http.ResponseWriter, r *http.Request) {
 		conversation = inv.Control.ConversationID
 	case inv.CallResult != nil:
 		conversation = inv.CallResult.ConversationID
+	case inv.CallFile != nil:
+		conversation = inv.CallFile.ConversationID
 	default:
-		refuseAs(w, "bad_request", "set one of turn, control and call_result")
+		refuseAs(w, "bad_request", "set one of turn, control, call_result and call_file")
 		return
 	}
 	if r.Header.Get(api.SessionHeader) != conversation {
@@ -246,6 +255,8 @@ func (a *stubAgent) serveInvocation(w http.ResponseWriter, r *http.Request) {
 		a.serveTurn(w, r, *inv.Turn)
 	case inv.Control != nil:
 		a.serveControl(w, *inv.Control)
+	case inv.CallFile != nil:
+		a.serveFile(w, *inv.CallFile)
 	default:
 		a.serveResult(w, *inv.CallResult)
 	}
@@ -312,6 +323,46 @@ func (a *stubAgent) callOf(id, source, tool string, input any) (res stubResult, 
 	}
 }
 
+// stubCallFile asks for the bytes of a file a call names.
+type stubCallFile struct {
+	ConversationID string `json:"conversation_id"`
+	CallID         string `json:"call_id"`
+	File           string `json:"file"`
+}
+
+// callWithFile makes a call of turn id's held run whose input names a
+// file of the workspace at path in field, with body as its bytes, as den
+// gives a workspace-path field; extra are the input's other fields. A
+// body of nil gives a directory.
+func (a *stubAgent) callWithFile(id, source, tool, field, path string, body []byte, size int64, extra map[string]any) (stubResult, bool) {
+	a.mu.Lock()
+	a.nextID++
+	file := fmt.Sprint("file-", a.nextID)
+	a.files[file] = body
+	a.mu.Unlock()
+	kind := api.FileRegular
+	if body == nil {
+		kind = api.FileDirectory
+	}
+	input := map[string]any{field: api.File{ID: file, Path: path, Type: kind, Size: size, Digest: digestOf(body)}}
+	maps.Copy(input, extra)
+	return a.callOf(id, source, tool, input)
+}
+
+// serveFile answers a file a call names with its bytes, as den does.
+func (a *stubAgent) serveFile(w http.ResponseWriter, f stubCallFile) {
+	a.mu.Lock()
+	_, waiting := a.waiting[f.ConversationID+"/"+f.CallID]
+	body, ok := a.files[f.File]
+	a.mu.Unlock()
+	if !waiting || !ok {
+		refuseAs(w, "no_call", "no such call or file")
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	_, _ = w.Write(body)
+}
+
 // refuse makes the runtime fail conversation's turns and controls, or
 // take them again.
 func (a *stubAgent) refuse(conversation string, refused bool) {
@@ -361,8 +412,9 @@ func (a *stubAgent) serveTurn(w http.ResponseWriter, r *http.Request, req stubTu
 	if t.runs > 1 {
 		script = ""
 	}
-	tools, readOnly := map[string]bool{}, map[string]bool{}
+	tools, readOnly, sources := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, src := range req.Sources {
+		sources[src.Name] = true
 		for _, tool := range src.Tools {
 			if src.Name == "shopnexus" {
 				tools[tool.Name] = true
@@ -370,7 +422,7 @@ func (a *stubAgent) serveTurn(w http.ResponseWriter, r *http.Request, req stubTu
 			}
 		}
 	}
-	t.ReadOnly = readOnly
+	t.ReadOnly, t.Sources = readOnly, sources
 	t.Instructions, t.History, t.Tools, t.Model, t.ModelKey = req.Instructions, history, tools, req.Model, req.ModelKey
 	t.Vision, t.Attachments, t.Decisions = req.Vision, req.Attachments, req.Decisions
 	t.Effort, t.Temperature, t.Subagents = req.Effort, req.Temperature, len(req.Subagents) > 0 && string(req.Subagents) != "null"

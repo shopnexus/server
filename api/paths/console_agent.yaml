@@ -1059,10 +1059,11 @@ file:
     operationId: getConsoleAgentFile
     x-capability: none
     x-uc: [UC-MOD-08]
-    summary: Download a file a member attached to a message to a console agent.
+    summary: Download a file of a console agent's conversation, one a member attached or one the agent sent.
     description: |
       Anyone who may open the file's conversation may download it, and its
-      uploader may until a message names it. It comes as an attachment;
+      uploader may until a message names it. A file the agent sent is the
+      conversation's from the start. It comes as an attachment;
       a PNG, JPEG, WebP or GIF image, told from its bytes, comes inline
       with its image type, for a preview.
     tags: [console, internal]
@@ -1089,7 +1090,7 @@ file:
     x-capability: none
     x-uc: [UC-MOD-08]
     summary: Delete a file its uploader attached and has not sent yet.
-    description: A file a message names stays with its conversation.
+    description: A file a message names, or one the agent sent, stays with its conversation.
     tags: [console, internal]
     security:
       - consoleAuth: []
@@ -1101,7 +1102,7 @@ file:
       "404":
         $ref: "../responses/common.yaml#/AgentFileNotFound"
       "409":
-        description: "A message names the file already (agent_file_sent)."
+        description: "A message names the file already, or the agent sent it (agent_file_sent)."
         content:
           application/json:
             schema:

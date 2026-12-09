@@ -17,8 +17,16 @@ const (
 	UnsentFileKeptFor   = 24 * time.Hour
 )
 
+// MaxSentFileBytes is the most a file the agent sends with files send
+// (FilesSource) may be, within the runtime's MAX_CALL_FILE_BYTES.
+const MaxSentFileBytes = 50 << 20
+
+// FilesSource is the command a turn sends the member files with, in its
+// sandbox: files send file=report.xlsx.
+const FilesSource = "files"
+
 // File is the AgentFile schema: a file a member attached, as a message's
-// meta names it.
+// meta names it, or one the agent sent in a turn.
 type File struct {
 	ID          uuid.UUID `json:"id"`
 	Name        string    `json:"name"`

@@ -184,7 +184,12 @@ func (s *Agent) Aside(ctx context.Context, caller authn.ConsoleMember, conversat
 	req.TurnID, req.Deadline, req.Aside = uuid.NewV7().String(), s.d.Now().Add(asideFor), &api.Aside{Question: question}
 	// The same tools as the conversation's turns, so the model's cache
 	// serves the call; it calls none.
-	sources := []*client.Source{s.d.Tools(s.d.Ops.Granted(nonNil(a.Capabilities), caller.Role), "")}
+	sources := []*client.Source{
+		s.d.Tools(s.d.Ops.Granted(nonNil(a.Capabilities), caller.Role), ""),
+		filesSource(func(context.Context, sendInput) (sentFile, error) {
+			return sentFile{}, errors.New("an aside sends no files")
+		}),
+	}
 	if memoryOn(a, c) {
 		sources = append(sources, client.NewMemory(func(context.Context, api.MemoryUpdate) (api.MemoryUpdated, error) {
 			return api.MemoryUpdated{}, errors.New("an aside changes no notes")

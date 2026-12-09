@@ -51,6 +51,8 @@ type Turn struct {
 	LastSeq        int64      `json:"last_seq"`
 	StartedAt      time.Time  `json:"started_at"`
 	FinishedAt     *time.Time `json:"finished_at,omitempty"`
+	// Files are the files the agent sent in the turn, oldest first.
+	Files []domain.File `json:"files,omitempty"`
 }
 
 // TurnAgent is the agent that ran a turn.
@@ -66,12 +68,19 @@ type Usage struct {
 	CachedTokens int64 `json:"cached_tokens"`
 }
 
-func turnView(t repository.Turn) Turn {
-	return Turn{
+// turnView is t with the files of sent that it sent.
+func turnView(t repository.Turn, sent []repository.File) Turn {
+	v := Turn{
 		ID: t.ID, ConversationID: t.ConversationID, MemberID: t.MemberID,
 		Agent: TurnAgent{ID: t.AgentID.String(), Name: t.AgentName}, Model: t.Model, Status: t.Status, Stop: t.Stop,
 		Error: t.Error, Usage: Usage(t.Usage), LastSeq: t.EventSeq, StartedAt: t.StartedAt, FinishedAt: t.FinishedAt,
 	}
+	for i := range sent {
+		if f := &sent[i]; f.TurnID != nil && *f.TurnID == t.ID {
+			v.Files = append(v.Files, fileView(*f))
+		}
+	}
+	return v
 }
 
 // ConversationQuery picks conversations: those about records of

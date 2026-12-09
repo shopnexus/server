@@ -80,7 +80,10 @@ func (s *Agent) start(ctx context.Context, r run) error {
 	if r.agent.Runtime.Subagents {
 		req.Subagents = &api.Subagents{}
 	}
-	sources := []*client.Source{s.d.Tools(s.d.Ops.Granted(nonNil(r.turn.Capabilities), r.turn.Role), r.token)}
+	sources := []*client.Source{
+		s.d.Tools(s.d.Ops.Granted(nonNil(r.turn.Capabilities), r.turn.Role), r.token),
+		filesSource(func(ctx context.Context, in sendInput) (sentFile, error) { return s.sendFile(ctx, r.turn, in) }),
+	}
 	egress, asks, err := s.egressOf(ctx, r)
 	if err != nil {
 		return err
