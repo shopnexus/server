@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 	"uuid"
 
+	"github.com/den-agent/den/agent"
 	"github.com/shopnexus/server/internal/agent/domain"
 	"github.com/shopnexus/server/internal/agent/repository"
 	"github.com/shopnexus/server/internal/platform/authn"
@@ -90,11 +91,15 @@ func (s *Agent) Conversation(ctx context.Context, caller authn.ConsoleMember, id
 		return ConversationDetail{}, fmt.Errorf("read the conversation's turns: %w", err)
 	}
 	out := ConversationDetail{Conversation: conversationView(c), Messages: make([]Message, 0, len(msgs)), Turns: make([]Turn, 0, len(turns))}
+	var seen []agent.Note // the notes the model went by, for what a memory update forgot
 	for _, m := range msgs {
 		v := Message{Seq: m.Seq, TurnID: m.TurnID}
-		if err = json.Unmarshal(m.Body, &v.Message); err != nil {
+		var full agent.Message
+		if err = errors.Join(json.Unmarshal(m.Body, &v.Message), json.Unmarshal(m.Body, &full)); err != nil {
 			return ConversationDetail{}, fmt.Errorf("read message %d of conversation %s: %w", m.Seq, id, err)
 		}
+		v.MemoryUpdate = memoryUpdateOf(seen, &full)
+		seen = nextNotes(seen, &full)
 		out.Messages = append(out.Messages, v)
 	}
 	for i := range turns {

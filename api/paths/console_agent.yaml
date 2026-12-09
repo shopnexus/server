@@ -479,6 +479,99 @@ conversationSecret:
           application/json:
             schema:
               $ref: "../schemas/error.yaml#/Error"
+memory:
+  parameters:
+    - $ref: "../parameters/common.yaml#/ConsoleCSRF"
+  get:
+    operationId: listConsoleAgentMemory
+    x-capability: none
+    x-uc: [UC-MOD-08]
+    summary: The notes the console agent keeps about the caller between conversations.
+    description: >-
+      Every console agent with memory on reads them and changes them through its memory tool. They fit the agent
+      runtime's budget, counted as the model reads them.
+    tags: [console, internal]
+    security:
+      - consoleAuth: []
+    responses:
+      "200":
+        description: Done.
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/console_agent.yaml#/AgentMemory"
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+  delete:
+    operationId: forgetConsoleAgentMemory
+    x-capability: none
+    x-uc: [UC-MOD-08]
+    summary: Forget every note the agent keeps about the caller.
+    description: The next message of each conversation tells the agent the notes are gone.
+    tags: [console, internal]
+    security:
+      - consoleAuth: []
+    responses:
+      "204":
+        description: Forgotten.
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+memoryNote:
+  parameters:
+    - $ref: "../parameters/common.yaml#/ConsoleCSRF"
+    - $ref: "../parameters/common.yaml#/AgentMemoryNoteID"
+  delete:
+    operationId: forgetConsoleAgentMemoryNote
+    x-capability: none
+    x-uc: [UC-MOD-08]
+    summary: Forget one of the caller's notes.
+    description: >-
+      A forgotten note can be restored for 24 hours, then it is deleted. A note already forgotten answers 204
+      again.
+    tags: [console, internal]
+    security:
+      - consoleAuth: []
+    responses:
+      "204":
+        description: Forgotten.
+      "400":
+        $ref: "../responses/common.yaml#/BadRequest"
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "404":
+        $ref: "../responses/common.yaml#/AgentMemoryNoteNotFound"
+memoryNoteRestore:
+  parameters:
+    - $ref: "../parameters/common.yaml#/ConsoleCSRF"
+    - $ref: "../parameters/common.yaml#/AgentMemoryNoteID"
+  post:
+    operationId: restoreConsoleAgentMemoryNote
+    x-capability: none
+    x-uc: [UC-MOD-08]
+    summary: Keep a note the caller or the agent forgot in the last 24 hours again.
+    description: A note that is kept answers as it is.
+    tags: [console, internal]
+    security:
+      - consoleAuth: []
+    responses:
+      "200":
+        description: Kept.
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/console_agent.yaml#/AgentMemoryNote"
+      "400":
+        $ref: "../responses/common.yaml#/BadRequest"
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "404":
+        $ref: "../responses/common.yaml#/AgentMemoryNoteNotFound"
+      "409":
+        description: "The kept notes would not fit the memory's budget with it (agent_memory_full)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
 conversationTurns:
   parameters:
     - $ref: "../parameters/common.yaml#/ConsoleCSRF"

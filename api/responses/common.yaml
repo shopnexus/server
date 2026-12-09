@@ -64,6 +64,12 @@ AgentConversationNotFound:
     application/json:
       schema:
         $ref: "../schemas/error.yaml#/Error"
+AgentMemoryNoteNotFound:
+  description: "No such note of the caller's, or one forgotten more than 24 hours ago (agent_memory_note_not_found)."
+  content:
+    application/json:
+      schema:
+        $ref: "../schemas/error.yaml#/Error"
 AgentSubjectInvalid:
   description: "subject_id without subject_kind, or a new conversation with subject_kind alone (agent_subject_invalid)."
   content:

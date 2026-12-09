@@ -15,7 +15,8 @@ var (
 	ErrNotFound = errors.New("agent repository: not found")
 	// ErrConflict is a save of a row that changed since it was read.
 	ErrConflict = errors.New("agent repository: conflict")
-	// ErrTaken is another agent's name or slug, or another's caller.
+	// ErrTaken is another agent's name or slug, or another's caller, or
+	// an id of a member's memory notes.
 	ErrTaken = errors.New("agent repository: name, slug or caller taken")
 	// ErrUnknownTag is a model tag ai_tags lacks.
 	ErrUnknownTag = errors.New("agent repository: unknown tag")

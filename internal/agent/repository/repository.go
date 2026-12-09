@@ -1,12 +1,13 @@
 // Package repository stores module agent's record of the agent's reads of
-// personal data, the AI settings, and the console agent's conversations:
-// their messages, turns, events, approvals and API calls.
+// personal data, the AI settings, the console agent's conversations (their
+// messages, turns, events, approvals and API calls) and its memory notes.
 package repository
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 	"uuid"
 
@@ -481,4 +482,46 @@ type Egress interface {
 	Hosts(ctx context.Context, conversation uuid.UUID) ([]Host, error)
 	// DeleteHost takes a host from a conversation, or ErrNotFound.
 	DeleteHost(ctx context.Context, conversation uuid.UUID, host string) error
+}
+
+// Note is a row of agent_memory_notes: a note the console agent keeps
+// about a member, or forgot at DeletedAt.
+type Note struct {
+	ID        string
+	Text      string
+	CreatedAt time.Time
+	DeletedAt *time.Time
+}
+
+// FullError is a write that would take a member's kept notes to Need
+// bytes, as the agent runtime counts them, over the budget it was given.
+type FullError struct{ Need int }
+
+func (e *FullError) Error() string {
+	return fmt.Sprintf("agent repository: memory full at %d bytes", e.Need)
+}
+
+// Memory keeps agent_memory_notes. Each method is its own statement or
+// transaction; a write that adds notes holds the member's lock.
+type Memory interface {
+	// Notes lists a member's kept notes, oldest first.
+	Notes(ctx context.Context, member uuid.UUID) ([]Note, error)
+	// UpdateNotes forgets the member's kept notes of forget and keeps add
+	// in one transaction, refused with *FullError when the kept notes
+	// would pass budget bytes, or ErrTaken when an id of add is the
+	// member's already. It returns the notes it forgot.
+	UpdateNotes(ctx context.Context, member uuid.UUID, forget []string, add []Note, budget int, at time.Time) ([]Note, error)
+	// ForgetNote forgets a kept note; one forgotten already is left as it
+	// is, and one the member never had, or the sweep deleted, is
+	// ErrNotFound.
+	ForgetNote(ctx context.Context, member uuid.UUID, id string, at time.Time) error
+	// ForgetNotes forgets every kept note of the member.
+	ForgetNotes(ctx context.Context, member uuid.UUID, at time.Time) error
+	// RestoreNote keeps a note forgotten at since or later again, or
+	// answers it when it is kept; ErrNotFound for none, *FullError when
+	// it would pass budget.
+	RestoreNote(ctx context.Context, member uuid.UUID, id string, since time.Time, budget int) (Note, error)
+	// PurgeNotes deletes at most limit notes forgotten before before, and
+	// returns how many it deleted.
+	PurgeNotes(ctx context.Context, before time.Time, limit int) (int, error)
 }

@@ -30,11 +30,21 @@ const conversationBatch = 100
 
 // SweepReads deletes the reads and the agent's API calls past
 // ReadsKeptFor and blanks the command outputs as old, which hold what the
-// agent read, sweepBatch at a time; then it deletes the conversations idle
-// past ConversationsKeptFor.
+// agent read, sweepBatch at a time, and the memory notes forgotten past
+// domain.ForgottenKeptFor; then it deletes the conversations idle past
+// ConversationsKeptFor.
 func (s *Agent) SweepReads(ctx context.Context) error {
 	now := s.d.Now()
 	before := now.Add(-ReadsKeptFor)
+	for {
+		n, err := s.d.Memory.PurgeNotes(ctx, now.Add(-domain.ForgottenKeptFor), sweepBatch)
+		if err != nil {
+			return fmt.Errorf("sweep the forgotten memory notes: %w", err)
+		}
+		if n < sweepBatch {
+			break
+		}
+	}
 	for {
 		n, err := s.d.Reads.DeleteBefore(ctx, before, sweepBatch)
 		if err != nil {

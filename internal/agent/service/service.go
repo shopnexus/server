@@ -113,6 +113,15 @@ type Service interface {
 	AnswerEgress(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID, in EgressAnswerInput) (EgressAskView, error)
 	Hosts(ctx context.Context, caller authn.ConsoleMember, conversation uuid.UUID) ([]HostView, error)
 	DeleteHost(ctx context.Context, caller authn.ConsoleMember, conversation uuid.UUID, host string) error
+	// Memory lists the notes the console agent keeps about caller between
+	// conversations; ForgetNote and ForgetMemory forget one or all of
+	// them, and RestoreNote keeps a forgotten one again.
+	//
+	// UC-MOD-08
+	Memory(ctx context.Context, caller authn.ConsoleMember) (MemoryView, error)
+	ForgetNote(ctx context.Context, caller authn.ConsoleMember, id string) error
+	ForgetMemory(ctx context.Context, caller authn.ConsoleMember) error
+	RestoreNote(ctx context.Context, caller authn.ConsoleMember, id string) (NoteView, error)
 	// Compact opens a turn that only compacts the conversation's history,
 	// keeping in full what focus names; Aside asks its agent a question
 	// aside of the history, answered at once and kept nowhere.
@@ -235,8 +244,9 @@ type Service interface {
 	// the read of its reports for caller.
 	Listing(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID) (ConsoleListing, error)
 	// SweepReads deletes the reads and the agent's API calls older than
-	// ReadsKeptFor, blanks the command outputs as old and deletes the
-	// conversations idle for ConversationsKeptFor.
+	// ReadsKeptFor, blanks the command outputs as old, deletes the
+	// conversations idle for ConversationsKeptFor and the memory notes
+	// forgotten for domain.ForgottenKeptFor.
 	//
 	// NFR-PRIV-02
 	SweepReads(ctx context.Context) error
@@ -262,6 +272,7 @@ type Deps struct {
 	Workspaces    repository.Workspaces
 	Secrets       repository.Secrets
 	Egress        repository.Egress
+	Memory        repository.Memory
 	// Box seals the conversations' secrets.
 	Box Sealer
 	// Files are the files members attach to messages, whose bytes are

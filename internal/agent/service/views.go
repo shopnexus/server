@@ -27,12 +27,14 @@ type ConversationDetail struct {
 	Turns    []Turn    `json:"turns"`
 }
 
-// Message is the AgentMessage schema: a domain.Message with its place.
+// Message is the AgentMessage schema: a domain.Message with its place,
+// and on a memory update's notice what it changed.
 type Message struct {
 	domain.Message
 
-	Seq    int        `json:"seq"`
-	TurnID *uuid.UUID `json:"turn_id,omitempty"`
+	Seq          int           `json:"seq"`
+	TurnID       *uuid.UUID    `json:"turn_id,omitempty"`
+	MemoryUpdate *MemoryUpdate `json:"memory_update,omitempty"`
 }
 
 // Turn is the AgentTurn schema.

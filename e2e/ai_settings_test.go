@@ -49,6 +49,7 @@ type aiAgent struct {
 		Effort      string   `json:"effort"`
 		Temperature *float64 `json:"temperature"`
 		Subagents   bool     `json:"subagents"`
+		Memory      bool     `json:"memory"`
 	} `json:"runtime"`
 }
 

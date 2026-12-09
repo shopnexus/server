@@ -57,8 +57,9 @@ func (s *Agent) sees(ctx context.Context, a repository.Agent) bool {
 }
 
 // start sends a run to the runtime over the conversation's history and
-// r.first, with the tools the turn may call. Once the runtime takes it,
-// r.first joins the history and the run's stream is followed in the
+// r.first, with the tools the turn may call, and the member's memory notes
+// on r.first's message when the agent keeps notes. Once the runtime takes
+// it, r.first joins the history and the run's stream is followed in the
 // background until it ends, which runs the turn's calls meanwhile; an
 // error means the run did not start.
 func (s *Agent) start(ctx context.Context, r run) error {
@@ -88,6 +89,18 @@ func (s *Agent) start(ctx context.Context, r run) error {
 		req.Egress = egress
 		sources = append(sources, asks)
 	}
+	first := r.first
+	if r.agent.Runtime.Memory {
+		if len(first) > 0 {
+			first = slices.Clone(first)
+			if first[0], err = s.withNotes(ctx, r.turn.MemberID, req.History, len(req.History)-len(first)); err != nil {
+				return err
+			}
+		}
+		sources = append(sources, client.NewMemory(func(ctx context.Context, u api.MemoryUpdate) (api.MemoryUpdated, error) {
+			return s.updateMemory(ctx, r.turn, u)
+		}))
+	}
 	// The run outlives the request that started it, until StopRuns.
 	runCtx, cancel := context.WithCancel(s.runsCtx)
 	stream, err := s.d.Runtime.Start(runCtx, req, sources...)
@@ -99,7 +112,7 @@ func (s *Agent) start(ctx context.Context, r run) error {
 		return domain.ErrUnavailable.WithCause(err)
 	}
 	now := s.d.Now().UTC()
-	if _, err = s.d.Conversations.AppendMessages(ctx, r.turn.ID, r.turn.RunStartedAt, r.first, now); err == nil {
+	if _, err = s.d.Conversations.AppendMessages(ctx, r.turn.ID, r.turn.RunStartedAt, first, now); err == nil {
 		err = s.d.Conversations.MarkReported(ctx, r.reported, now)
 	}
 	if err != nil {

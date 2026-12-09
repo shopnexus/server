@@ -112,6 +112,7 @@ func Mount(d module.Deps, s Settings, moderator, admin func(http.Handler) http.H
 		Conversations: repository.NewConversations(d.Pool, d.Log), Ops: ops,
 		Files: repository.NewFiles(d.Pool), Workspaces: repository.NewWorkspaces(d.Pool), Objects: s.Store,
 		Secrets: repository.NewSecrets(d.Pool), Box: s.Secrets, Egress: repository.NewEgress(d.Pool),
+		Memory:  repository.NewMemory(d.Pool),
 		Gateway: s.Gateway, Ring: s.Ring,
 		Console: consoles, Accounts: accounts, Catalog: catalog, Deals: deals, Shipping: shipping, Support: support, Trust: trust,
 		TextMin: s.TextMin, PhotoMin: s.PhotoMin,

@@ -125,6 +125,9 @@ AgentMessage:
       description: The agent runtime wrote this user message, not a member, such as where the attached files are.
     meta:
       $ref: "#/AgentMessageMeta"
+    memory_update:
+      $ref: "#/AgentMemoryUpdate"
+      description: Set on the runtime's notice of a memory update the agent made.
     compaction:
       type: object
       additionalProperties: false
@@ -365,6 +368,8 @@ AgentRunEvent:
       a host its agent does not list, until a member answers it
     - egress.answered: the AgentEgressAsk as a member, or the turn's end,
       settled it
+    - memory.updated: kept, forgot, an AgentMemoryUpdate; the agent's
+      memory tool changed the member's notes
     - steer: text, by; a member's steer the runtime took, which a later
       step carries as a user message once the model reads it. A turn that
       ends without such a step did not read it
@@ -398,6 +403,7 @@ AgentRunEvent:
         - approval
         - egress.ask
         - egress.answered
+        - memory.updated
         - steer
         - turn.pausing
         - turn.paused
@@ -549,6 +555,62 @@ AgentSecretList:
       type: array
       items:
         $ref: "#/AgentSecret"
+AgentMemoryNote:
+  type: object
+  additionalProperties: false
+  description: A note the console agent keeps about a staff member between conversations.
+  required: [id, text, created_at]
+  properties:
+    id:
+      type: string
+      description: The id the agent reads the note by.
+    text:
+      type: string
+      description: One line, at most 200 characters.
+    created_at:
+      type: string
+      format: date-time
+AgentMemory:
+  type: object
+  additionalProperties: false
+  required: [items, used_bytes, max_bytes]
+  properties:
+    items:
+      type: array
+      description: The kept notes, oldest first.
+      items:
+        $ref: "#/AgentMemoryNote"
+    used_bytes:
+      type: integer
+      minimum: 0
+      description: The size of the notes as the model reads them.
+    max_bytes:
+      type: integer
+      minimum: 1
+      description: The agent runtime's budget for them; a save that would pass it is refused.
+AgentMemoryUpdate:
+  type: object
+  additionalProperties: false
+  description: What one call of the agent's memory tool changed, with each note's text.
+  required: [kept, forgot]
+  properties:
+    kept:
+      type: array
+      items:
+        $ref: "#/AgentMemoryNoteText"
+    forgot:
+      type: array
+      items:
+        $ref: "#/AgentMemoryNoteText"
+AgentMemoryNoteText:
+  type: object
+  additionalProperties: false
+  required: [id, text]
+  properties:
+    id:
+      type: string
+    text:
+      type: string
 AgentSecretValue:
   type: object
   additionalProperties: false

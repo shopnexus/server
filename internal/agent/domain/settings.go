@@ -132,7 +132,7 @@ var (
 
 // AgentRuntime is how a console agent's turns run in the agent runtime,
 // beyond its limits. The zero value takes the runtime's defaults: the
-// model's effort and temperature, no subagents, no internet.
+// model's effort and temperature, no subagents, no memory, no internet.
 type AgentRuntime struct {
 	// Effort is the model's reasoning effort, one of Efforts; "" for the
 	// model's default.
@@ -142,6 +142,9 @@ type AgentRuntime struct {
 	// Subagents lets the agent start helpers that read and report back
 	// and change nothing.
 	Subagents bool `json:"subagents,omitempty"`
+	// Memory lets the agent keep notes about each staff member between
+	// conversations, shared by every agent with it on.
+	Memory bool `json:"memory,omitempty"`
 	// Egress lets the agent reach the internet: EgressHosts without
 	// asking, any other host once the member allows it in the chat.
 	Egress      bool     `json:"egress,omitempty"`
@@ -197,6 +200,6 @@ func (r AgentRuntime) Check(kind AgentKind) (AgentRuntime, error) {
 // Equal says whether r and o are the same settings.
 func (r AgentRuntime) Equal(o AgentRuntime) bool {
 	sameTemp := (r.Temperature == nil) == (o.Temperature == nil) && (r.Temperature == nil || *r.Temperature == *o.Temperature)
-	return r.Effort == o.Effort && sameTemp && r.Subagents == o.Subagents && r.Egress == o.Egress &&
+	return r.Effort == o.Effort && sameTemp && r.Subagents == o.Subagents && r.Memory == o.Memory && r.Egress == o.Egress &&
 		slices.Equal(r.EgressHosts, o.EgressHosts)
 }

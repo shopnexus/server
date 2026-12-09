@@ -153,6 +153,14 @@ AgentHost:
   schema:
     type: string
     maxLength: 260
+AgentMemoryNoteID:
+  name: id
+  in: path
+  required: true
+  description: The note's id, as the agent reads it.
+  schema:
+    type: string
+    pattern: "^[A-Za-z0-9_-]{1,16}$"
 AgentTurnID:
   name: id
   in: path

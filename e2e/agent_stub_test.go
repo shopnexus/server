@@ -56,6 +56,7 @@ type stubTurn struct {
 	Aside        string  // the question a turn asked aside
 	Temperature  *float64
 	Subagents    bool
+	MemoryTool   bool
 	Steers       []stubControl
 
 	id      string
@@ -158,6 +159,7 @@ type stubTurnRequest struct {
 	} `json:"aside"`
 	Temperature *float64        `json:"temperature"`
 	Subagents   json.RawMessage `json:"subagents"`
+	MemoryTool  bool            `json:"memory_tool"`
 	Workspace   *struct {
 		From *struct {
 			Version string `json:"version"`
@@ -188,11 +190,18 @@ type agentMessage struct {
 	Content string          `json:"content,omitempty"`
 	Notice  bool            `json:"notice,omitempty"`
 	Meta    json.RawMessage `json:"meta,omitempty"`
+	Memory  []stubNote      `json:"memory,omitempty"`
 	// Compaction marks a compaction's marker.
 	Compaction *struct {
 		Number  int    `json:"number"`
 		Summary string `json:"summary"`
 	} `json:"compaction,omitempty"`
+}
+
+// stubNote is a memory note a user message carries.
+type stubNote struct {
+	ID   string `json:"id"`
+	Text string `json:"text"`
 }
 
 func newAgent() *stubAgent {
@@ -365,6 +374,7 @@ func (a *stubAgent) serveTurn(w http.ResponseWriter, r *http.Request, req stubTu
 	t.Instructions, t.History, t.Tools, t.Model, t.ModelKey = req.Instructions, history, tools, req.Model, req.ModelKey
 	t.Vision, t.Attachments, t.Decisions = req.Vision, req.Attachments, req.Decisions
 	t.Effort, t.Temperature, t.Subagents = req.Effort, req.Temperature, len(req.Subagents) > 0 && string(req.Subagents) != "null"
+	t.MemoryTool = req.MemoryTool
 	t.Compact, t.Aside, t.Egress = nil, "", req.Egress
 	if req.Compact != nil {
 		t.Compact = &req.Compact.Focus

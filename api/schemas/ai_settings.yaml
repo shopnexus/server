@@ -231,7 +231,7 @@ AIAgentRuntime:
   additionalProperties: false
   description: >-
     How a console agent's turns run in the agent runtime, beyond its limits; an app agent's is empty. A field
-    left out takes the runtime's default: the model's effort and temperature, no subagents, no internet.
+    left out takes the runtime's default: the model's effort and temperature, no subagents, no memory, no internet.
   properties:
     effort:
       type: string
@@ -244,6 +244,11 @@ AIAgentRuntime:
     subagents:
       type: boolean
       description: The agent may start helpers that read and report back, and change nothing.
+    memory:
+      type: boolean
+      description: >-
+        The agent keeps notes about each staff member between conversations, which every agent with memory on
+        reads.
     egress:
       type: boolean
       description: >-

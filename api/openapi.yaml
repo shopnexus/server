@@ -529,6 +529,12 @@ paths:
     $ref: "paths/console_agent.yaml#/conversationSecrets"
   /v1/console/agent/conversations/{id}/secrets/{name}:
     $ref: "paths/console_agent.yaml#/conversationSecret"
+  /v1/console/agent/memory:
+    $ref: "paths/console_agent.yaml#/memory"
+  /v1/console/agent/memory/{id}:
+    $ref: "paths/console_agent.yaml#/memoryNote"
+  /v1/console/agent/memory/{id}/restore:
+    $ref: "paths/console_agent.yaml#/memoryNoteRestore"
   /v1/console/agent/turns/{id}:
     $ref: "paths/console_agent.yaml#/turn"
   /v1/console/agent/turns/{id}/events:
