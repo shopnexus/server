@@ -160,7 +160,8 @@ AIConnectorTaken:
 AIConnectorInvalid:
   description: >-
     A field is refused (ai_connector_invalid, field_codes say which): a name that gives no source or a built-in
-    one, or a tools_off name the connector does not list.
+    one, a tools_off or tools_background name the connector does not list, or a tools_background tool that is not
+    read-only.
   content:
     application/json:
       schema:

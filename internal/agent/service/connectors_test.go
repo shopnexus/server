@@ -243,6 +243,87 @@ func TestConnectorSettings(t *testing.T) {
 	}
 }
 
+// A read-only tool may run in the background: the turn's source marks it,
+// a change or an unknown tool is refused, and a relist drops a tool no
+// longer listed. UC-MOD-12.
+func TestConnectorBackgroundTools(t *testing.T) {
+	t.Parallel()
+	ctx, m := context.Background(), newMCPServer(t)
+	s, db, admin, turn := connectorsOn(t, m.srv)
+	c, err := s.CreateConnector(ctx, admin, NewConnector{Name: "CRM", URL: m.srv.URL, Transport: domain.TransportHTTP})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.SetAgentConnector(ctx, admin, c.ID, domain.ConsoleAssistant, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range [][]string{{"nope"}, {"find_ticket", "close_ticket"}} {
+		if _, err = s.UpdateConnector(ctx, admin, c.ID, ConnectorPatch{ToolsBackground: &bad}); !errors.Is(err, domain.ErrConnectorInvalid) {
+			t.Fatalf("%v in the background: %v", bad, err)
+		}
+	}
+	find := []string{"find_ticket", "find_ticket"}
+	if c, err = s.UpdateConnector(ctx, admin, c.ID, ConnectorPatch{ToolsBackground: &find}); err != nil ||
+		!c.Tools[1].Background || c.Tools[0].Background {
+		t.Fatalf("find_ticket in the background: %+v %v", c.Tools, err)
+	}
+	if got := turnBackground(t, s, turn); !slices.Equal(got, []string{"find_ticket"}) {
+		t.Fatalf("the turn's background tools %v", got)
+	}
+	var details string
+	if err = db.QueryRow(ctx, `SELECT details->>'tools_background' FROM console_actions
+WHERE action_kind = 'ai.connector_update' ORDER BY id DESC LIMIT 1`).Scan(&details); err != nil || details != `["find_ticket"]` {
+		t.Fatalf("the change's details %q %v", details, err)
+	}
+	// A relist drops a tool no longer listed; back again, it is in the foreground.
+	v2, v1 := m.srv.URL+"/v2", m.srv.URL
+	if c, err = s.UpdateConnector(ctx, admin, c.ID, ConnectorPatch{URL: &v2}); err != nil || c.Tools[0].Background {
+		t.Fatalf("relisted %+v %v", c.Tools, err)
+	}
+	if c, err = s.UpdateConnector(ctx, admin, c.ID, ConnectorPatch{URL: &v1}); err != nil || c.Tools[1].Background {
+		t.Fatalf("listed again %+v %v", c.Tools, err)
+	}
+	if got := turnBackground(t, s, turn); len(got) != 0 {
+		t.Fatalf("the turn's background tools once relisted %v", got)
+	}
+}
+
+// turnBackground is the connector tools a turn marks background, as den's
+// runtime gets them.
+func turnBackground(t *testing.T, s *Agent, turn repository.Turn) []string {
+	t.Helper()
+	got := make(chan api.TurnRequest, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var inv api.Invocation
+		if err := json.NewDecoder(r.Body).Decode(&inv); err != nil || inv.Turn == nil {
+			http.Error(w, "not a turn", http.StatusBadRequest)
+			return
+		}
+		got <- *inv.Turn
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = fmt.Fprintf(w, "event: %s\ndata: {}\n\n", api.EventResult)
+	}))
+	defer srv.Close()
+	rt := &client.Client{URL: srv.URL, HTTP: srv.Client()}
+	stream, err := rt.Start(context.Background(), api.TurnRequest{
+		ConversationID: turn.ConversationID.String(), TurnID: turn.ID.String(),
+	}, s.connectorSources(context.Background(), turn.AgentID)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range stream.Events() {
+	}
+	out := []string{}
+	for _, src := range (<-got).Sources {
+		for _, tool := range src.Tools {
+			if tool.Background {
+				out = append(out, tool.Name)
+			}
+		}
+	}
+	return out
+}
+
 // stubRuntime is den's runtime for one turn: it makes calls, each as the
 // model would, and ends the turn once every call has its result.
 func stubRuntime(t *testing.T, calls []api.Call) (rt *client.Client, results func() map[string]api.CallResult) {

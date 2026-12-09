@@ -71,8 +71,16 @@ func TestToolOf(t *testing.T) {
 	if err != nil || method != "POST" || target != "/v1/console/accounts/a%20b/suspend?notify=true" || string(body) != `{"reason":"spam"}` {
 		t.Fatalf("%s %s %s %v", method, target, body, err)
 	}
-	if _, _, _, err := call.request(json.RawMessage(`{"id":"..","reason":"x"}`)); err == nil {
+	if _, _, _, err = call.request(json.RawMessage(`{"id":"..","reason":"x"}`)); err == nil {
 		t.Fatal("a path of .. accepted")
+	}
+	// A read marked x-background is a background tool.
+	if spec.Background {
+		t.Fatal("an unmarked change in the background")
+	}
+	read := domain.Operation{Name: "listReports", Method: http.MethodGet, Path: "/v1/console/reports", Background: true}
+	if spec, _, err = toolOf(read); err != nil || !spec.Background {
+		t.Fatalf("a background read %+v %v", spec, err)
 	}
 }
 

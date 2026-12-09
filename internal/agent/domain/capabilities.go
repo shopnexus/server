@@ -40,8 +40,11 @@ type Operation struct {
 	Capability  string `json:"capability"`
 	// Role is RoleAdmin for an operation only an admin may call, "" for
 	// one any member may.
-	Role       string          `json:"role,omitempty"`
-	Approval   bool            `json:"approval"`
+	Role     string `json:"role,omitempty"`
+	Approval bool   `json:"approval"`
+	// Background is a read marked x-background: a call returns at once
+	// and its answer comes after the turn's answer.
+	Background bool            `json:"background"`
 	Parameters []Parameter     `json:"parameters"`
 	Body       json.RawMessage `json:"body,omitempty"`
 	// Output is the JSON Schema of what a turn's call answers: the
@@ -75,7 +78,8 @@ type Catalog struct {
 
 // NewCatalog reads the operations under /v1/console/ whose x-capability is
 // turn or a capability. A change is an operation of any method but GET: an
-// agent's call of one waits for a member's approval.
+// agent's call of one waits for a member's approval. A read marked
+// x-background runs in the background.
 func NewCatalog(doc *openapi3.T) (Catalog, error) {
 	c := Catalog{byRoute: map[string]Operation{}}
 	names := map[string]string{}
@@ -100,6 +104,13 @@ func NewCatalog(doc *openapi3.T) (Catalog, error) {
 				Name: strings.Replace(op.OperationID, "Console", "", 1), Method: method, Path: path,
 				Summary: op.Summary, Description: strings.TrimSpace(op.Description), Capability: capability,
 				Approval: method != http.MethodGet, Parameters: []Parameter{},
+			}
+			// A change waits for a member, so only a read runs in the background.
+			if raw, marked := op.Extensions["x-background"]; marked {
+				if on, isBool := raw.(bool); !isBool || !on || o.Approval {
+					return Catalog{}, fmt.Errorf("agent catalog: %s: x-background %v is not true on a read", op.OperationID, raw)
+				}
+				o.Background = true
 			}
 			if prev, taken := names[o.Name]; taken {
 				return Catalog{}, fmt.Errorf("agent catalog: %s and %s are both %s", prev, op.OperationID, o.Name)

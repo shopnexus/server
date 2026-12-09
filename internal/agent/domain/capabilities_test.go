@@ -5,6 +5,8 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/getkin/kin-openapi/openapi3"
+
 	"github.com/shopnexus/server/api"
 	"github.com/shopnexus/server/internal/agent/domain"
 )
@@ -92,6 +94,67 @@ func TestCatalogAsTools(t *testing.T) {
 			if _, both := body.Properties[p.Name]; both {
 				t.Errorf("%s: %s is a parameter and a body field", o.Name, p.Name)
 			}
+		}
+	}
+}
+
+// fixtureSpec is a spec of one console read and one change, each with the
+// extra line given, such as an x-background.
+func fixtureSpec(t *testing.T, read, change string) *openapi3.T {
+	t.Helper()
+	doc, err := openapi3.NewLoader().LoadFromData([]byte(`openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /v1/console/reports:
+    get:
+      operationId: listConsoleReports
+      x-capability: reports.read
+      ` + read + `
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema: {type: object}
+    post:
+      operationId: buildConsoleReport
+      x-capability: reports.build
+      ` + change + `
+      responses:
+        "202":
+          description: held
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return doc
+}
+
+// A read marked x-background runs in the background; a change or any
+// value but true is refused, since a change waits for a member.
+func TestCatalogBackground(t *testing.T) {
+	t.Parallel()
+	c, err := domain.NewCatalog(fixtureSpec(t, "x-background: true", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read, ok := c.Named("listReports"); !ok || !read.Background {
+		t.Errorf("the marked read: %+v", read)
+	}
+	if change, ok := c.Named("buildReport"); !ok || change.Background {
+		t.Errorf("the change: %+v", change)
+	}
+	plain, err := domain.NewCatalog(fixtureSpec(t, "", ""))
+	if read, ok := plain.Named("listReports"); err != nil || !ok || read.Background {
+		t.Errorf("an unmarked read: %+v %v", read, err)
+	}
+	for _, bad := range []struct{ read, change string }{
+		{"x-background: yes-please", ""},
+		{"x-background: false", ""},
+		{"", "x-background: true"},
+	} {
+		if _, err := domain.NewCatalog(fixtureSpec(t, bad.read, bad.change)); err == nil {
+			t.Errorf("read %q, change %q: no error", bad.read, bad.change)
 		}
 	}
 }

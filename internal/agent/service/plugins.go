@@ -324,7 +324,7 @@ func (s *Agent) pluginVarsOf(ctx context.Context, id uuid.UUID) (map[string]stri
 
 // pluginConnectors are the connectors p's servers that run make, owned by
 // id, each connected and listed with vars at now: the one of a source the
-// plugin had keeps its id and the tools turned off.
+// plugin had keeps its id and the tools turned off or to the background.
 func (s *Agent) pluginConnectors(ctx context.Context, caller authn.ConsoleMember, p plugin.Plugin, id uuid.UUID,
 	had []repository.Connector, vars map[string]string, now time.Time,
 ) []repository.Connector {
@@ -340,14 +340,15 @@ func (s *Agent) pluginConnectors(ctx context.Context, caller authn.ConsoleMember
 		}
 		c := repository.Connector{
 			ID: uuid.NewV7(), Name: clip(name, 80), Source: src, URL: t.URL, Transport: t.Transport, ToolsOff: []string{},
-			CreatedBy: caller.MemberID, CreatedAt: now, UpdatedAt: now, WriteID: uuid.NewV7(), PluginID: &id,
-			Headers: []repository.ConnectorHeader{},
+			ToolsBackground: []string{}, CreatedBy: caller.MemberID, CreatedAt: now, UpdatedAt: now, WriteID: uuid.NewV7(),
+			PluginID: &id, Headers: []repository.ConnectorHeader{},
 		}
 		for _, k := range headerNames(t) {
 			c.Headers = append(c.Headers, repository.ConnectorHeader{Name: k, Value: t.Headers[k]})
 		}
 		if i := slices.IndexFunc(had, func(x repository.Connector) bool { return x.Source == src }); i >= 0 {
-			c.ID, c.ToolsOff, c.CreatedBy, c.CreatedAt = had[i].ID, had[i].ToolsOff, had[i].CreatedBy, had[i].CreatedAt
+			c.ID, c.ToolsOff, c.ToolsBackground = had[i].ID, had[i].ToolsOff, had[i].ToolsBackground
+			c.CreatedBy, c.CreatedAt = had[i].CreatedBy, had[i].CreatedAt
 		}
 		by := caller.MemberID
 		c.UpdatedBy = &by

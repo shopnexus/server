@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"testing"
 	"uuid"
 
@@ -53,7 +54,7 @@ VALUES (@t, @c, @m, @a, 'Console assistant', 'm', '{}', 'admin', 'succeeded', @a
 	c := repository.Connector{
 		ID: uuid.NewV7(), Name: "CRM", Source: "crm", URL: "https://crm.example/mcp", Transport: domain.TransportHTTP,
 		Tools: []repository.ConnectorTool{{Name: "find", Summary: "Find.", ReadOnly: true}}, ToolsOff: []string{},
-		Status: domain.ConnectorConnected, CheckedAt: now, CreatedBy: member, CreatedAt: now, UpdatedAt: now,
+		ToolsBackground: []string{}, Status: domain.ConnectorConnected, CheckedAt: now, CreatedBy: member, CreatedAt: now, UpdatedAt: now,
 		WriteID: uuid.NewV7(),
 	}
 	if err := s.CreateConnector(ctx, c, entry); err != nil {
@@ -66,7 +67,7 @@ VALUES (@t, @c, @m, @a, 'Console assistant', 'm', '{}', 'admin', 'succeeded', @a
 	}
 
 	read := c.WriteID
-	c.Name, c.WriteID = "CRM tools", uuid.NewV7()
+	c.Name, c.ToolsBackground, c.WriteID = "CRM tools", []string{"find"}, uuid.NewV7()
 	if err := s.SaveConnector(ctx, c, read, entry); err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +89,8 @@ VALUES (@t, @c, @m, @a, 'Console assistant', 'm', '{}', 'admin', 'succeeded', @a
 		t.Fatalf("an agent that is none: %v", err)
 	}
 	on, err := s.AgentConnectors(ctx, domain.ConsoleAssistant)
-	if err != nil || len(on) != 1 || on[0].Name != "CRM tools" || len(on[0].Agents) != 1 || len(on[0].Tools) != 1 {
+	if err != nil || len(on) != 1 || on[0].Name != "CRM tools" || len(on[0].Agents) != 1 || len(on[0].Tools) != 1 ||
+		!slices.Equal(on[0].ToolsBackground, []string{"find"}) {
 		t.Fatalf("the agent's connectors %+v %v", on, err)
 	}
 

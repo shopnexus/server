@@ -123,9 +123,10 @@ type aiConnector struct {
 }
 
 type aiConnectorTool struct {
-	Name     string `json:"name"`
-	ReadOnly bool   `json:"read_only"`
-	On       bool   `json:"on"`
+	Name       string `json:"name"`
+	ReadOnly   bool   `json:"read_only"`
+	On         bool   `json:"on"`
+	Background bool   `json:"background"`
 }
 
 type mcpApproval struct {
@@ -211,6 +212,15 @@ func TestConsoleAgentConnectors(t *testing.T) {
 		t.Fatalf("close_ticket off %+v", off.Tools)
 	}
 	expectStatus(t, consoleCall(t, minh, "PATCH", one, map[string]any{"tools_off": []string{}}), 200)
+	// Only a listed read-only tool runs in the background.
+	check(t, "an unknown tool in the background", consoleCall(t, minh, "PATCH", one,
+		map[string]any{"tools_background": []string{"nope"}}), 422, "ai_connector_invalid")
+	check(t, "a change in the background", consoleCall(t, minh, "PATCH", one,
+		map[string]any{"tools_background": []string{"close_ticket"}}), 422, "ai_connector_invalid")
+	bg := expect[aiConnector](t, consoleCall(t, minh, "PATCH", one, map[string]any{"tools_background": []string{"find_ticket"}}), 200)
+	if i := slices.IndexFunc(bg.Tools, func(x aiConnectorTool) bool { return x.Name == "find_ticket" }); i < 0 || !bg.Tools[i].Background {
+		t.Fatalf("find_ticket in the background %+v", bg.Tools)
+	}
 	// A short token shows no hint and goes in its header as it is.
 	short := expect[aiConnector](t, consoleCall(t, minh, "PATCH", one, map[string]any{"token": "a${HOME}b"}), 200)
 	if !short.HasToken || short.TokenHint != "" || mcpStub.auth.Load() != "Bearer a${HOME}b" {
@@ -261,8 +271,9 @@ func TestConsoleAgentConnectors(t *testing.T) {
 	conversation := newConversation(t, lan)
 	started := hold(t, lan, conversation.ID, agent.ID)
 	ran := agentStub.ran(started.TurnID)
-	if !ran.Sources[src] || !ran.ReadOnly[src+" find_ticket"] || ran.ReadOnly[src+" close_ticket"] {
-		t.Fatalf("the turn's sources %v, read-only %v", ran.Sources, ran.ReadOnly)
+	if !ran.Sources[src] || !ran.ReadOnly[src+" find_ticket"] || ran.ReadOnly[src+" close_ticket"] ||
+		!ran.Background[src+" find_ticket"] || ran.Background[src+" close_ticket"] {
+		t.Fatalf("the turn's sources %v, read-only %v, background %v", ran.Sources, ran.ReadOnly, ran.Background)
 	}
 	callTool := func(tool string, id int) stubResult {
 		t.Helper()
@@ -337,6 +348,12 @@ WHERE target_kind = 'ai_connector' AND target_id = @id`, pgx.StrictNamedArgs{"id
 		!slices.Contains(kinds, "ai.connector_refresh") || !slices.Contains(kinds, "ai.connector_enable") ||
 		!slices.Contains(kinds, "ai.connector_disable") {
 		t.Errorf("the connector's console actions %v", kinds)
+	}
+	var background int
+	if err := db.QueryRow(context.Background(), `SELECT count(*) FROM console_actions
+WHERE target_kind = 'ai_connector' AND target_id = @id AND details->'tools_background' = '["find_ticket"]'`,
+		pgx.StrictNamedArgs{"id": c.ID}).Scan(&background); err != nil || background != 1 {
+		t.Errorf("the background change's console actions %d %v", background, err)
 	}
 }
 

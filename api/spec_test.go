@@ -271,6 +271,32 @@ func TestSpecRoles(t *testing.T) {
 	}
 }
 
+// x-background: true marks a console read an agent calls in the background:
+// the call returns at once and its answer comes after the agent's answer,
+// for a slow read the answer does not need. A change never is one, since
+// it waits for a member's approval.
+func TestSpecBackground(t *testing.T) {
+	t.Parallel()
+	doc, err := api.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, item := range doc.Paths.Map() {
+		for method, op := range item.Operations() {
+			raw, ok := op.Extensions["x-background"]
+			on, isBool := raw.(bool)
+			switch {
+			case !ok:
+			case !isBool || !on:
+				t.Errorf("%s %s: x-background %v is not true", method, path, raw)
+			case method != http.MethodGet || op.Extensions["x-capability"] == "none":
+				t.Errorf("%s %s: x-background on an operation no agent reads", method, path)
+			default:
+			}
+		}
+	}
+}
+
 // x-rate-limit names a tier of httpx. An exempt operation counts nothing,
 // so adding one means adding it here too.
 func TestSpecRateLimitTiers(t *testing.T) {

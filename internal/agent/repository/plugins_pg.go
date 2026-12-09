@@ -473,13 +473,14 @@ func queueConnectors(b *pgx.Batch, owner uuid.UUID, connectors []Connector) {
 		args := connectorArgs(connectors[i])
 		args["plugin"], args["headers"] = owner, nonNil(connectors[i].Headers)
 		b.Queue(`INSERT INTO agent_connectors (id, display_name, source_name, url, transport, token_sealed, token_hint,
-    header_name, tools, skipped, tools_off, connect_status, connect_error, checked_at, created_by, created_at,
-    updated_by, updated_at, write_id, plugin_id, headers)
-VALUES (@id, @name, @source, @url, @transport, @token, @hint, @header, @tools, @skipped, @off, @status, @error,
-    @checked, @created_by, @created_at, @updated_by, @updated_at, @write_id, @plugin, @headers)
+    header_name, tools, skipped, tools_off, tools_background, connect_status, connect_error, checked_at, created_by,
+    created_at, updated_by, updated_at, write_id, plugin_id, headers)
+VALUES (@id, @name, @source, @url, @transport, @token, @hint, @header, @tools, @skipped, @off, @background, @status,
+    @error, @checked, @created_by, @created_at, @updated_by, @updated_at, @write_id, @plugin, @headers)
 ON CONFLICT (source_name) DO UPDATE SET display_name = excluded.display_name, url = excluded.url,
     transport = excluded.transport, headers = excluded.headers, tools = excluded.tools, skipped = excluded.skipped,
-    tools_off = excluded.tools_off, connect_status = excluded.connect_status, connect_error = excluded.connect_error,
+    tools_off = excluded.tools_off, tools_background = excluded.tools_background,
+    connect_status = excluded.connect_status, connect_error = excluded.connect_error,
     checked_at = excluded.checked_at, updated_by = excluded.updated_by, updated_at = excluded.updated_at,
     write_id = excluded.write_id
 WHERE agent_connectors.plugin_id = excluded.plugin_id`, args).Fn = postgres.ExecAs("write plugin connector", ErrTaken)

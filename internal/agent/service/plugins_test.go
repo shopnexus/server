@@ -168,7 +168,7 @@ func TestPluginInstall(t *testing.T) {
 		t.Fatalf("the review is kept after its install: %v", err)
 	}
 
-	// The plugin's connector: only its tools turn on or off.
+	// The plugin's connector: only its tools turn on or off, or to the background.
 	conn := *p.Servers[0].ConnectorID
 	c, err := s.Connector(ctx, conn)
 	if err != nil || c.Plugin == nil || c.Plugin.Name != "tickets" || c.Source != "tickets-crm" || len(c.Tools) != 3 {
@@ -178,9 +178,9 @@ func TestPluginInstall(t *testing.T) {
 	if _, err = s.UpdateConnector(ctx, admin, conn, ConnectorPatch{Name: &name}); !errors.Is(err, domain.ErrConnectorPluginOwned) {
 		t.Fatalf("renamed: %v", err)
 	}
-	off := []string{"snapshot"}
-	if _, err = s.UpdateConnector(ctx, admin, conn, ConnectorPatch{ToolsOff: &off}); err != nil {
-		t.Fatalf("a tool off: %v", err)
+	off, find := []string{"snapshot"}, []string{"find_ticket"}
+	if _, err = s.UpdateConnector(ctx, admin, conn, ConnectorPatch{ToolsOff: &off, ToolsBackground: &find}); err != nil {
+		t.Fatalf("a tool off, one in the background: %v", err)
 	}
 	if err = s.DeleteConnector(ctx, admin, conn); !errors.Is(err, domain.ErrConnectorPluginOwned) {
 		t.Fatalf("deleted: %v", err)
@@ -237,8 +237,8 @@ func TestPluginInstall(t *testing.T) {
 	if err != nil || p2.ID != p.ID || len(p2.Agents) != 1 || len(p2.Secrets) != 1 || *p2.Servers[0].ConnectorID != conn {
 		t.Fatalf("the update %+v %v", p2, err)
 	}
-	if c, err = s.Connector(ctx, conn); err != nil || c.Tools[2].On {
-		t.Fatalf("the update keeps the tools off: %+v %v", c.Tools, err)
+	if c, err = s.Connector(ctx, conn); err != nil || c.Tools[2].On || !c.Tools[1].Background {
+		t.Fatalf("the update keeps the tools off and in the background: %+v %v", c.Tools, err)
 	}
 
 	if err = s.RemovePlugin(ctx, admin, p.ID); err != nil {

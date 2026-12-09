@@ -53,10 +53,11 @@ type ConnectorPlugin struct {
 
 // ConnectorTool is the AIConnectorTool schema.
 type ConnectorTool struct {
-	Name     string `json:"name"`
-	Summary  string `json:"summary"`
-	ReadOnly bool   `json:"read_only"`
-	On       bool   `json:"on"`
+	Name       string `json:"name"`
+	Summary    string `json:"summary"`
+	ReadOnly   bool   `json:"read_only"`
+	On         bool   `json:"on"`
+	Background bool   `json:"background"`
 }
 
 // ConnectorList is the AIConnectorList schema.
@@ -75,18 +76,22 @@ type NewConnector struct {
 
 // ConnectorPatch is the AIConnectorPatch schema.
 type ConnectorPatch struct {
-	Name      *string   `json:"name,omitempty"`
-	URL       *string   `json:"url,omitempty"`
-	Transport *string   `json:"transport,omitempty"`
-	Token     *string   `json:"token,omitempty"`
-	Header    *string   `json:"header,omitempty"`
-	ToolsOff  *[]string `json:"tools_off,omitempty"`
+	Name            *string   `json:"name,omitempty"`
+	URL             *string   `json:"url,omitempty"`
+	Transport       *string   `json:"transport,omitempty"`
+	Token           *string   `json:"token,omitempty"`
+	Header          *string   `json:"header,omitempty"`
+	ToolsOff        *[]string `json:"tools_off,omitempty"`
+	ToolsBackground *[]string `json:"tools_background,omitempty"`
 }
 
 func connectorView(c repository.Connector) ConnectorView {
 	tools := make([]ConnectorTool, 0, len(c.Tools))
 	for _, t := range c.Tools {
-		tools = append(tools, ConnectorTool{Name: t.Name, Summary: t.Summary, ReadOnly: t.ReadOnly, On: !slices.Contains(c.ToolsOff, t.Name)})
+		tools = append(tools, ConnectorTool{
+			Name: t.Name, Summary: t.Summary, ReadOnly: t.ReadOnly, On: !slices.Contains(c.ToolsOff, t.Name),
+			Background: slices.Contains(c.ToolsBackground, t.Name),
+		})
 	}
 	v := ConnectorView{
 		ID: c.ID, Name: c.Name, Source: c.Source, URL: c.URL, Transport: c.Transport, Header: c.Header,
@@ -155,8 +160,8 @@ func (s *Agent) CreateConnector(ctx context.Context, caller authn.ConsoleMember,
 	now := s.d.Now().UTC().Truncate(time.Microsecond)
 	c := repository.Connector{
 		ID: uuid.NewV7(), Name: strings.TrimSpace(in.Name), Source: src, URL: in.URL, Transport: in.Transport,
-		Header: in.Header, ToolsOff: []string{}, CreatedBy: caller.MemberID, CreatedAt: now, UpdatedAt: now,
-		WriteID: uuid.NewV7(),
+		Header: in.Header, ToolsOff: []string{}, ToolsBackground: []string{}, CreatedBy: caller.MemberID, CreatedAt: now,
+		UpdatedAt: now, WriteID: uuid.NewV7(),
 	}
 	s.setToken(&c, in.Token)
 	// Connect and list; a failure is the connector's status.
@@ -176,7 +181,8 @@ func (s *Agent) CreateConnector(ctx context.Context, caller authn.ConsoleMember,
 }
 
 // UpdateConnector changes a connector: a new address or credentials
-// connect and list again; tools_off must name listed tools.
+// connect and list again; tools_off must name listed tools, and
+// tools_background listed read-only ones.
 //
 // UC-MOD-12.
 func (s *Agent) UpdateConnector(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID, in ConnectorPatch,
@@ -227,6 +233,21 @@ func (s *Agent) UpdateConnector(ctx context.Context, caller authn.ConsoleMember,
 		}
 		c.ToolsOff = slices.Compact(slices.Sorted(slices.Values(*in.ToolsOff)))
 		details["tools_off"] = c.ToolsOff
+	}
+	// A change waits for a member, so only a read-only tool runs in the background.
+	if in.ToolsBackground != nil {
+		for _, name := range *in.ToolsBackground {
+			i := slices.IndexFunc(c.Tools, func(t repository.ConnectorTool) bool { return t.Name == name })
+			if i < 0 {
+				return ConnectorView{}, domain.ErrConnectorInvalid.WithField("tools_background", apperr.Unknown, "no such tool: "+name)
+			}
+			if !c.Tools[i].ReadOnly {
+				return ConnectorView{}, domain.ErrConnectorInvalid.WithField("tools_background", apperr.NotAllowed,
+					"only a read-only tool runs in the background: "+name)
+			}
+		}
+		c.ToolsBackground = slices.Compact(slices.Sorted(slices.Values(*in.ToolsBackground)))
+		details["tools_background"] = c.ToolsBackground
 	}
 	return s.saveConnector(ctx, caller, c, read, audit.AIConnectorUpdate, details, now)
 }
@@ -388,8 +409,8 @@ func (s *Agent) openSession(ctx context.Context, c repository.Connector, vars ma
 }
 
 // probe connects to c's server and lists its tools into c, with its
-// status: tools_off keeps only listed names. vars are a plugin's, as
-// openSession takes them.
+// status: tools_off keeps only listed names, tools_background only listed
+// read-only ones. vars are a plugin's, as openSession takes them.
 func (s *Agent) probe(ctx context.Context, c *repository.Connector, now time.Time, vars map[string]string) {
 	c.CheckedAt = now
 	tools, skipped, err := s.listTools(ctx, *c, vars)
@@ -400,6 +421,9 @@ func (s *Agent) probe(ctx context.Context, c *repository.Connector, now time.Tim
 	c.Status, c.Error, c.Tools, c.Skipped = domain.ConnectorConnected, "", tools, skipped
 	c.ToolsOff = slices.DeleteFunc(slices.Clone(c.ToolsOff), func(name string) bool {
 		return !slices.ContainsFunc(tools, func(t repository.ConnectorTool) bool { return t.Name == name })
+	})
+	c.ToolsBackground = slices.DeleteFunc(slices.Clone(c.ToolsBackground), func(name string) bool {
+		return !slices.ContainsFunc(tools, func(t repository.ConnectorTool) bool { return t.Name == name && t.ReadOnly })
 	})
 }
 

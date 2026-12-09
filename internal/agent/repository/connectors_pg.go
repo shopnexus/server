@@ -27,14 +27,16 @@ type Connector struct {
 	Tools       []ConnectorTool
 	Skipped     []ConnectorSkipped
 	ToolsOff    []string
-	Status      string
-	Error       string
-	CheckedAt   time.Time
-	CreatedBy   uuid.UUID
-	CreatedAt   time.Time
-	UpdatedBy   *uuid.UUID
-	UpdatedAt   time.Time
-	WriteID     uuid.UUID
+	// ToolsBackground are read-only tools whose calls return at once.
+	ToolsBackground []string
+	Status          string
+	Error           string
+	CheckedAt       time.Time
+	CreatedBy       uuid.UUID
+	CreatedAt       time.Time
+	UpdatedBy       *uuid.UUID
+	UpdatedAt       time.Time
+	WriteID         uuid.UUID
 	// PluginID is the plugin that owns it, nil for an admin's; Headers are
 	// its headers as the plugin gives them, ${VAR}s and all.
 	PluginID   *uuid.UUID
@@ -91,8 +93,8 @@ type pgConnectors struct{ db *pgxpool.Pool }
 func NewConnectors(db *pgxpool.Pool) Connectors { return pgConnectors{db: db} }
 
 const connectorColumns = `k.id, k.display_name, k.source_name, k.url, k.transport, k.token_sealed, k.token_hint,
-    k.header_name, k.tools, k.skipped, k.tools_off, k.connect_status, k.connect_error, k.checked_at, k.created_by,
-    k.created_at, k.updated_by, k.updated_at, k.write_id, k.plugin_id,
+    k.header_name, k.tools, k.skipped, k.tools_off, k.tools_background, k.connect_status, k.connect_error,
+    k.checked_at, k.created_by, k.created_at, k.updated_by, k.updated_at, k.write_id, k.plugin_id,
     COALESCE((SELECT p.name FROM agent_plugins AS p WHERE p.id = k.plugin_id), ''), k.headers,
     COALESCE((SELECT jsonb_agg(jsonb_build_object('id', a.id, 'name', a.display_name) ORDER BY a.display_name)
         FROM ai_agents AS a
@@ -102,7 +104,7 @@ const connectorColumns = `k.id, k.display_name, k.source_name, k.url, k.transpor
 func scanConnector(r pgx.CollectableRow) (Connector, error) {
 	var c Connector
 	return c, scanned(r.Scan(&c.ID, &c.Name, &c.Source, &c.URL, &c.Transport, &c.TokenSealed, &c.TokenHint, &c.Header,
-		&c.Tools, &c.Skipped, &c.ToolsOff, &c.Status, &c.Error, &c.CheckedAt, &c.CreatedBy, &c.CreatedAt, &c.UpdatedBy,
+		&c.Tools, &c.Skipped, &c.ToolsOff, &c.ToolsBackground, &c.Status, &c.Error, &c.CheckedAt, &c.CreatedBy, &c.CreatedAt, &c.UpdatedBy,
 		&c.UpdatedAt, &c.WriteID, &c.PluginID, &c.PluginName, &c.Headers, &c.Agents))
 }
 
@@ -144,7 +146,7 @@ func connectorArgs(c Connector) pgx.StrictNamedArgs {
 	return pgx.StrictNamedArgs{
 		"id": c.ID, "name": c.Name, "source": c.Source, "url": c.URL, "transport": c.Transport, "token": c.TokenSealed,
 		"hint": c.TokenHint, "header": c.Header, "tools": nonNil(c.Tools), "skipped": nonNil(c.Skipped),
-		"off": nonNil(c.ToolsOff), "status": c.Status, "error": c.Error, "checked": c.CheckedAt, "created_by": c.CreatedBy,
+		"off": nonNil(c.ToolsOff), "background": nonNil(c.ToolsBackground), "status": c.Status, "error": c.Error, "checked": c.CheckedAt, "created_by": c.CreatedBy,
 		"created_at": c.CreatedAt, "updated_by": c.UpdatedBy, "updated_at": c.UpdatedAt, "write_id": c.WriteID,
 	}
 }
@@ -160,10 +162,10 @@ func (s pgConnectors) CreateConnector(ctx context.Context, c Connector, e audit.
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		b := &pgx.Batch{}
 		b.Queue(`INSERT INTO agent_connectors (id, display_name, source_name, url, transport, token_sealed, token_hint,
-    header_name, tools, skipped, tools_off, connect_status, connect_error, checked_at, created_by, created_at,
-    updated_by, updated_at, write_id)
-VALUES (@id, @name, @source, @url, @transport, @token, @hint, @header, @tools, @skipped, @off, @status, @error,
-    @checked, @created_by, @created_at, @updated_by, @updated_at, @write_id)
+    header_name, tools, skipped, tools_off, tools_background, connect_status, connect_error, checked_at, created_by,
+    created_at, updated_by, updated_at, write_id)
+VALUES (@id, @name, @source, @url, @transport, @token, @hint, @header, @tools, @skipped, @off, @background, @status,
+    @error, @checked, @created_by, @created_at, @updated_by, @updated_at, @write_id)
 ON CONFLICT (id) DO NOTHING`, connectorArgs(c)).Fn = taken("insert agent connector")
 		audit.Queue(b, e)
 		return tx.SendBatch(ctx, b).Close()
@@ -184,8 +186,8 @@ func (s pgConnectors) SaveConnector(ctx context.Context, c Connector, readWriteI
 		b := &pgx.Batch{}
 		b.Queue(`UPDATE agent_connectors SET display_name = @name, url = @url, transport = @transport,
     token_sealed = @token, token_hint = @hint, header_name = @header, tools = @tools, skipped = @skipped,
-    tools_off = @off, connect_status = @status, connect_error = @error, checked_at = @checked,
-    updated_by = @updated_by, updated_at = @updated_at, write_id = @write_id
+    tools_off = @off, tools_background = @background, connect_status = @status, connect_error = @error,
+    checked_at = @checked, updated_by = @updated_by, updated_at = @updated_at, write_id = @write_id
 WHERE id = @id AND (write_id = @read_write_id OR write_id = @write_id)`, args).Fn = postgres.ExecAs("update agent connector", ErrConflict)
 		audit.Queue(b, e)
 		return tx.SendBatch(ctx, b).Close()

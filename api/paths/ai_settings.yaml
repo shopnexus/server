@@ -883,8 +883,9 @@ connector:
     summary: "Change a connector. Admins only; each change is a console action."
     description: >-
       A new url, transport, token or header connects again and lists the tools, as an add does. tools_off names
-      every tool turned off; a tool the server no longer lists drops out of it, and a new tool is on. Turns that
-      start after the change use it.
+      every tool turned off and tools_background every read-only tool that runs in the background; a tool the
+      server no longer lists drops out of both, one no longer read-only out of tools_background, and a new tool
+      is on, in the foreground. Turns that start after the change use it.
     tags: [console, internal]
     security:
       - consoleAuth: []
@@ -912,7 +913,7 @@ connector:
       "409":
         description: >-
           The connector changed meanwhile (try_again), or a plugin owns it and the patch changes more than tools_off
-          (ai_connector_plugin_owned).
+          and tools_background (ai_connector_plugin_owned).
         content:
           application/json:
             schema:

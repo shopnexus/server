@@ -128,7 +128,7 @@ func toolOf(op domain.Operation) (source.Tool, opCall, error) {
 	}
 	return source.Tool{
 		Name: op.Name, Summary: op.Summary, Description: op.Description,
-		InputSchema: objectSchema(props, required, closed), OutputSchema: op.Output,
+		InputSchema: objectSchema(props, required, closed), OutputSchema: op.Output, Background: op.Background,
 	}, c, nil
 }
 

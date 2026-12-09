@@ -857,8 +857,8 @@ AIConnectorPlugin:
   type: object
   additionalProperties: false
   description: >-
-    The plugin that owns the connector, one of its servers. Only its tools turn on or off here; the plugin's
-    settings own the rest, and it goes with the plugin.
+    The plugin that owns the connector, one of its servers. Only its tools turn on or off, or to the background,
+    here; the plugin's settings own the rest, and it goes with the plugin.
   required: [id, name]
   properties:
     id:
@@ -873,7 +873,7 @@ AIConnectorTransport:
 AIConnectorTool:
   type: object
   additionalProperties: false
-  required: [name, summary, read_only, "on"]
+  required: [name, summary, read_only, "on", background]
   properties:
     name:
       type: string
@@ -885,6 +885,11 @@ AIConnectorTool:
     "on":
       type: boolean
       description: Whether agents get it; off when tools_off names it.
+    background:
+      type: boolean
+      description: >-
+        A call returns at once and its result reaches the agent after it has answered, for a slow tool whose result
+        the answer does not need; set when tools_background names it. Only a read-only tool may be.
 AIConnectorSkipped:
   type: object
   additionalProperties: false
@@ -961,6 +966,14 @@ AIConnectorPatch:
       type: array
       maxItems: 500
       description: Every tool turned off, by name.
+      items:
+        type: string
+        minLength: 1
+        maxLength: 64
+    tools_background:
+      type: array
+      maxItems: 500
+      description: Every tool that runs in the background, by name; each must be read-only.
       items:
         type: string
         minLength: 1
