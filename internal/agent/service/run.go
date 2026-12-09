@@ -90,7 +90,8 @@ func (s *Agent) start(ctx context.Context, r run) error {
 		sources = append(sources, asks)
 	}
 	first := r.first
-	if r.agent.Runtime.Memory {
+	// Notes stay out of a record's conversation, which every member reads.
+	if r.agent.Runtime.Memory && r.conversation.SubjectKind == "" {
 		if len(first) > 0 {
 			first = slices.Clone(first)
 			if first[0], err = s.withNotes(ctx, r.turn.MemberID, req.History, len(req.History)-len(first)); err != nil {

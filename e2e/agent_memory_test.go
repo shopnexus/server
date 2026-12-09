@@ -168,6 +168,13 @@ func TestConsoleAgentMemory(t *testing.T) {
 	if ran := agentStub.ran(other.TurnID); ran.MemoryTool || len(ran.History[len(ran.History)-1].Memory) != 0 {
 		t.Fatalf("an agent without memory got the tool %v, notes %+v", ran.MemoryTool, ran.History)
 	}
+	// A record's conversation is every member's, so it reads no one's notes.
+	account, _ := newAccount(t)
+	shared := ask(t, minh, newConversation(t, minh, "account", account.Account.ID).ID, "Xin chào")
+	waitTurn(t, minh, shared.TurnID)
+	if ran := agentStub.ran(shared.TurnID); ran.MemoryTool || len(ran.History[len(ran.History)-1].Memory) != 0 {
+		t.Fatalf("a shared conversation got the tool %v, notes %+v", ran.MemoryTool, ran.History)
+	}
 
 	signedOut := consoleSession{}
 	expectStatus(t, consoleCall(t, signedOut, "GET", agentPath+"/memory", nil), 401)
