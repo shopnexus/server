@@ -22,9 +22,9 @@ const (
 	// SortBlend interleaves streams, each newest first as SortNewest: one per category
 	// boost and one for the listings outside them, which weighs as much as
 	// the heaviest boost. A stream's share of every page follows its
-	// weight; a tie goes newest first, then by ID. A boost of another kind
-	// is an error. No endpoint takes it; discovery's Dành cho bạn feed uses
-	// it.
+	// weight; a tie goes newest first, then by ID. A boost of another kind,
+	// or a phrase, is an error. No endpoint takes it; discovery's Dành cho
+	// bạn feed uses it.
 	SortBlend SortOrder = "blend"
 )
 

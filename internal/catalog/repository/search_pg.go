@@ -214,6 +214,13 @@ func (q *query) where(s domain.Search) string {
 const distanceSQL = `(12742 * asin(sqrt(power(sin(radians(lat - @olat) / 2), 2)
        + cos(radians(@olat)) * cos(radians(lat)) * power(sin(radians(lng - @olng) / 2), 2))))`
 
+// matches selects cols of the listings where matches, for an outer ORDER
+// BY. OFFSET 0 keeps the sort out of ParadeDB: its top-K with the ID as a
+// tie-break slows down with every match (pg_search 0.26).
+func matches(cols, where string) string {
+	return `(SELECT ` + cols + ` FROM listings WHERE ` + where + ` OFFSET 0) AS m`
+}
+
 // photosPerListing is how many photo rows the photo list reads for each
 // listing it keeps, before it groups them by listing.
 const photosPerListing = 4
@@ -360,7 +367,7 @@ func (q *query) hybrid(s domain.Search, depth int) string {
 			where += ` AND ` + distanceSQL + ` <= @radius`
 		}
 		ctes = append(ctes, `bm25 AS (SELECT id, row_number() OVER (ORDER BY score DESC, id) AS rank FROM (
-SELECT id, paradedb.score(id) AS score FROM listings WHERE `+where+` ORDER BY score DESC, id LIMIT @list) b)`)
+SELECT id, score FROM `+matches(`id, paradedb.score(id) AS score`, where)+` ORDER BY score DESC, id LIMIT @list) b)`)
 		share("bm25", s.Weights.BM25)
 	}
 	if s.Weights.Text > 0 && s.Vectors.Text != nil {
@@ -416,27 +423,29 @@ func (s pgSearches) Search(ctx context.Context, in domain.Search) ([]domain.Hit,
 		return s.blend(ctx, in)
 	}
 	q := query{args: pgx.StrictNamedArgs{"limit": in.Limit, "offset": in.Offset}}
-	sql := `SELECT id, lat, lng FROM listings WHERE ` + q.where(in)
+	where := q.where(in)
 	if o := in.Filters.Origin; o != nil && (in.Filters.RadiusKm > 0 || in.Sort == domain.SortNearest) {
 		q.args["olat"], q.args["olng"] = o.Lat, o.Lng
 		if in.Filters.RadiusKm > 0 {
 			q.args["radius"] = in.Filters.RadiusKm
-			sql += ` AND ` + distanceSQL + ` <= @radius`
+			where += ` AND ` + distanceSQL + ` <= @radius`
 		}
 	}
+	var key, order string
 	switch in.Sort { //nolint:exhaustive // relevance is the default order
 	case domain.SortNewest:
-		sql += ` ORDER BY fresh_at DESC, id DESC`
+		key, order = `fresh_at`, `fresh_at DESC, id DESC`
 	case domain.SortPriceAsc:
-		sql += ` ORDER BY price ASC, id`
+		key, order = `price`, `price ASC, id`
 	case domain.SortPriceDesc:
-		sql += ` ORDER BY price DESC, id`
+		key, order = `price`, `price DESC, id`
 	case domain.SortNearest:
-		sql += ` ORDER BY ` + distanceSQL + `, id`
+		key, order = distanceSQL+` AS km`, `km, id`
 	default:
-		sql += ` ORDER BY paradedb.score(id) DESC, id`
+		key, order = `paradedb.score(id) AS score`, `score DESC, id`
 	}
-	rows, err := s.db.Query(ctx, sql+` LIMIT @limit OFFSET @offset`, q.args)
+	rows, err := s.db.Query(ctx, `SELECT id, lat, lng FROM `+matches(`id, lat, lng, `+key, where)+
+		` ORDER BY `+order+` LIMIT @limit OFFSET @offset`, q.args)
 	if err != nil {
 		return nil, fmt.Errorf("search: %w", err)
 	}
@@ -446,9 +455,12 @@ func (s pgSearches) Search(ctx context.Context, in domain.Search) ([]domain.Hit,
 // blend runs a SortBlend search. A stream's k-th listing takes the slot
 // (k-½)/weight, and the outer query orders by slot. A stream gives at most
 // offset+limit listings to the first offset+limit, so each branch reads
-// that many through the index. The branches share one binding of the ID
-// lists the search leaves out.
+// that many, newest first through a btree index (migration 0123). The
+// branches share one binding of the filters.
 func (s pgSearches) blend(ctx context.Context, in domain.Search) ([]domain.Hit, error) {
+	if len(in.Phrases) > 0 {
+		return nil, fmt.Errorf("sort %s takes no phrases", in.Sort)
+	}
 	q := query{args: pgx.StrictNamedArgs{"limit": in.Limit, "offset": in.Offset, "branch": in.Offset + in.Limit}}
 	var codes []string
 	weights := map[string]float64{}
@@ -468,35 +480,30 @@ func (s pgSearches) blend(ctx context.Context, in domain.Search) ([]domain.Hit, 
 	if len(codes) > 0 {
 		rest = slices.Max(slices.Collect(maps.Values(weights)))
 	}
-	var shared string
-	if ex := q.plain(in, ""); len(ex) > 0 {
-		shared = ` AND ` + strings.Join(ex, " AND ")
-	}
 	if o := in.Filters.Origin; o != nil && in.Filters.RadiusKm > 0 {
 		q.args["olat"], q.args["olng"], q.args["radius"] = o.Lat, o.Lng, in.Filters.RadiusKm
-		shared += ` AND ` + distanceSQL + ` <= @radius`
 	}
-	branch := func(f domain.Search, cond string, weight float64) string {
-		return `(SELECT id, (row_number() OVER (ORDER BY fresh_at DESC, id DESC) - 0.5) / ` + q.arg(weight, "float8") + ` AS slot
-FROM (SELECT id, fresh_at FROM listings WHERE id @@@ paradedb.boolean(must => ` + array(q.must(f)) + `)` + shared + cond +
-			` ORDER BY fresh_at DESC, id DESC LIMIT @branch) b)`
+	shared := q.filters(in)
+	branch := func(cond string, weight float64) string {
+		return `(SELECT id, lat, lng, fresh_at, (row_number() OVER (ORDER BY fresh_at DESC, id DESC) - 0.5) / ` +
+			q.arg(weight, "float8") + ` AS slot
+FROM (SELECT l.id, l.lat, l.lng, l.fresh_at FROM listings AS l WHERE ` + shared + cond +
+			` ORDER BY l.fresh_at DESC, l.id DESC LIMIT @branch) b)`
 	}
 	branches := make([]string, 0, len(codes)+1)
 	for _, code := range codes {
 		if in.Filters.CategoryCode != "" && in.Filters.CategoryCode != code {
 			continue // the filter leaves this subcategory out
 		}
-		f := in
-		f.Filters.CategoryCode = code
-		branches = append(branches, branch(f, "", weights[code]))
+		branches = append(branches, branch(` AND l.category_code = `+q.arg(code, "text"), weights[code]))
 	}
 	outside := ""
 	if len(codes) > 0 {
-		outside = ` AND category_code <> ALL(` + q.arg(codes, "text[]") + `)`
+		outside = ` AND l.category_code <> ALL(` + q.arg(codes, "text[]") + `)`
 	}
-	branches = append(branches, branch(in, outside, rest))
-	rows, err := s.db.Query(ctx, `SELECT l.id, l.lat, l.lng FROM listings AS l JOIN (`+strings.Join(branches, " UNION ALL ")+`) AS c ON c.id = l.id
-ORDER BY c.slot, l.fresh_at DESC, l.id DESC LIMIT @limit OFFSET @offset`, q.args)
+	branches = append(branches, branch(outside, rest))
+	rows, err := s.db.Query(ctx, `SELECT id, lat, lng FROM (`+strings.Join(branches, " UNION ALL ")+`) AS c
+ORDER BY slot, fresh_at DESC, id DESC LIMIT @limit OFFSET @offset`, q.args)
 	if err != nil {
 		return nil, fmt.Errorf("search by blend: %w", err)
 	}

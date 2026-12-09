@@ -304,6 +304,11 @@ func TestSearchBlend(t *testing.T) {
 	}); err == nil {
 		t.Fatal("a zero weight was taken")
 	}
+	if _, err := s.Search(ctx, domain.Search{
+		Sort: domain.SortBlend, Limit: 20, Phrases: []domain.Phrase{{Text: "iphone", Weight: 1}},
+	}); err == nil {
+		t.Fatal("a phrase was taken")
+	}
 }
 
 // A province keeps the listings of its communes in every kind of search.
