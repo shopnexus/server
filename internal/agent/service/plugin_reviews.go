@@ -453,7 +453,7 @@ func (s *Agent) fetchPlugin(ctx context.Context, src domain.PluginSource, dir st
 		return 0, 0, nil, domain.ErrPluginNotInstallable.WithReason(fmt.Sprintf("GitHub has no public repo %s at %s", src.Repo, src.SHA))
 	}
 	if err != nil {
-		return 0, 0, nil, domain.ErrUnavailable.WithCause(err)
+		return 0, 0, nil, domain.ErrGitHubUnavailable.WithCause(err)
 	}
 	defer func() { _ = body.Close() }()
 	return extractRepo(&capped{r: body, left: domain.MaxRepoDownload}, dir, src.Path)
@@ -467,7 +467,7 @@ func extractRepo(r io.Reader, dir, sub string) (files int, size int64, links []s
 		if errors.Is(err, errRepoTooLarge) {
 			return domain.ErrPluginTooLarge
 		}
-		return domain.ErrUnavailable.WithCause(fmt.Errorf("read the repo's download: %w", err))
+		return domain.ErrGitHubUnavailable.WithCause(fmt.Errorf("read the repo's download: %w", err))
 	}
 	zr, err := gzip.NewReader(r)
 	if err != nil {

@@ -95,8 +95,11 @@ type Settings struct {
 	Connectors *http.Client
 	// GitHub reads the plugin marketplaces; nil reads github.com through
 	// a client that dials only public addresses.
-	GitHub service.GitHub
+	GitHub GitHub
 }
+
+// GitHub is where the plugin marketplaces are read.
+type GitHub = service.GitHub
 
 // Mounted is the agent module as app runs it: its Service, its Restate
 // services, its gate, and Run, which follows turns and sends the periodic

@@ -240,7 +240,7 @@ func (s *Agent) readMarketplace(ctx context.Context, repo string) (string, domai
 		return "", domain.Marketplace{}, githubErr(err, "GitHub has no public repo "+repo)
 	}
 	if !commitPattern.MatchString(sha) {
-		return "", domain.Marketplace{}, domain.ErrUnavailable.WithCause(fmt.Errorf("github: commit %q of %s", sha, repo))
+		return "", domain.Marketplace{}, domain.ErrGitHubUnavailable.WithCause(fmt.Errorf("github: commit %q of %s", sha, repo))
 	}
 	data, err := s.d.GitHub.File(ctx, repo, sha, domain.MarketplaceFile, domain.MaxMarketplaceBytes)
 	if err != nil {
@@ -263,6 +263,6 @@ func githubErr(err error, missing string) error {
 		return domain.ErrMarketplaceInvalid.WithReason(fmt.Sprintf("%s is over %d MB", domain.MarketplaceFile,
 			domain.MaxMarketplaceBytes>>20))
 	default:
-		return domain.ErrUnavailable.WithCause(err)
+		return domain.ErrGitHubUnavailable.WithCause(err)
 	}
 }

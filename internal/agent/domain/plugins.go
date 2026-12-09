@@ -329,6 +329,8 @@ var (
 		"a plugin has the skill's name; remove it first")
 	ErrPluginConnectorTaken = apperr.New(apperr.KindConflict, "ai_plugin_connector_taken",
 		"another connector has the command one of the plugin's servers makes")
+	ErrGitHubUnavailable = apperr.New(apperr.KindUnavailable, "ai_github_unavailable",
+		"GitHub could not be reached or did not answer in time; try again later")
 	ErrPluginChoices = apperr.New(apperr.KindInvalid, "ai_plugin_install_invalid", "the plugin's settings are refused")
 	// ErrConnectorPluginOwned refuses a change of a plugin's connector
 	// beyond its tools: the plugin's settings own it.
