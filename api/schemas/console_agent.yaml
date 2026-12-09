@@ -52,7 +52,7 @@ AgentConversationDetail:
   type: object
   additionalProperties: false
   description: A conversation with its messages and turns, oldest first.
-  required: [id, updated_at, messages, turns]
+  required: [id, updated_at, messages, turns, skills]
   properties:
     id:
       type: string
@@ -78,8 +78,21 @@ AgentConversationDetail:
     skills:
       type: array
       description: >-
-        The skills the conversation's agents may use, fixed at its first turn; none before it, when the agent's own
-        skills apply (ConsoleAgent.skills). A member chooses one as /name at the start of a message.
+        The skills each agent of the conversation may use there: fixed at the agent's first turn in it, less those
+        it no longer has on. An agent not listed has none fixed yet, and its own skills apply (ConsoleAgent.skills).
+        A member chooses one as /name at the start of a message.
+      items:
+        $ref: "#/AgentConversationSkills"
+AgentConversationSkills:
+  type: object
+  additionalProperties: false
+  required: [agent_id, skills]
+  properties:
+    agent_id:
+      type: string
+      format: uuid
+    skills:
+      type: array
       items:
         $ref: "#/AgentSkillRef"
 AgentSkillRef:
@@ -361,7 +374,7 @@ ConsoleAgent:
       description: The agent a question goes to when it names none.
     skills:
       type: array
-      description: The skills the agent has on, which a new conversation with it starts with.
+      description: The skills the agent has on, which its first turn in a conversation fixes there.
       items:
         $ref: "#/AgentSkillRef"
 ConsoleAgentList:

@@ -618,8 +618,9 @@ skillUploads:
               $ref: "../schemas/error.yaml#/Error"
       "422":
         description: >-
-          The file is no skill (ai_skill_invalid: the message says why, such as a SKILL.md without a name), or its
-          name is a built-in skill's (ai_skill_built_in).
+          The file is no skill (ai_skill_invalid: the message says why, such as a SKILL.md without a name, a when
+          over 200 characters, or a description over 200 characters without a metadata.when), or its name is a
+          built-in skill's (ai_skill_built_in).
         content:
           application/json:
             schema:
@@ -658,8 +659,8 @@ skillUploadInstall:
     summary: "Install an uploaded skill for the org. Admins only; each install is a console action."
     description: >-
       A skill of a new name is on for no agent yet. One whose name is installed replaces it as a new version, on
-      for the same agents. Either counts from each conversation's next start: a conversation keeps the skills it
-      started with.
+      for the same agents. A new version counts from an agent's first turn in a conversation: a conversation keeps
+      the version the agent started there with.
     tags: [console, internal]
     security:
       - consoleAuth: []
@@ -676,6 +677,12 @@ skillUploadInstall:
         $ref: "../responses/common.yaml#/ConsoleForbidden"
       "404":
         $ref: "../responses/common.yaml#/AISkillUploadNotFound"
+      "422":
+        description: "The new version's line would put an agent that has the skill on past its skill list (ai_skill_list_full)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
 skill:
   parameters:
     - $ref: "../parameters/common.yaml#/ConsoleCSRF"
@@ -686,7 +693,7 @@ skill:
     x-role: admin
     x-uc: [UC-MOD-12]
     summary: "Remove a skill from the org and every agent. Admins only; each removal is a console action."
-    description: "Conversations already started keep it. The built-in docs skill cannot be removed; turn it off per agent instead."
+    description: "Conversations already started lose it from their next turn. The built-in docs skill cannot be removed; turn it off per agent instead."
     tags: [console, internal]
     security:
       - consoleAuth: []
@@ -721,7 +728,7 @@ skillAgent:
     x-role: admin
     x-uc: [UC-MOD-12]
     summary: "Turn a skill on for a console agent. Admins only; each change is a console action."
-    description: "It counts from the agent's next conversation. A skill already on answers as it is."
+    description: "It counts from the agent's first turn in a conversation, not in one it already worked in. A skill already on answers as it is."
     tags: [console, internal]
     security:
       - consoleAuth: []
@@ -754,7 +761,7 @@ skillAgent:
     x-role: admin
     x-uc: [UC-MOD-12]
     summary: "Turn a skill off for a console agent. Admins only; each change is a console action."
-    description: "It counts from the agent's next conversation. A skill already off answers as it is."
+    description: "Its conversations lose it from their next turn. A skill already off answers as it is."
     tags: [console, internal]
     security:
       - consoleAuth: []

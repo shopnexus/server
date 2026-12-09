@@ -82,24 +82,23 @@ func (s *Agent) ConsoleAgents(ctx context.Context) (ConsoleAgentList, error) {
 	if err != nil {
 		return ConsoleAgentList{}, fmt.Errorf("list the skills: %w", err)
 	}
-	on := map[uuid.UUID][]SkillRef{}
-	for i := range skills {
-		x := &skills[i]
-		for _, a := range x.Agents {
-			on[a.ID] = append(on[a.ID], SkillRef{Name: x.Name, When: x.When})
-		}
-	}
 	out := ConsoleAgentList{Items: []ConsoleAgent{}, DocsURL: s.d.DocsPublicURL}
 	for i := range rows {
 		a := &rows[i]
 		if a.Kind == domain.AgentConsole && a.Enabled {
 			out.Items = append(out.Items, ConsoleAgent{
 				ID: a.ID, Name: a.Name, Icon: a.Icon, Purpose: a.Purpose, Default: a.ID == domain.ConsoleAssistant,
-				Skills: nonNil(on[a.ID]),
+				Skills: agentSkillRefs(skills, a.ID),
 			})
 		}
 	}
 	return out, nil
+}
+
+// agentSkillRefs is the skills a new conversation with agent starts with.
+func agentSkillRefs(all []repository.Skill, agent uuid.UUID) []SkillRef {
+	refs, _ := fitSkills(onFor(all, agent))
+	return skillRefs(refs)
 }
 
 // AgentVersions lists an agent's instructions, newest first.

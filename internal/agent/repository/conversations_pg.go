@@ -56,12 +56,12 @@ func uniqueOn(err error) string {
 }
 
 const conversationColumns = `id, member_id, COALESCE(subject_kind, ''), subject_id, COALESCE(title, ''), created_at,
-    updated_at, last_activity_at, skills`
+    updated_at, last_activity_at`
 
 func scanConversation(r pgx.CollectableRow) (Conversation, error) {
 	var c Conversation
 	if err := r.Scan(&c.ID, &c.MemberID, &c.SubjectKind, &c.SubjectID, &c.Title, &c.CreatedAt, &c.UpdatedAt,
-		&c.LastActivityAt, &c.Skills); err != nil {
+		&c.LastActivityAt); err != nil {
 		return c, fmt.Errorf("scan agent conversation: %w", err)
 	}
 	return c, nil

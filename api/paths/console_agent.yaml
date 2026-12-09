@@ -657,8 +657,9 @@ conversationTurns:
             schema:
               $ref: "../schemas/error.yaml#/Error"
       "422":
-        description: "The message is empty once trimmed (agent_input_rejected), or a file in files is not one the
-          member uploaded and has not sent, or the files are over 64 MB in all (agent_files_invalid)."
+        description: "The message is empty once trimmed, or holds only /name skill choices (agent_input_rejected), or
+          a file in files is not one the member uploaded and has not sent, or the files are over 64 MB in all
+          (agent_files_invalid)."
         content:
           application/json:
             schema:

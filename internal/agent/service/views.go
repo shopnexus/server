@@ -25,8 +25,17 @@ type ConversationDetail struct {
 
 	Messages []Message `json:"messages"`
 	Turns    []Turn    `json:"turns"`
-	// Skills are those fixed at its first turn; none before it.
-	Skills []SkillRef `json:"skills,omitempty"`
+	// Skills are each agent's skills there, fixed at its first turn in
+	// it, less those it no longer has on; an agent not listed has none
+	// fixed yet, and its own apply (ConsoleAgent.Skills).
+	Skills []ConversationSkills `json:"skills"`
+}
+
+// ConversationSkills is the AgentConversationSkills schema: the skills an
+// agent's turns in a conversation may use.
+type ConversationSkills struct {
+	AgentID uuid.UUID  `json:"agent_id"`
+	Skills  []SkillRef `json:"skills"`
 }
 
 // Message is the AgentMessage schema: a domain.Message with its place,

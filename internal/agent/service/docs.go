@@ -69,14 +69,26 @@ func (s *Agent) SyncDocs(ctx context.Context) error {
 	}
 	now := s.d.Now().UTC()
 	size := int64(bundle.Len())
+	// The row first, so a sweep spares the object until the skill names it.
+	if err = s.d.Skills.KeepBundle(ctx, repository.SkillBundle{Digest: digest, SizeBytes: size, At: now}); err != nil {
+		return fmt.Errorf("keep the docs skill's bundle: %w", err)
+	}
 	if err = s.d.Objects.Put(ctx, skillKey(digest), "application/zstd", &bundle, size); err != nil {
 		return fmt.Errorf("store the docs skill's bundle: %w", err)
 	}
-	if err = s.d.Skills.PutDocs(ctx, repository.SkillBundle{Digest: digest, SizeBytes: size, At: now}, repository.Skill{
+	err = s.d.Skills.PutDocs(ctx, repository.Skill{
 		ID: uuid.NewV7(), Name: domain.DocsSkill, Version: strings.TrimPrefix(digest, "sha256:")[:12],
 		Description: docsDescription, When: docsWhen, Requires: []string{}, Digest: digest, SizeBytes: size,
 		FileCount: pages + 1, Source: domain.SkillDocs, InstalledAt: now, UpdatedAt: now,
-	}, domain.ConsoleAssistant); err != nil {
+	}, current, domain.ConsoleAssistant, domain.MaxSkillList)
+	switch {
+	case errors.Is(err, repository.ErrStale):
+		// Another run wrote the skill since it was read; the next run reads it.
+		s.d.Log.InfoContext(ctx, "agent: the docs skill changed while it was written")
+		return nil
+	case errors.Is(err, repository.ErrFull):
+		return errors.New("the docs skill would go past an agent's skill list")
+	case err != nil:
 		return fmt.Errorf("write the docs skill: %w", err)
 	}
 	return nil

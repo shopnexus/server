@@ -46,4 +46,7 @@ var (
 	ErrSkillNameBuiltIn = apperr.New(apperr.KindInvalid, "ai_skill_built_in", "the name is a built-in skill's")
 	ErrSkillListFull    = apperr.New(apperr.KindInvalid, "ai_skill_list_full",
 		"the agent's skills would go past its skill list's 8 KB")
+	// ErrSkillsOnly refuses a question that only chooses skills.
+	ErrSkillsOnly = apperr.New(apperr.KindInvalid, "agent_input_rejected",
+		"write a question after the skill you chose")
 )

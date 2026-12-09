@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 	"uuid"
 
 	"github.com/den-agent/den/api"
@@ -146,6 +147,12 @@ func (s *Agent) UploadSkill(ctx context.Context, caller authn.ConsoleMember, fil
 	if sk.Name == domain.DocsSkill {
 		return SkillUploadView{}, domain.ErrSkillNameBuiltIn
 	}
+	// den checks metadata.when only; without it, the description is the when.
+	if utf8.RuneCountInString(sk.When()) > skills.MaxWhen {
+		return SkillUploadView{}, domain.ErrSkillInvalid.WithReason(fmt.Sprintf(
+			"the description is over %d characters: add a metadata.when of at most %d that says when to use the skill",
+			skills.MaxWhen, skills.MaxWhen))
+	}
 	var bundle bytes.Buffer
 	digest, err := skills.Bundle(root, &bundle)
 	if err != nil {
@@ -161,6 +168,10 @@ func (s *Agent) UploadSkill(ctx context.Context, caller authn.ConsoleMember, fil
 	}
 	now := s.d.Now().UTC()
 	size := int64(bundle.Len())
+	// The row first, so a sweep spares the object while the upload is kept.
+	if err = s.d.Skills.KeepBundle(ctx, repository.SkillBundle{Digest: digest, SizeBytes: size, At: now}); err != nil {
+		return SkillUploadView{}, fmt.Errorf("keep the skill's bundle: %w", err)
+	}
 	if err = s.d.Objects.Put(ctx, skillKey(digest), "application/zstd", &bundle, size); err != nil {
 		return SkillUploadView{}, domain.ErrUnavailable.WithCause(fmt.Errorf("store the skill's bundle: %w", err))
 	}
@@ -169,7 +180,7 @@ func (s *Agent) UploadSkill(ctx context.Context, caller authn.ConsoleMember, fil
 		Requires: nonNil(sk.Requires()), Digest: digest, SizeBytes: size, SkillMD: string(md), Files: files,
 		UploadedBy: caller.MemberID, UploadedAt: now,
 	}
-	if err = s.d.Skills.KeepUpload(ctx, repository.SkillBundle{Digest: digest, SizeBytes: size, At: now}, u); err != nil {
+	if err = s.d.Skills.KeepUpload(ctx, u); err != nil {
 		return SkillUploadView{}, fmt.Errorf("keep the upload: %w", err)
 	}
 	return s.uploadView(ctx, u)
@@ -244,7 +255,7 @@ func unpackSkill(file string, data []byte, dir string) (string, error) {
 // unzipFile writes one zip entry to to, refusing it past room bytes.
 func unzipFile(f *zip.File, to string, room int64) (int64, error) {
 	if err := os.MkdirAll(filepath.Dir(to), 0o700); err != nil {
-		return 0, fmt.Errorf("make a skill's folder: %w", err)
+		return 0, domain.ErrSkillInvalid.WithReason(fmt.Sprintf("the zip holds %q inside a path that is a file", f.Name))
 	}
 	r, err := f.Open()
 	if err != nil {
@@ -253,7 +264,7 @@ func unzipFile(f *zip.File, to string, room int64) (int64, error) {
 	defer func() { _ = r.Close() }()
 	w, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
-		return 0, domain.ErrSkillInvalid.WithReason(fmt.Sprintf("the zip holds %q twice", f.Name))
+		return 0, domain.ErrSkillInvalid.WithReason(fmt.Sprintf("the zip holds %q twice, or as a file and a folder", f.Name))
 	}
 	n, err := io.Copy(w, io.LimitReader(r, room+1))
 	if closeErr := w.Close(); err == nil {
@@ -303,7 +314,8 @@ func (s *Agent) DiscardSkillUpload(ctx context.Context, _ authn.ConsoleMember, i
 }
 
 // InstallSkill installs an upload for the org: a new skill, on for no
-// agent, or the next version of the one of its name, on for its agents.
+// agent, or the next version of the one of its name, on for its agents
+// while each agent's skill list still fits.
 func (s *Agent) InstallSkill(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID) (SkillView, error) {
 	u, err := s.d.Skills.Upload(ctx, id)
 	if errors.Is(err, repository.ErrNotFound) {
@@ -313,7 +325,7 @@ func (s *Agent) InstallSkill(ctx context.Context, caller authn.ConsoleMember, id
 		return SkillView{}, fmt.Errorf("read the upload: %w", err)
 	}
 	now := s.d.Now().UTC()
-	skill, err := s.d.Skills.Install(ctx, id, uuid.NewV7(), caller.MemberID, now, audit.Entry{
+	skill, err := s.d.Skills.Install(ctx, id, uuid.NewV7(), caller.MemberID, now, domain.MaxSkillList, audit.Entry{
 		Actor: audit.ByMember(caller), Action: audit.AISkillInstall, Target: audit.AISkill(u.Name),
 		Details: map[string]any{"name": u.Name, "version": u.Version, "digest": u.Digest}, At: now,
 	})
@@ -322,6 +334,8 @@ func (s *Agent) InstallSkill(ctx context.Context, caller authn.ConsoleMember, id
 		return SkillView{}, domain.ErrSkillUploadNotFound
 	case errors.Is(err, repository.ErrBuiltIn):
 		return SkillView{}, domain.ErrSkillNameBuiltIn
+	case errors.Is(err, repository.ErrFull):
+		return SkillView{}, domain.ErrSkillListFull
 	case err != nil:
 		return SkillView{}, fmt.Errorf("install the skill: %w", err)
 	}
@@ -339,8 +353,8 @@ func (s *Agent) skillOf(ctx context.Context, id uuid.UUID) (SkillView, error) {
 	return skillView(x), nil
 }
 
-// RemoveSkill removes an uploaded skill from the org and its agents; the
-// conversations that started with it keep it.
+// RemoveSkill removes an uploaded skill from the org and its agents; its
+// conversations lose it from their next turn.
 func (s *Agent) RemoveSkill(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID) error {
 	now := s.d.Now().UTC()
 	err := s.d.Skills.RemoveSkill(ctx, id, func(x repository.Skill) audit.Entry {
@@ -360,8 +374,8 @@ func (s *Agent) RemoveSkill(ctx context.Context, caller authn.ConsoleMember, id 
 	return nil
 }
 
-// SetAgentSkill turns a skill on or off for a console agent, from the
-// agent's next conversation.
+// SetAgentSkill turns a skill on or off for a console agent: on from the
+// agent's first turn in a conversation, off from its next turn anywhere.
 func (s *Agent) SetAgentSkill(ctx context.Context, caller authn.ConsoleMember, skill, agent uuid.UUID, on bool) (SkillView, error) {
 	x, err := s.d.Skills.Skill(ctx, skill)
 	if errors.Is(err, repository.ErrNotFound) {
@@ -399,33 +413,70 @@ func (s *Agent) SetAgentSkill(ctx context.Context, caller authn.ConsoleMember, s
 	return s.skillOf(ctx, skill)
 }
 
-// fixSkills is the skills a conversation's turns send: those it was fixed
-// with, or, on its first turn, those a has on, which it is fixed with from
-// then on. Skills past the runtime's skill list are left out.
-func (s *Agent) fixSkills(ctx context.Context, c *repository.Conversation, a repository.Agent) ([]api.Skill, error) {
-	if c.Skills != nil {
-		return *c.Skills, nil
+// onFor is the skills of all that agent has on, in all's order.
+func onFor(all []repository.Skill, agent uuid.UUID) []repository.Skill {
+	var out []repository.Skill
+	for i := range all {
+		if slices.ContainsFunc(all[i].Agents, func(a repository.SkillAgent) bool { return a.ID == agent }) {
+			out = append(out, all[i])
+		}
 	}
-	rows, err := s.d.Skills.AgentSkills(ctx, a.ID)
+	return out
+}
+
+// fitSkills is the refs of rows that fit the runtime's skill list, and the
+// names of those that do not, which are left out while later ones go on.
+func fitSkills(rows []repository.Skill) (refs []api.Skill, left []string) {
+	refs, used := []api.Skill{}, 0
+	for i := range rows {
+		ref := rows[i].Ref()
+		if n := skills.CatalogBytes(ref); used+n <= domain.MaxSkillList {
+			refs, used = append(refs, ref), used+n
+			continue
+		}
+		left = append(left, ref.Name)
+	}
+	return refs, left
+}
+
+// stillOn is the fixed refs whose skill the agent still has on, as on
+// lists them: a skill removed or turned off leaves the conversation.
+func stillOn(fixed []api.Skill, on []repository.Skill) []api.Skill {
+	out := []api.Skill{}
+	for _, r := range fixed {
+		if slices.ContainsFunc(on, func(x repository.Skill) bool { return x.Name == r.Name }) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// turnSkills is the skills a's turn in a conversation sends: those the
+// conversation was fixed with for a, at a's first turn in it, which a
+// still has on. A skill turned on later waits for a new conversation.
+func (s *Agent) turnSkills(ctx context.Context, conversation uuid.UUID, a repository.Agent) ([]api.Skill, error) {
+	on, err := s.d.Skills.AgentSkills(ctx, a.ID)
 	if err != nil {
 		return nil, fmt.Errorf("read the agent's skills: %w", err)
 	}
-	refs, used := []api.Skill{}, 0
-	for i := range rows {
-		x := &rows[i]
-		ref := x.Ref()
-		if used += skills.CatalogBytes(ref); used > domain.MaxSkillList {
-			s.d.Log.WarnContext(ctx, "agent: a skill is past the agent's skill list", "agent_id", a.ID, "skill", x.Name)
-			break
-		}
-		refs = append(refs, ref)
+	refs, left := fitSkills(on)
+	for _, name := range left {
+		s.d.Log.WarnContext(ctx, "agent: a skill is past the agent's skill list", "agent_id", a.ID, "skill", name)
 	}
-	got, err := s.d.Skills.FixSkills(ctx, c.ID, refs)
+	fixed, err := s.d.Skills.FixSkills(ctx, conversation, a.ID, refs)
 	if err != nil {
 		return nil, fmt.Errorf("fix the conversation's skills: %w", err)
 	}
-	c.Skills = &got
-	return got, nil
+	return stillOn(fixed, on), nil
+}
+
+// skillNames is the names of refs.
+func skillNames(refs []api.Skill) []string {
+	out := make([]string, 0, len(refs))
+	for i := range refs {
+		out = append(out, refs[i].Name)
+	}
+	return out
 }
 
 // skillURLs gives the runtime a URL of the bundle of one of refs, the
@@ -449,18 +500,14 @@ func (s *Agent) skillURLs(refs []api.Skill) *client.Source {
 const skillBundlesKeptFor = time.Hour
 
 // SweepSkills deletes the uploads past domain.SkillUploadKeptFor and the
-// bundles no skill, upload or conversation names.
+// bundles no skill, upload or conversation names, each object while its
+// row is locked, so a new upload of the same bundle waits for the sweep.
 func (s *Agent) SweepSkills(ctx context.Context) error {
 	now := s.d.Now().UTC()
-	gone, err := s.d.Skills.Sweep(ctx, now.Add(-domain.SkillUploadKeptFor), now.Add(-skillBundlesKeptFor))
+	_, err := s.d.Skills.Sweep(ctx, now.Add(-domain.SkillUploadKeptFor), now.Add(-skillBundlesKeptFor),
+		func(ctx context.Context, digest string) error { return s.d.Objects.Delete(ctx, skillKey(digest)) })
 	if err != nil {
 		return fmt.Errorf("sweep the skills: %w", err)
 	}
-	var errs []error
-	for _, digest := range gone {
-		if err = s.d.Objects.Delete(ctx, skillKey(digest)); err != nil {
-			errs = append(errs, fmt.Errorf("delete bundle %s: %w", digest, err))
-		}
-	}
-	return errors.Join(errs...)
+	return nil
 }

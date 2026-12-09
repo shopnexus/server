@@ -64,11 +64,18 @@ CREATE TABLE ai_agent_skills (
 
 CREATE INDEX ai_agent_skills_skill ON ai_agent_skills (skill_id);
 
--- A conversation's skills, fixed at its first turn for the prompt cache:
--- a JSON array of {name, digest, when, requires}. NULL before that turn.
-ALTER TABLE agent_conversations ADD COLUMN skills jsonb;
+-- agent_conversation_skills: the skills a conversation's turns on an agent
+-- send, fixed at the agent's first turn there for the prompt cache: a JSON
+-- array of {name, digest, when, requires}.
+CREATE TABLE agent_conversation_skills (
+    conversation_id uuid NOT NULL REFERENCES agent_conversations (id) ON DELETE CASCADE,
+    agent_id        uuid NOT NULL REFERENCES ai_agents (id) ON DELETE CASCADE,
+    skills          jsonb NOT NULL CHECK (jsonb_typeof(skills) = 'array'),
+    PRIMARY KEY (conversation_id, agent_id)
+);
 
-CREATE INDEX agent_conversations_skills ON agent_conversations USING gin (skills jsonb_path_ops);
+CREATE INDEX agent_conversation_skills_agent ON agent_conversation_skills (agent_id);
+CREATE INDEX agent_conversation_skills_skills ON agent_conversation_skills USING gin (skills jsonb_path_ops);
 
 ALTER TABLE console_actions DROP CONSTRAINT console_actions_target_kind_check;
 ALTER TABLE console_actions ADD CONSTRAINT console_actions_target_kind_check

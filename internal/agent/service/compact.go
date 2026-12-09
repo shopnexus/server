@@ -95,10 +95,13 @@ func (s *Agent) Compact(ctx context.Context, caller authn.ConsoleMember, convers
 	case err != nil:
 		return TurnStarted{}, fmt.Errorf("open the turn: %w", err)
 	}
-	err = s.start(ctx, run{
-		turn: t, conversation: c, agent: a, route: route, token: token, by: caller.MemberID,
-		compact: &api.Compact{Focus: strings.TrimSpace(focus)},
-	})
+	refs, err := s.turnSkills(ctx, c.ID, a)
+	if err == nil {
+		err = s.start(ctx, run{
+			turn: t, conversation: c, agent: a, route: route, token: token, by: caller.MemberID,
+			compact: &api.Compact{Focus: strings.TrimSpace(focus)}, skills: refs,
+		})
+	}
 	if err != nil {
 		if delErr := s.d.Conversations.DeleteTurn(context.WithoutCancel(ctx), t.ID); delErr != nil {
 			s.d.Log.WarnContext(ctx, "agent: delete a turn whose run did not start", "turn_id", t.ID, "err", delErr)

@@ -94,9 +94,23 @@ func (s *Agent) Conversation(ctx context.Context, caller authn.ConsoleMember, id
 	if err != nil {
 		return ConversationDetail{}, fmt.Errorf("read the conversation's sent files: %w", err)
 	}
-	out := ConversationDetail{Conversation: conversationView(c), Messages: make([]Message, 0, len(msgs)), Turns: make([]Turn, 0, len(turns))}
-	if c.Skills != nil {
-		out.Skills = skillRefs(*c.Skills)
+	fixed, err := s.d.Skills.ConversationSkills(ctx, id)
+	if err != nil {
+		return ConversationDetail{}, fmt.Errorf("read the conversation's skills: %w", err)
+	}
+	all, err := s.d.Skills.Skills(ctx)
+	if err != nil {
+		return ConversationDetail{}, fmt.Errorf("list the skills: %w", err)
+	}
+	out := ConversationDetail{
+		Conversation: conversationView(c), Messages: make([]Message, 0, len(msgs)), Turns: make([]Turn, 0, len(turns)),
+		Skills: make([]ConversationSkills, 0, len(fixed)),
+	}
+	for i := range fixed {
+		f := &fixed[i]
+		out.Skills = append(out.Skills, ConversationSkills{
+			AgentID: f.AgentID, Skills: skillRefs(stillOn(f.Skills, onFor(all, f.AgentID))),
+		})
 	}
 	var seen []agent.Note // the notes the model went by, for what a memory update forgot
 	for _, m := range msgs {

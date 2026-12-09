@@ -142,6 +142,46 @@ func uploadSkill(t *testing.T, s consoleSession, file, body string) Response {
 	return consoleCall(t, s, "POST", settings+"/skills/uploads?name="+url.QueryEscape(file), raw{"application/octet-stream", body})
 }
 
+// zipOfOrdered zips files in their order.
+func zipOfOrdered(t *testing.T, files [][2]string) string {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for _, f := range files {
+		w, err := zw.Create(f[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.WriteString(w, f[1])
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.String()
+}
+
+// conversationSkills is a conversation's skills, by agent.
+func conversationSkills(t *testing.T, s consoleSession, conversation string) (byAgent map[string][]string, title string) {
+	t.Helper()
+	detail := expect[struct {
+		Title  string `json:"title"`
+		Skills []struct {
+			AgentID string `json:"agent_id"`
+			Skills  []struct {
+				Name string `json:"name"`
+			} `json:"skills"`
+		} `json:"skills"`
+	}](t, consoleCall(t, s, "GET", agentPath+"/conversations/"+conversation, nil), 200)
+	out := map[string][]string{}
+	for _, a := range detail.Skills {
+		out[a.AgentID] = []string{}
+		for _, sk := range a.Skills {
+			out[a.AgentID] = append(out[a.AgentID], sk.Name)
+		}
+	}
+	return out, detail.Title
+}
+
 // zipOf zips files, by path.
 func zipOf(t *testing.T, files map[string]string) string {
 	t.Helper()
@@ -263,6 +303,17 @@ func TestConsoleAgentSkills(t *testing.T) {
 	check(t, "the docs skill's name", uploadSkill(t, minh, "SKILL.md", skillMD("docs", "1", "Use when asked.")), 422, "ai_skill_built_in")
 	check(t, "a zip without SKILL.md", uploadSkill(t, minh, "x.zip", zipOf(t, map[string]string{"a/b.md": "x"})), 422, "ai_skill_invalid")
 	check(t, "a path out of the zip", uploadSkill(t, minh, "x.zip", zipOf(t, map[string]string{"../SKILL.md": "x"})), 422, "ai_skill_invalid")
+	underFile := uploadSkill(t, minh, "x.zip", zipOfOrdered(t, [][2]string{{"SKILL.md", skillMD(name, "1", "Use when asked.")}, {"ref", "x"}, {"ref/a.md", "x"}}))
+	check(t, "a zip entry under a file", underFile, 422, "ai_skill_invalid")
+	if !strings.Contains(string(underFile.Body), "a path that is a file") {
+		t.Errorf("the reason %s", underFile.Body)
+	}
+	longDescription := "---\nname: " + name + "\ndescription: " + strings.Repeat("d", 201) + "\n---\n\n# Claim\n"
+	long := uploadSkill(t, minh, "SKILL.md", longDescription)
+	check(t, "a description over 200 without a when", long, 422, "ai_skill_invalid")
+	if !strings.Contains(string(long.Body), "metadata.when") {
+		t.Errorf("the reason %s", long.Body)
+	}
 	check(t, "an upload over 20 MB", uploadSkill(t, minh, "big.zip", strings.Repeat("x", 20<<20+1)), 413, "ai_skill_too_large")
 
 	// A zip of a folder, discarded.
@@ -327,7 +378,19 @@ func TestConsoleAgentSkills(t *testing.T) {
 	}); i < 0 || len(picks.Items[i].Skills) != 1 || picks.Items[i].Skills[0].Name != name {
 		t.Fatalf("the agents a member picks %+v", picks.Items)
 	}
+	other := expect[aiAgent](t, consoleCall(t, minh, "POST", settings+"/agents", map[string]any{
+		"name": "Returns " + suffix, "slug": "returns-" + suffix, "model": haiku, "instructions": "Returns.",
+		"capabilities": []string{"accounts.read"},
+	}), 201)
 	conversation := newConversation(t, lan)
+	// The other agent's first turn fixes its own skills, none.
+	first := ask(t, lan, conversation.ID, "Xin chào", other.ID)
+	waitTurn(t, lan, first.TurnID)
+	if got := agentStub.ran(first.TurnID).Skills; len(got) != 0 {
+		t.Fatalf("the other agent's skills %+v", got)
+	}
+	check(t, "a question of only a skill", consoleCall(t, lan, "POST", agentPath+"/conversations/"+conversation.ID+"/turns",
+		map[string]any{"text": "/" + name + "  ", "agent_id": agent.ID}), 422, "agent_input_rejected")
 	held := ask(t, lan, conversation.ID, "/"+name+" T-104 thất lạc", agent.ID)
 	waitTurn(t, lan, held.TurnID)
 	sent := agentStub.ran(held.TurnID)
@@ -338,20 +401,32 @@ func TestConsoleAgentSkills(t *testing.T) {
 		t.Fatalf("the member's message %+v", last)
 	}
 	detail := expect[struct {
-		Skills []struct {
-			Name string `json:"name"`
-		} `json:"skills"`
 		Messages []struct {
 			Skills []string `json:"skills"`
 		} `json:"messages"`
 	}](t, consoleCall(t, lan, "GET", agentPath+"/conversations/"+conversation.ID, nil), 200)
-	if len(detail.Skills) != 1 || !slices.ContainsFunc(detail.Messages, func(m struct {
+	if !slices.ContainsFunc(detail.Messages, func(m struct {
 		Skills []string `json:"skills"`
 	},
 	) bool {
 		return slices.Equal(m.Skills, []string{name})
 	}) {
 		t.Fatalf("the conversation %+v", detail)
+	}
+	fixed, _ := conversationSkills(t, lan, conversation.ID)
+	if !slices.Equal(fixed[agent.ID], []string{name}) || fixed[other.ID] == nil || len(fixed[other.ID]) != 0 {
+		t.Fatalf("the conversation's skills %+v", fixed)
+	}
+	// The other agent keeps its own: none.
+	back := ask(t, lan, conversation.ID, "Còn ai?", other.ID)
+	waitTurn(t, lan, back.TurnID)
+	if got := agentStub.ran(back.TurnID).Skills; len(got) != 0 {
+		t.Fatalf("the other agent took the agent's skills %+v", got)
+	}
+	titled := newConversation(t, lan)
+	waitTurn(t, lan, ask(t, lan, titled.ID, "/"+name+" Đơn T-9 thất lạc", agent.ID).TurnID)
+	if _, title := conversationSkills(t, lan, titled.ID); title != "Đơn T-9 thất lạc" {
+		t.Errorf("the title %q", title)
 	}
 
 	// A held turn gets its skill's bundle, and no other.
@@ -411,7 +486,32 @@ VALUES (@id, @name, '', 'Filler.', @when, '{}', @d, 1, 1, 'upload', @by, now(), 
 			t.Fatal("40 skills fit an agent's skill list")
 		}
 	}
-	if _, err := db.Exec(ctx, `DELETE FROM agent_skills WHERE name LIKE @like`, pgx.StrictNamedArgs{"like": "filler-" + suffix + "-%"}); err != nil {
+	// A new version whose line no longer fits an agent's list is refused.
+	used := 0
+	for _, x := range listSkills(t, minh) {
+		if x.on(agent.ID) {
+			used += x.Catalog
+		}
+	}
+	pad := "pad-" + suffix
+	if room := 8<<10 - used - len("- "+pad+": \n") - 10; room > 0 {
+		id := newID()
+		if _, err := db.Exec(ctx, `INSERT INTO agent_skills (id, name, skill_version, description, use_when, requires, digest,
+    size_bytes, file_count, skill_source, installed_by, installed_at, updated_at)
+VALUES (@id, @name, '', 'Filler.', @when, '{}', @d, 1, 1, 'upload', @by, now(), now())`,
+			pgx.StrictNamedArgs{"id": id, "name": pad, "when": strings.Repeat("w", room), "d": digest, "by": minh.ID}); err != nil {
+			t.Fatal(err)
+		}
+		expectStatus(t, consoleCall(t, minh, "PUT", settings+"/skills/"+id+"/agents/"+agent.ID, nil), 200)
+	}
+	longer := expect[aiSkillUpload](t, uploadSkill(t, minh, "SKILL.md", skillMD(name, "1.2", "Use when a parcel is lost, broken, late or sent to the wrong address.")), 201)
+	check(t, "a new version past an agent's list", consoleCall(t, minh, "POST", settings+"/skills/uploads/"+longer.ID+"/install", nil), 422, "ai_skill_list_full")
+	if still := expect[aiSkill](t, consoleCall(t, minh, "PUT", skillAgent, nil), 200); still.Version != "1.1" {
+		t.Fatalf("a refused version installed: %+v", still)
+	}
+	expectStatus(t, consoleCall(t, minh, "DELETE", settings+"/skills/uploads/"+longer.ID, nil), 204)
+	if _, err := db.Exec(ctx, `DELETE FROM agent_skills WHERE name LIKE @like OR name = @pad`,
+		pgx.StrictNamedArgs{"like": "filler-" + suffix + "-%", "pad": pad}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -420,6 +520,15 @@ VALUES (@id, @name, '', 'Filler.', @when, '{}', @d, 1, 1, 'upload', @by, now(), 
 		t.Fatal("the skill is still on")
 	}
 	expectStatus(t, consoleCall(t, minh, "DELETE", skillAgent, nil), 200)
+	// A skill turned off leaves the conversations it was fixed in.
+	gone := ask(t, lan, conversation.ID, "Thế còn đơn khác?", agent.ID)
+	waitTurn(t, lan, gone.TurnID)
+	if got := agentStub.ran(gone.TurnID).Skills; len(got) != 0 {
+		t.Fatalf("a skill turned off still went: %+v", got)
+	}
+	if fixed, _ = conversationSkills(t, lan, conversation.ID); fixed[agent.ID] == nil || len(fixed[agent.ID]) != 0 {
+		t.Fatalf("the conversation's skills after off %+v", fixed)
+	}
 	expectStatus(t, consoleCall(t, minh, "DELETE", settings+"/skills/"+installed.ID, nil), 204)
 	check(t, "a removed skill", consoleCall(t, minh, "DELETE", settings+"/skills/"+installed.ID, nil), 404, "ai_skill_not_found")
 	var kinds []string
@@ -496,8 +605,19 @@ func TestDocsSkill(t *testing.T) {
 	expectStatus(t, control(t, lan, held.TurnID, "stop", nil), http.StatusAccepted)
 	waitTurn(t, lan, held.TurnID)
 
-	// The sweep keeps a bundle a conversation names.
+	// The sweep keeps a bundle a conversation names, and deletes an old one
+	// nothing names.
+	old := "sha256:" + fmt.Sprintf("%064x", time.Now().UnixNano())
+	if _, err := db.Exec(context.Background(), `INSERT INTO agent_skill_bundles (digest, size_bytes, created_at)
+VALUES (@d, 1, now() - interval '2 hours')`, pgx.StrictNamedArgs{"d": old}); err != nil {
+		t.Fatal(err)
+	}
 	runJob(t, worker.JobSkills)
+	var left int
+	if err := db.QueryRow(context.Background(), `SELECT count(*) FROM agent_skill_bundles WHERE digest = @d`,
+		pgx.StrictNamedArgs{"d": old}).Scan(&left); err != nil || left != 0 {
+		t.Fatalf("an old bundle nothing names after the sweep: %d %v", left, err)
+	}
 	var n int
 	if err := db.QueryRow(context.Background(), `SELECT count(*) FROM agent_skill_bundles WHERE digest = @d`,
 		pgx.StrictNamedArgs{"d": changed.Digest}).Scan(&n); err != nil || n != 1 {

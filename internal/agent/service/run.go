@@ -37,6 +37,8 @@ type run struct {
 	resumed   bool
 	// compact asks the runtime for a compaction instead of an answer.
 	compact *api.Compact
+	// skills are the turn's skills (turnSkills).
+	skills []api.Skill
 }
 
 // sees says whether every model of a's route, its fallbacks too, has the
@@ -58,8 +60,7 @@ func (s *Agent) sees(ctx context.Context, a repository.Agent) bool {
 
 // start sends a run to the runtime over the conversation's history and
 // r.first, with the tools the turn may call, and the member's memory notes
-// on r.first's message when the agent keeps notes, and the skills the
-// conversation was fixed with at its first turn. A host the run's web
+// on r.first's message when the agent keeps notes, and r.skills. A host the run's web
 // searches found is reached without asking while the turn holds no
 // secret. Once the runtime takes
 // it, r.first joins the history and the run's stream is followed in the
@@ -83,9 +84,8 @@ func (s *Agent) start(ctx context.Context, r run) error {
 		return err
 	}
 	req.TurnID, req.Deadline, req.Workspace, req.Secrets = r.turn.ID.String(), r.turn.DeadlineAt, ws, secrets
-	if req.Skills, err = s.fixSkills(ctx, &r.conversation, r.agent); err != nil {
-		return err
-	}
+	req.Skills = r.skills
+	unchoose(req.History, r.skills)
 	req.Attachments, req.Decisions, req.Compact = r.attachments, r.decisions, r.compact
 	if r.agent.Runtime.Subagents {
 		req.Subagents = &api.Subagents{}
@@ -196,6 +196,20 @@ func (s *Agent) request(ctx context.Context, conversation uuid.UUID, a repositor
 		ContextWindow: limits.ContextWindow, MaxOutputTokens: limits.MaxTokens,
 		Effort: a.Runtime.Effort, Temperature: a.Runtime.Temperature,
 	}, nil
+}
+
+// unchoose drops, from the newest member message, the skills it chose that
+// the turn no longer has, as the runtime refuses those; the stored message
+// keeps them.
+func unchoose(history []agent.Message, refs []api.Skill) {
+	for i := len(history) - 1; i >= 0; i-- {
+		if m := &history[i]; m.Role == agent.RoleUser && !m.Notice {
+			m.Skills = slices.DeleteFunc(slices.Clone(m.Skills), func(name string) bool {
+				return !slices.ContainsFunc(refs, func(r api.Skill) bool { return r.Name == name })
+			})
+			return
+		}
+	}
 }
 
 // bodiesOf is the stored messages' bodies.
