@@ -88,6 +88,9 @@ type Settings struct {
 	// the guard hides; GuardKey keys the hidden values' digests.
 	Secrets  *secret.Box
 	GuardKey []byte
+	// Connectors reaches the connectors' servers; nil is a client that
+	// dials only public addresses.
+	Connectors *http.Client
 }
 
 // Mounted is the agent module as app runs it: its Service, its Restate
@@ -115,6 +118,10 @@ func Mount(d module.Deps, s Settings, moderator, admin func(http.Handler) http.H
 	if err != nil {
 		return nil, err
 	}
+	connectors := s.Connectors
+	if connectors == nil {
+		connectors = netguard.NewClient()
+	}
 	// The tools run through the handler, which needs the service: the
 	// service gets them through h once it is made.
 	var h *handler.Handler
@@ -125,7 +132,7 @@ func Mount(d module.Deps, s Settings, moderator, admin func(http.Handler) http.H
 		Secrets: repository.NewSecrets(d.Pool), Box: s.Secrets, Egress: repository.NewEgress(d.Pool),
 		Guard: repository.NewGuard(d.Pool), GuardKey: s.GuardKey,
 		Memory: repository.NewMemory(d.Pool), Skills: repository.NewSkills(d.Pool),
-		Connectors: repository.NewConnectors(d.Pool), MCPHTTP: netguard.NewClient(),
+		Connectors: repository.NewConnectors(d.Pool), MCPHTTP: connectors,
 		Gateway: s.Gateway, Ring: s.Ring,
 		Console: consoles, Accounts: accounts, Catalog: catalog, Deals: deals, Shipping: shipping, Support: support, Trust: trust,
 		TextMin: s.TextMin, PhotoMin: s.PhotoMin,

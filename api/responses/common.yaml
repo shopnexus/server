@@ -152,17 +152,15 @@ AIConnectorNotFound:
       schema:
         $ref: "../schemas/error.yaml#/Error"
 AIConnectorTaken:
-  description: >-
-    Another connector has the source this name gives (ai_connector_taken), or the connector changed meanwhile
-    (try_again).
+  description: "Another connector has the source this name gives (ai_connector_taken)."
   content:
     application/json:
       schema:
         $ref: "../schemas/error.yaml#/Error"
 AIConnectorInvalid:
   description: >-
-    A field is refused (ai_connector_invalid, field_codes say which): a name that gives no source, or one that gives
-    a built-in source; a url that is not https; a tools_off name the connector does not list.
+    A field is refused (ai_connector_invalid, field_codes say which): a name that gives no source or a built-in
+    one, or a tools_off name the connector does not list.
   content:
     application/json:
       schema:

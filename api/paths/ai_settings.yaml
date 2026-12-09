@@ -902,7 +902,11 @@ connector:
       "404":
         $ref: "../responses/common.yaml#/AIConnectorNotFound"
       "409":
-        $ref: "../responses/common.yaml#/AIConnectorTaken"
+        description: "The connector changed meanwhile (try_again)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
       "422":
         $ref: "../responses/common.yaml#/AIConnectorInvalid"
   delete:

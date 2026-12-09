@@ -102,10 +102,11 @@ type App struct {
 type Option func(*options)
 
 type options struct {
-	push   push.Sender
-	email  email.Sender
-	hasher consoledomain.Hasher
-	ai     *ai.Engines
+	push       push.Sender
+	email      email.Sender
+	hasher     consoledomain.Hasher
+	ai         *ai.Engines
+	connectors *http.Client
 }
 
 // WithPushSender replaces the sender the configuration picks; e2e tests
@@ -123,6 +124,11 @@ func WithPasswordHasher(h consoledomain.Hasher) Option { return func(o *options)
 // WithAIEngines gives module ai these engines in place of the models
 // AI_* names, which are then not loaded; tests pass fakes.
 func WithAIEngines(e ai.Engines) Option { return func(o *options) { o.ai = &e } }
+
+// WithConnectorClient replaces the client that reaches the console agent's
+// connectors, which dials only public addresses; e2e tests reach theirs on
+// loopback.
+func WithConnectorClient(c *http.Client) Option { return func(o *options) { o.connectors = c } }
 
 // Routes lists every registered route, for the route-versus-spec test.
 func (a *App) Routes() []httpx.Route { return a.router.Routes() }
@@ -249,7 +255,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, opts ...Optio
 	a.health(log)
 	in := ingress.NewClient(cfg.Restate.IngressURL, ingress.WithHttpClient(httpx.NewClient(0)))
 	bus := events.NewBus(pool, in, cfg.Restate.ServicePrefix, time.Now, log)
-	defs, agentm, err := mountModules(a.router, doc, pool, in, bus, a.hub, a.relay, cfg, o.hasher, sender, mailer, carriers, payments, engines, log)
+	defs, agentm, err := mountModules(a.router, doc, pool, in, bus, a.hub, a.relay, cfg, o.hasher, sender, mailer, carriers, payments, engines, o.connectors, log)
 	if err != nil {
 		return nil, err
 	}
@@ -390,7 +396,7 @@ func checkMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 // is not nil; the other modules call ai through Restate either way.
 func mountModules(router *httpx.Router, doc *openapi3.T, pool *pgxpool.Pool, in *ingress.Client, bus *events.Bus, hub *stream.Hub, rel *relay.Relay,
 	cfg config.Config, hasher consoledomain.Hasher, sender push.Sender, mailer email.Sender, carriers shipping.Settings,
-	payments payment.Client, engines *ai.Engines, log *slog.Logger,
+	payments payment.Client, engines *ai.Engines, connectors *http.Client, log *slog.Logger,
 ) ([]restate.ServiceDefinition, *agent.Mounted, error) {
 	d := module.Deps{
 		Router: router, Pool: pool, Ingress: in, ServicePrefix: cfg.Restate.ServicePrefix,
@@ -542,7 +548,7 @@ func mountModules(router *httpx.Router, doc *openapi3.T, pool *pgxpool.Pool, in 
 	}
 	agentm, agentErr := agent.Mount(d, agent.Settings{
 		Config: cfg.Agent, TextMin: cfg.Embed.TextMinSimilarity, PhotoMin: cfg.Embed.PhotoMinSimilarity,
-		Gateway: gateway, Ring: ring, Doc: doc, Store: store, Secrets: secrets, GuardKey: guardKey,
+		Gateway: gateway, Ring: ring, Doc: doc, Store: store, Secrets: secrets, GuardKey: guardKey, Connectors: connectors,
 	}, consolem.Moderator, consolem.Admin, consolem.Service, supportm.Service, accounts, catalogm.Service, dealm.Service, shippingm.Service, trustm.Service)
 	if agentErr != nil {
 		return nil, nil, fmt.Errorf("agent: %w", agentErr)

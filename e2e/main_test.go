@@ -54,6 +54,7 @@ var (
 	monitor    = newMonitoring()    // the stack's Prometheus and Loki
 	searchStub = newSearch()        // SearXNG, the console agent's web search
 	docsStub   = newDocs()          // the docs site, which the docs skill is read from
+	mcpStub    = newMCP()           // a remote MCP server, which a connector reaches
 	gateway    = newGateway()       // Bifrost, whose callers reach the stubs above
 	phones     = newPhones()        // every push the server sends
 	mails      = newInbox()         // every mail the server sends
@@ -190,6 +191,7 @@ func setup(closers *[]func()) error {
 		app.WithPushSender(phones),
 		app.WithEmailSender(mails),
 		app.WithPasswordHasher(consoledomain.Fast),
+		app.WithConnectorClient(mcpStub.client()),
 		fakeAI())
 	if err != nil {
 		return err
