@@ -10,7 +10,7 @@ import (
 func TestLikeTerms(t *testing.T) {
 	t.Parallel()
 	phrases, boosts := domain.LikeTerms("Xe đạp Asama", "vehicles.bicycle", 1_000_000)
-	if len(phrases) != 1 || phrases[0].Text != "Xe đạp Asama" || phrases[0].Weight != 1 {
+	if len(phrases) != 1 || phrases[0].Text != "Xe đạp Asama" || phrases[0].Weight != 1 || !phrases[0].Exact {
 		t.Fatalf("%+v", phrases)
 	}
 	if len(boosts) != 2 || boosts[0].Kind != catalogdomain.BoostCategory || boosts[0].Code != "vehicles.bicycle" ||

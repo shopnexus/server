@@ -16,10 +16,12 @@ const LikePriceBand = 0.3
 
 // LikeTerms are the BM25 terms of a similar-listings search: the source's
 // title as a phrase, and boosts for its subcategory and for prices within
-// LikePriceBand of its own, at the model's category and price weights.
+// LikePriceBand of its own, at the model's category and price weights. The
+// title is a seller's, not typed in a hurry, so it matches without one-edit
+// typos: those matched most of the catalog and tripled the search's time.
 func LikeTerms(title, category string, price int64) ([]catalogdomain.Phrase, []catalogdomain.Boost) {
 	band := int64(float64(price) * LikePriceBand)
-	return []catalogdomain.Phrase{{Text: title, Weight: weight[AttrPhrase]}},
+	return []catalogdomain.Phrase{{Text: title, Weight: weight[AttrPhrase], Exact: true}},
 		[]catalogdomain.Boost{
 			{Kind: catalogdomain.BoostCategory, Code: category, Weight: weight[AttrCategory]},
 			{Kind: catalogdomain.BoostPrice, PriceMin: price - band, PriceMax: price + band, Weight: weight[AttrPrice]},

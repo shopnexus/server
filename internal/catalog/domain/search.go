@@ -53,12 +53,14 @@ type Filters struct {
 // listing holding every word of Text in one of the three, as a watch's
 // sweep needs; a ranked phrase matches any of its words. Folded matches the
 // three with diacritics folded away, as a person's raw words need: "xe dap"
-// then matches "Xe đạp".
+// then matches "Xe đạp". Exact leaves out the one-edit match of its long
+// words, which is for a person's typos.
 type Phrase struct {
 	Text     string
 	Weight   float64
 	AllWords bool
 	Folded   bool
+	Exact    bool
 }
 
 // BoostKind is what a boost matches on.

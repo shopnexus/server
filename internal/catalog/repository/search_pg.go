@@ -120,8 +120,8 @@ func textFields(p domain.Phrase) (title, description, specs string) {
 }
 
 // phrase matches the title at twice its weight, description and specs at
-// its weight, and the title's long words with one edit at half of it, in
-// the fields textFields names.
+// its weight, and unless p is exact the title's long words with one edit at
+// half of it, in the fields textFields names.
 func (q *query) phrase(p domain.Phrase) []string {
 	text := q.arg(p.Text, "text")
 	title, description, specs := textFields(p)
@@ -129,6 +129,9 @@ func (q *query) phrase(p domain.Phrase) []string {
 		`paradedb.boost(` + q.arg(2*p.Weight, "real") + `, paradedb.match(` + title + `, ` + text + `))`,
 		`paradedb.boost(` + q.arg(p.Weight, "real") + `, paradedb.match(` + description + `, ` + text + `))`,
 		`paradedb.boost(` + q.arg(p.Weight, "real") + `, paradedb.match(` + specs + `, ` + text + `))`,
+	}
+	if p.Exact {
+		return out
 	}
 	var long []string
 	for w := range strings.FieldsSeq(p.Text) {
@@ -231,6 +234,9 @@ const photosPerListing = 4
 const (
 	listDepthFactor = 3
 	minListDepth    = 60
+	// bm25Margin is how many more than the list ParadeDB's top-K keeps, so
+	// a tie at its cut rarely changes which listings the list holds.
+	bm25Margin = 20
 )
 
 // listDepth is how many listings each list of a hybrid search reads.
@@ -366,8 +372,13 @@ func (q *query) hybrid(s domain.Search, depth int) string {
 		if s.Filters.Origin != nil && s.Filters.RadiusKm > 0 {
 			where += ` AND ` + distanceSQL + ` <= @radius`
 		}
+		// ParadeDB keeps the top by score alone and the outer sort breaks ties:
+		// its top-K with the ID slows with every match (pg_search 0.26), and
+		// sorting every match here took 100 ms for a title of common words.
+		q.args["bm25k"] = depth + bm25Margin
 		ctes = append(ctes, `bm25 AS (SELECT id, row_number() OVER (ORDER BY score DESC, id) AS rank FROM (
-SELECT id, score FROM `+matches(`id, paradedb.score(id) AS score`, where)+` ORDER BY score DESC, id LIMIT @list) b)`)
+SELECT id, score FROM (SELECT id, paradedb.score(id) AS score FROM listings WHERE `+where+
+			` ORDER BY score DESC LIMIT @bm25k) AS m ORDER BY score DESC, id LIMIT @list) b)`)
 		share("bm25", s.Weights.BM25)
 	}
 	if s.Weights.Text > 0 && s.Vectors.Text != nil {
