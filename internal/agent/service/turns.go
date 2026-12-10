@@ -77,7 +77,8 @@ func (s *Agent) turnAgent(ctx context.Context, id uuid.UUID) (repository.Agent, 
 	return a, nil
 }
 
-// Ask is UC-MOD-08 steps 2 and 3. The server checks the agent, the rate
+// Ask is UC-MOD-08 steps 2 and 3, and UC-MOD-06 step 2, where the message
+// names the record its page attached. The server checks the agent, the rate
 // limit and the message, opens the turn running with a token that holds
 // the agent's capabilities, and starts its run on the agent runtime over
 // the conversation's history and the message; the console follows the run

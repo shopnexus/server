@@ -47,7 +47,7 @@ conversations:
   post:
     operationId: createConsoleAgentConversation
     x-capability: none
-    x-uc: [UC-MOD-08]
+    x-uc: [UC-MOD-06, UC-MOD-08]
     summary: Open the agent conversation of a record, or start one of the caller's own.
     description: |
       A record has one conversation, shared by every member: the first call
@@ -611,7 +611,7 @@ conversationTurns:
   post:
     operationId: askConsoleAgent
     x-capability: none
-    x-uc: [UC-MOD-08]
+    x-uc: [UC-MOD-06, UC-MOD-08]
     summary: Write to a console agent in a conversation; its turn starts and the answer comes on the turn's events.
     description: |
       The server adds the message to the conversation, opens the turn as
