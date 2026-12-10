@@ -4,6 +4,7 @@ import { SharedArray } from 'k6/data';
 import { Counter } from 'k6/metrics';
 import { config } from './config.js';
 import { addressHeaders } from './address.js';
+import { stepTags } from './steps.js';
 
 // Refresh this long before the access token expires (it lasts 15 minutes).
 const REFRESH_MARGIN_MS = 60 * 1000;
@@ -12,15 +13,18 @@ const lost = new Counter('sessions_lost');
 
 // What cmd/loadsessions printed: the sessions of the member and socket VUs,
 // and the trades of the trade VUs. open() resolves from this file, so a
-// relative SESSIONS_FILE is taken from loadtest/.
+// relative SESSIONS_FILE is taken from loadtest/. A missing file holds none,
+// and setup() stops a run that needs some.
 // SharedArray reads the file once, not once per VU.
-const read = (part) => (needsSessions() ? JSON.parse(open(fromLoadtest(config.sessionsFile)))[part] ?? [] : []);
+function read(part) {
+  try {
+    return JSON.parse(open(fromLoadtest(config.sessionsFile)))[part] ?? [];
+  } catch (_) {
+    return [];
+  }
+}
 const entries = new SharedArray('sessions', () => read('sessions'));
 const trades = new SharedArray('trades', () => read('trades'));
-
-function needsSessions() {
-  return config.memberRate > 0 || config.sockets > 0 || config.tradeRate > 0;
-}
 
 function fromLoadtest(path) {
   return path.startsWith('/') ? path : `../${path.replace(/^\.\//, '')}`;
@@ -52,7 +56,7 @@ export class Session {
   refresh() {
     const res = http.post(`${config.baseUrl}/v1/auth/refresh`, JSON.stringify({ refresh_token: this.refreshToken }), {
       headers: { 'Content-Type': 'application/json', ...addressHeaders() },
-      tags: { name: '/v1/auth/refresh', journey: 'auth' },
+      tags: { name: '/v1/auth/refresh', journey: 'auth', ...stepTags() },
     });
     if (res.status !== 200) {
       lost.add(1);

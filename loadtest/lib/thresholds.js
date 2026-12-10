@@ -4,7 +4,7 @@ import { config } from './config.js';
 // A journey's mix of routes hides one slow route, so the routes people wait
 // on most have targets of their own. A stress run stops a minute after it
 // first misses one: the level it reached is the answer it was after.
-const targets = {
+export const targets = {
   http_req_failed: ['rate<0.01'],
   checks: ['rate>0.99'],
   'http_req_duration{journey:guest}': ['p(95)<300', 'p(99)<1000'],

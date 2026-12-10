@@ -110,8 +110,12 @@ make loadtest LOADTEST_NETWORK=shopnexus_dev BASE_URL=http://server-dev:8080 MEM
 On the dev cluster, run k6 in a pod of `shopnexus-dev` with this folder
 copied in, against `BASE_URL=http://server-api:8080` with
 `SPREAD_ADDRESSES=true` (Traefik's pod network is a trusted proxy), and
-`K6_OTLP=lgtm:4318`. The server image holds `/loadsessions`: run it with
-`kubectl exec` in a server pod, which has the database and keys. Turn scam
+`K6_OTLP=lgtm:4318`. The server image no longer holds `loadsessions`:
+build it with `CGO_ENABLED=0 go build -o tmp/loadsessions ./cmd/loadsessions`,
+copy it into a server pod's `/tmp` and run it there with `kubectl exec`,
+since the pod has the database and keys. Copy `sessions.json` out with
+`kubectl exec … cat` and into the k6 pod with `kubectl cp`; piping it into
+`kubectl exec -i` cut it at 64 KiB. Turn scam
 checks off with `server.scamChecks: "off"` in `values-dev.yaml` for a
 `trade` run, and back on after. Reset and read `pg_stat_statements` as the
 `postgres` user in the `postgres-1` pod, database `app`.
@@ -161,6 +165,52 @@ of whom 60,000 are guests and 40,000 are signed in with the app open:
 
 The 60/40 split is an assumption. Take the real numbers from the Users
 dashboard once there is traffic.
+
+## Capacity
+
+`capacity.js` answers "how many people can be online before the screens
+get slow?". It raises the concurrent users in steps (`CCU_STEPS`), each
+ramped over `STEP_RAMP` seconds and held for `STEP_HOLD`, and checks every
+step on its own. Requests in a step's hold carry the tag `step`, and ramps
+are not counted, so the fast early steps do not hide a slow one. A `stress`
+run cannot do that, because k6's thresholds count every sample since the
+start.
+
+Each user is one VU that waits for each screen before the next tap and
+starts a new visit after 5 to 15 s: a closed model, so the VU count is the
+CCU. `MEMBER_SHARE` of them are signed in and browse as `member` does, and
+with `APP_SOCKETS` each also holds the app's socket, another VU. `trade`
+is left out because its messages reach the paid scam check. The other
+journeys reach no paid model (see "What a run costs").
+
+At the end it prints one row per step: users, requests per second, p95 of
+guests, members, search, home and listing, the failed share, and the
+targets missed. The answer is the last step that met every p95 target in
+`lib/thresholds.js` and failed under 1% of requests, with every step below
+it passing too. A step whose failures pass 5%, or whose p95 over every
+route passes 2 s, stops the run. The rows and k6's whole summary are saved
+in `results/capacity-*.json`.
+
+```sh
+make loadtest-capacity CCU_STEPS=50,100,200 MEMBER_SHARE=0     # guests only, no sessions
+make loadtest-sessions SESSIONS=4200
+make loadtest-capacity CCU_STEPS=100,200,400,700,1000,1500,2000,3000
+```
+
+Signed-in users need sessions as `member` does: one per VU, guests'
+included, `setup()` prints the number. On the dev cluster run it as
+described under "Running", with `capacity.js` in place of `main.js`.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `CCU_STEPS` | `100,200,400,600,800,1000,1500,2000` | concurrent users of each step |
+| `STEP_RAMP` | `60` | seconds each step ramps up |
+| `STEP_HOLD` | `180` | seconds each step holds, the measured part |
+| `MEMBER_SHARE` | `0.4` | share of the users signed in |
+| `APP_SOCKETS` | `true` | each signed-in user also holds a socket |
+
+`THINK_SCALE` and `BASE_URL`, `SESSIONS_FILE` and `SPREAD_ADDRESSES` apply as
+in `main.js`.
 
 ## Limits
 

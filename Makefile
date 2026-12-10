@@ -1,4 +1,4 @@
-.PHONY: env run test down models search-eval loadtest loadtest-sessions
+.PHONY: env run test down models search-eval loadtest loadtest-capacity loadtest-sessions
 
 TEST_STACK := docker compose -f docker-compose.test.yml
 
@@ -54,7 +54,9 @@ K6 := grafana/k6:2.3.0
 # psql for the database report, from the image the stacks run.
 PSQL_IMAGE := paradedb/paradedb:0.26.4-pg18
 # The settings loadtest/lib/config.js reads, passed on when set.
-LOADTEST_VARS := BASE_URL PROFILE GUEST_RATE MEMBER_RATE TRADE_RATE SOCKETS TIME_SCALE THINK_SCALE SOCKET_MINUTES SESSIONS_FILE SPREAD_ADDRESSES
+LOADTEST_VARS := BASE_URL PROFILE GUEST_RATE MEMBER_RATE TRADE_RATE SOCKETS TIME_SCALE THINK_SCALE SOCKET_MINUTES SESSIONS_FILE SPREAD_ADDRESSES \
+	CCU_STEPS STEP_RAMP STEP_HOLD MEMBER_SHARE APP_SOCKETS
+LOADTEST_SCRIPT ?= main.js
 LOADTEST_NETWORK ?= host
 LOADTEST_PSQL = docker run --rm -i --network $(LOADTEST_NETWORK) $(PSQL_IMAGE) psql -X -q "$(PGSTATS_URL)"
 # K6_OTLP, host:port of an OTLP/HTTP receiver such as the stack's lgtm,
@@ -69,11 +71,18 @@ LOADTEST_OTEL = $(if $(K6_OTLP),-e K6_OTEL_EXPORTER_PROTOCOL=http/protobuf -e K6
 # pg_stat_statements first and writes its report to loadtest/results/ after.
 loadtest:
 	$(if $(PGSTATS_URL),$(LOADTEST_PSQL) < loadtest/pgstats-reset.sql >/dev/null)
-	docker run --rm --network $(LOADTEST_NETWORK) -v $(CURDIR)/loadtest:/loadtest -w /loadtest \
+	mkdir -p loadtest/results
+	docker run --rm --user $$(id -u):$$(id -g) --network $(LOADTEST_NETWORK) -v $(CURDIR)/loadtest:/loadtest -w /loadtest \
 		$(foreach v,$(LOADTEST_VARS),$(if $($(v)),-e $(v)=$($(v)))) $(LOADTEST_OTEL) \
-		$(K6) run $(if $(K6_OTLP),-o opentelemetry) main.js; status=$$?; \
+		$(K6) run $(if $(K6_OTLP),-o opentelemetry) $(LOADTEST_SCRIPT); status=$$?; \
 	$(if $(PGSTATS_URL),mkdir -p loadtest/results && f=loadtest/results/pgstats-$$(date +%Y%m%d-%H%M%S).txt && \
 		$(LOADTEST_PSQL) < loadtest/pgstats-report.sql > $$f && echo "database report: $$f";) exit $$status
+
+# Steps the concurrent users up and prints the most whose p95 met the
+# targets (loadtest/README.md, "Capacity"):
+#   make loadtest-capacity CCU_STEPS=100,200,400 MEMBER_SHARE=0
+loadtest-capacity:
+	$(MAKE) loadtest LOADTEST_SCRIPT=capacity.js
 
 # Signs in the sessions the signed-in VUs use, SESSIONS of them across
 # ACCOUNTS accounts, and TRADES trades for the trade VUs, into

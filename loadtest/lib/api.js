@@ -2,6 +2,7 @@ import http from 'k6/http';
 import { check } from 'k6';
 import { config } from './config.js';
 import { addressHeaders } from './address.js';
+import { stepTags } from './steps.js';
 
 // One response callback per set of expected statuses; k6 advises against
 // building them per request.
@@ -100,7 +101,7 @@ export class Api {
     if (key) headers['Idempotency-Key'] = key;
     return {
       headers,
-      tags: { name: route, journey: this.journey },
+      tags: { name: route, journey: this.journey, ...stepTags() },
       responseCallback: expected(expect),
       responseType: read ? 'text' : 'none',
     };

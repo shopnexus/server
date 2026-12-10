@@ -14,10 +14,17 @@ function number(key, fallback) {
   return n;
 }
 
-function flag(key) {
-  const raw = text(key, 'false');
+function flag(key, fallback = false) {
+  const raw = text(key, String(fallback));
   if (raw !== 'true' && raw !== 'false') throw new Error(`${key}=${raw}: want true or false`);
   return raw === 'true';
+}
+
+function numbers(key, fallback) {
+  const raw = text(key, fallback);
+  const list = raw.split(',').map((x) => Number(x.trim()));
+  if (list.some((n) => !Number.isInteger(n) || n < 1)) throw new Error(`${key}=${raw}: want whole numbers above 0, comma separated`);
+  return list;
 }
 
 const baseUrl = text('BASE_URL', 'http://127.0.0.1:8080').replace(/\/+$/, '');
@@ -47,4 +54,12 @@ export const config = Object.freeze({
   // X-Forwarded-For. The server reads that header only from an address in
   // its TRUSTED_PROXIES.
   spreadAddresses: flag('SPREAD_ADDRESSES'),
+  // capacity.js: the concurrent users of each step, the seconds each step
+  // ramps and holds, the share of users signed in, and whether each of them
+  // also holds the app's socket.
+  ccuSteps: numbers('CCU_STEPS', '100,200,400,600,800,1000,1500,2000'),
+  stepRamp: number('STEP_RAMP', 60),
+  stepHold: number('STEP_HOLD', 180),
+  memberShare: Math.min(number('MEMBER_SHARE', 0.4), 1),
+  appSockets: flag('APP_SOCKETS', true),
 });
