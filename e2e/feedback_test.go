@@ -119,7 +119,8 @@ func TestFeedbackFromSendToShipped(t *testing.T) {
 	}
 }
 
-// Every refusal the feedback operations declare. UC-MOD-11 E1, E3.
+// Every refusal the feedback operations declare; the agent reads a gone
+// feedback item through the same GET. UC-MOD-11 E1, E3 · UC-MOD-06 E1.
 func TestFeedbackRefusals(t *testing.T) {
 	t.Parallel()
 	me, _ := newAccount(t)

@@ -45,6 +45,16 @@ func TestPromptText(t *testing.T) {
 	}
 }
 
+// The agent links every record a console page asks from as a chip.
+// UC-MOD-06.
+func TestPromptRecordKinds(t *testing.T) {
+	t.Parallel()
+	s := instructionsOf(repository.Agent{})
+	if !strings.Contains(s, "account, ticket, order, listing, report or feedback") {
+		t.Errorf("record kinds in %q", s)
+	}
+}
+
 // A decided approval reaches the model as its call's outcome: the output
 // of an approved change, the answer of a failed one, a decline for a
 // rejected one, and the request for a row from before calls were kept.
