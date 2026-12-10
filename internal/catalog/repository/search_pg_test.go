@@ -133,6 +133,59 @@ func TestSearch(t *testing.T) {
 	}
 }
 
+// A browse without words reads newest first with the person's filters, and
+// pages without repeats; a search in words keeps its pages too.
+func TestSearchNewestBrowse(t *testing.T) {
+	t.Parallel()
+	db := pgtest.New(t)
+	ctx := context.Background()
+	s := repository.NewSearches(db)
+	cat := "vehicles.bicycle"
+	bikes := make([]uuid.UUID, 0, 5) // newest first
+	for i := range 5 {
+		bikes = append(bikes, put(t, db, item{title: "Xe đạp", cat: cat, price: int64(1_000_000 * (i + 1)), age: time.Duration(i+1) * time.Hour}))
+	}
+	put(t, db, item{title: "Xe đạp", cat: cat, price: 500_000, status: domain.StatusReserved})
+	put(t, db, item{title: "iPhone 13", cat: "phones.iphone", price: 8_000_000})
+
+	run := func(q domain.Search) []uuid.UUID {
+		t.Helper()
+		hits, err := s.Search(ctx, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := make([]uuid.UUID, len(hits))
+		for i, h := range hits {
+			out[i] = h.ID
+		}
+		return out
+	}
+	browse := domain.Search{Sort: domain.SortNewest, Filters: domain.Filters{CategoryCode: cat}, Limit: 20}
+	if got := run(browse); !slices.Equal(got, bikes) {
+		t.Fatalf("active listings of the category, newest first: %v", got)
+	}
+	priced := browse
+	priced.Filters.PriceMin, priced.Filters.PriceMax = 2_000_000, 4_000_000
+	if got := run(priced); !slices.Equal(got, bikes[1:4]) {
+		t.Fatalf("the price filter: %v", got)
+	}
+	words := domain.Search{Phrases: []domain.Phrase{{Text: "xe đạp", Weight: 1}}, Filters: domain.Filters{CategoryCode: cat}}
+	for _, q := range []domain.Search{browse, words, {Phrases: words.Phrases, Sort: domain.SortNewest}} {
+		var pages []uuid.UUID
+		for offset := 0; offset < 5; offset += 2 {
+			q.Offset, q.Limit = offset, 2
+			pages = append(pages, run(q)...)
+		}
+		seen := map[uuid.UUID]bool{}
+		for _, id := range pages {
+			seen[id] = true
+		}
+		if len(pages) != 5 || len(seen) != 5 {
+			t.Fatalf("pages of 2 show each of 5 once: %v", pages)
+		}
+	}
+}
+
 // AllWords needs every word of a phrase in the title, description or specs;
 // the IDs filter and the exclusions hold in BM25 and in browsing.
 // A folded phrase matches the text with diacritics folded away; the same

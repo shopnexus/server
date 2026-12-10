@@ -218,8 +218,9 @@ const distanceSQL = `(12742 * asin(sqrt(power(sin(radians(lat - @olat) / 2), 2)
        + cos(radians(@olat)) * cos(radians(lat)) * power(sin(radians(lng - @olng) / 2), 2))))`
 
 // matches selects cols of the listings where matches, for an outer ORDER
-// BY. OFFSET 0 keeps the sort out of ParadeDB: its top-K with the ID as a
-// tie-break slows down with every match (pg_search 0.26).
+// BY. OFFSET 0 keeps the sort out of ParadeDB, for orders its top-K cannot
+// keep stable: with the ID as a tie-break it slows with every match
+// (pg_search 0.26).
 func matches(cols, where string) string {
 	return `(SELECT ` + cols + ` FROM listings WHERE ` + where + ` OFFSET 0) AS m`
 }
@@ -234,9 +235,9 @@ const photosPerListing = 4
 const (
 	listDepthFactor = 3
 	minListDepth    = 60
-	// bm25Margin is how many more than the list ParadeDB's top-K keeps, so
-	// a tie at its cut rarely changes which listings the list holds.
-	bm25Margin = 20
+	// topKMargin is how many more listings ParadeDB's top-K keeps than the
+	// page or list needs, so a tie at its cut rarely changes what it holds.
+	topKMargin = 20
 )
 
 // listDepth is how many listings each list of a hybrid search reads.
@@ -375,7 +376,7 @@ func (q *query) hybrid(s domain.Search, depth int) string {
 		// ParadeDB keeps the top by score alone and the outer sort breaks ties:
 		// its top-K with the ID slows with every match (pg_search 0.26), and
 		// sorting every match here took 100 ms for a title of common words.
-		q.args["bm25k"] = depth + bm25Margin
+		q.args["bm25k"] = depth + topKMargin
 		ctes = append(ctes, `bm25 AS (SELECT id, row_number() OVER (ORDER BY score DESC, id) AS rank FROM (
 SELECT id, score FROM (SELECT id, paradedb.score(id) AS score FROM listings WHERE `+where+
 			` ORDER BY score DESC LIMIT @bm25k) AS m ORDER BY score DESC, id LIMIT @list) b)`)
@@ -433,6 +434,9 @@ func (s pgSearches) Search(ctx context.Context, in domain.Search) ([]domain.Hit,
 	if in.Sort == domain.SortBlend {
 		return s.blend(ctx, in)
 	}
+	if in.Sort == domain.SortNewest && len(in.Phrases) == 0 && in.Filters.RadiusKm == 0 {
+		return s.newest(ctx, in)
+	}
 	q := query{args: pgx.StrictNamedArgs{"limit": in.Limit, "offset": in.Offset}}
 	where := q.where(in)
 	if o := in.Filters.Origin; o != nil && (in.Filters.RadiusKm > 0 || in.Sort == domain.SortNearest) {
@@ -442,10 +446,12 @@ func (s pgSearches) Search(ctx context.Context, in domain.Search) ([]domain.Hit,
 			where += ` AND ` + distanceSQL + ` <= @radius`
 		}
 	}
-	var key, order string
+	// top is the order ParadeDB's top-K keeps by, when its result is stable:
+	// prices tie too often for that, and distance is not in the index.
+	var key, order, top string
 	switch in.Sort { //nolint:exhaustive // relevance is the default order
 	case domain.SortNewest:
-		key, order = `fresh_at`, `fresh_at DESC, id DESC`
+		key, order, top = `fresh_at`, `fresh_at DESC, id DESC`, `fresh_at DESC`
 	case domain.SortPriceAsc:
 		key, order = `price`, `price ASC, id`
 	case domain.SortPriceDesc:
@@ -453,12 +459,32 @@ func (s pgSearches) Search(ctx context.Context, in domain.Search) ([]domain.Hit,
 	case domain.SortNearest:
 		key, order = distanceSQL+` AS km`, `km, id`
 	default:
-		key, order = `paradedb.score(id) AS score`, `score DESC, id`
+		key, order, top = `paradedb.score(id) AS score`, `score DESC, id`, `score DESC`
 	}
-	rows, err := s.db.Query(ctx, `SELECT id, lat, lng FROM `+matches(`id, lat, lng, `+key, where)+
-		` ORDER BY `+order+` LIMIT @limit OFFSET @offset`, q.args)
+	from := matches(`id, lat, lng, `+key, where)
+	if top != "" {
+		// The outer sort breaks the top-K's ties; it took half the time of
+		// sorting every match, with the same pages (2026-12-10).
+		q.args["k"] = in.Offset + in.Limit + topKMargin
+		from = `(SELECT id, lat, lng, ` + key + ` FROM listings WHERE ` + where + ` ORDER BY ` + top + ` LIMIT @k) AS m`
+	}
+	rows, err := s.db.Query(ctx, `SELECT id, lat, lng FROM `+from+` ORDER BY `+order+` LIMIT @limit OFFSET @offset`, q.args)
 	if err != nil {
 		return nil, fmt.Errorf("search: %w", err)
+	}
+	return collectHits(rows)
+}
+
+// newest runs a search without words or radius newest first through a
+// btree index (migration 0123): ParadeDB read every match to sort them,
+// 45 ms for a category of 7,000 listings against 0.1 ms here. A radius
+// keeps ParadeDB, whose box finds the few listings near.
+func (s pgSearches) newest(ctx context.Context, in domain.Search) ([]domain.Hit, error) {
+	q := query{args: pgx.StrictNamedArgs{"limit": in.Limit, "offset": in.Offset}}
+	rows, err := s.db.Query(ctx, `SELECT l.id, l.lat, l.lng FROM listings AS l WHERE `+q.filters(in)+
+		` ORDER BY l.fresh_at DESC, l.id DESC LIMIT @limit OFFSET @offset`, q.args)
+	if err != nil {
+		return nil, fmt.Errorf("search newest: %w", err)
 	}
 	return collectHits(rows)
 }
