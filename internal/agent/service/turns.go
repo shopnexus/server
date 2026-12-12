@@ -127,10 +127,6 @@ func (s *Agent) Ask(ctx context.Context, caller authn.ConsoleMember, conversatio
 	if err != nil {
 		return TurnStarted{}, err
 	}
-	limits, err := a.Limits.Check(domain.AgentConsole)
-	if err != nil {
-		return TurnStarted{}, fmt.Errorf("the turn's agent's limits: %w", err)
-	}
 	files, err := s.attach(ctx, caller, conversation, in.Files, now)
 	if err != nil {
 		return TurnStarted{}, err
@@ -146,7 +142,7 @@ func (s *Agent) Ask(ctx context.Context, caller authn.ConsoleMember, conversatio
 		ID: uuid.NewV7(), ConversationID: conversation, MemberID: caller.MemberID, AgentID: a.ID, AgentName: a.Name,
 		Model: route.model, Capabilities: nonNil(a.Capabilities), Role: caller.Role, Status: domain.TurnRunning, TokenHash: hash,
 		RequestKey: in.Key, StartedAt: now, RunStartedAt: now,
-		DeadlineAt: now.Add(time.Duration(limits.DeadlineS) * time.Second),
+		DeadlineAt: now.Add(domain.TurnDeadline),
 	}
 	switch err = s.d.Conversations.OpenTurn(ctx, t, titleOf(rest), now); {
 	case errors.Is(err, repository.ErrKeyUsed):
@@ -219,10 +215,6 @@ func (s *Agent) Resume(ctx context.Context, caller authn.ConsoleMember, id uuid.
 	if err != nil {
 		return TurnState{}, err
 	}
-	limits, err := a.Limits.Check(domain.AgentConsole)
-	if err != nil {
-		return TurnState{}, fmt.Errorf("the turn's agent's limits: %w", err)
-	}
 	now := s.d.Now().UTC().Truncate(time.Microsecond)
 	token, hash := newToken()
 	// The run works for the turn's member, so it takes that member's role,
@@ -233,7 +225,7 @@ func (s *Agent) Resume(ctx context.Context, caller authn.ConsoleMember, id uuid.
 	}
 	res := repository.Resume{
 		TurnID: id, TokenHash: hash, Capabilities: nonNil(a.Capabilities), Role: role, RunStartedAt: now,
-		DeadlineAt: now.Add(time.Duration(limits.DeadlineS) * time.Second),
+		DeadlineAt: now.Add(domain.TurnDeadline),
 	}
 	switch err = s.d.Conversations.ResumeTurn(ctx, res, now); {
 	case errors.Is(err, repository.ErrNotFound):

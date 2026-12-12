@@ -195,8 +195,7 @@ func (s *Agent) CreateAgent(ctx context.Context, caller authn.ConsoleMember, in 
 	ctx, cancel := context.WithTimeout(ctx, gatewayTimeout)
 	defer cancel()
 	in.Name = strings.TrimSpace(in.Name)
-	limits, err := in.Limits.Check(domain.AgentConsole)
-	if err != nil {
+	if err := in.Limits.Check(); err != nil {
 		return AgentView{}, err
 	}
 	runtime, err := in.Runtime.Check(domain.AgentConsole)
@@ -220,7 +219,7 @@ func (s *Agent) CreateAgent(ctx context.Context, caller authn.ConsoleMember, in 
 	a := repository.Agent{
 		ID: uuid.NewV7(), Kind: domain.AgentConsole, Name: in.Name, Slug: in.Slug, Icon: in.Icon, Purpose: in.Purpose,
 		RequiredTags: nonNil(in.RequiredTags), Model: in.Model, Fallbacks: nonNil(in.Fallbacks), ExtraBody: map[string]any{},
-		Instructions: in.Instructions, InstructionsVersion: 1, Capabilities: nonNil(in.Capabilities), Limits: limits, Runtime: runtime,
+		Instructions: in.Instructions, InstructionsVersion: 1, Capabilities: nonNil(in.Capabilities), Limits: in.Limits, Runtime: runtime,
 		MonthlyBudgetUSD: in.MonthlyBudgetUSD, Callers: []repository.Caller{{Name: in.Slug}}, Enabled: enabled,
 		UpdatedBy: &by, UpdatedAt: s.d.Now(), WriteID: uuid.NewV7(),
 	}
@@ -311,9 +310,10 @@ func (s *Agent) UpdateAgent(ctx context.Context, caller authn.ConsoleMember, id 
 		a.Capabilities, details["capabilities"] = nonNil(*in.Capabilities), *in.Capabilities
 	}
 	if in.Limits != nil {
-		if a.Limits, err = in.Limits.Check(a.Kind); err != nil {
+		if err = in.Limits.Check(); err != nil {
 			return AgentView{}, err
 		}
+		a.Limits = *in.Limits
 		details["limits"] = a.Limits
 	}
 	if in.Runtime != nil {

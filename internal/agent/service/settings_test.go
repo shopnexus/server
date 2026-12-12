@@ -260,7 +260,7 @@ func TestAgentRules(t *testing.T) {
 		"name taken":   {service.NewAgent{Name: "Console assistant", Slug: "other", Model: haiku}, domain.ErrAgentTaken},
 		"bad slug":     {service.NewAgent{Name: "Bad", Slug: "Bad Slug", Model: haiku}, domain.ErrAgentInvalid},
 		"zero budget":  {service.NewAgent{Name: "Free", Slug: "free", Model: haiku, MonthlyBudgetUSD: new(0.0)}, domain.ErrAgentInvalid},
-		"slow":         {service.NewAgent{Name: "Slow", Slug: "slow", Model: haiku, Limits: domain.Limits{DeadlineS: 301}}, domain.ErrAgentInvalid},
+		"bad limit":    {service.NewAgent{Name: "Short", Slug: "short", Model: haiku, Limits: domain.Limits{MaxTokens: -1}}, domain.ErrAgentInvalid},
 		"no provider":  {service.NewAgent{Name: "Lost", Slug: "lost", Model: domain.ModelRef{Provider: "gone", Model: "x"}}, domain.ErrModelUnpriced},
 		"twice":        {service.NewAgent{Name: "Twice", Slug: "twice", Model: haiku, Fallbacks: []domain.ModelRef{haiku}}, domain.ErrAgentInvalid},
 		"fallback tag": {service.NewAgent{Name: "Fb", Slug: "fb", RequiredTags: []string{"Chat"}, Model: sonnet, Fallbacks: []domain.ModelRef{{Provider: "openrouter", Model: "baai/bge-m3"}}}, domain.ErrModelLacksTags},

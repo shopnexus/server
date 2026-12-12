@@ -77,15 +77,11 @@ func (s *Agent) Compact(ctx context.Context, caller authn.ConsoleMember, convers
 	if err != nil {
 		return TurnStarted{}, err
 	}
-	limits, err := a.Limits.Check(domain.AgentConsole)
-	if err != nil {
-		return TurnStarted{}, fmt.Errorf("the turn's agent's limits: %w", err)
-	}
 	token, hash := newToken()
 	t := repository.Turn{
 		ID: uuid.NewV7(), ConversationID: c.ID, MemberID: caller.MemberID, AgentID: a.ID, AgentName: a.Name,
 		Model: route.model, Capabilities: nonNil(a.Capabilities), Role: caller.Role, Status: domain.TurnRunning, TokenHash: hash,
-		StartedAt: now, RunStartedAt: now, DeadlineAt: now.Add(time.Duration(limits.DeadlineS) * time.Second),
+		StartedAt: now, RunStartedAt: now, DeadlineAt: now.Add(domain.TurnDeadline),
 	}
 	switch err = s.d.Conversations.OpenTurn(ctx, t, "", now); {
 	case errors.Is(err, repository.ErrNotFound):

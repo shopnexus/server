@@ -192,14 +192,13 @@ func (s *Agent) request(ctx context.Context, conversation uuid.UUID, a repositor
 		}
 		history = append(history, m)
 	}
-	limits, err := a.Limits.Check(domain.AgentConsole)
-	if err != nil {
+	if err = a.Limits.Check(); err != nil {
 		return api.TurnRequest{}, fmt.Errorf("the turn's agent's limits: %w", err)
 	}
 	return api.TurnRequest{
 		ConversationID: conversation.String(), Instructions: instructionsOf(a),
 		History: history, Model: route.model, ModelKey: route.key, Vision: s.sees(ctx, a),
-		ContextWindow: limits.ContextWindow, MaxOutputTokens: limits.MaxTokens,
+		ContextWindow: a.Limits.ContextWindow, MaxOutputTokens: a.Limits.MaxTokens,
 		Effort: a.Runtime.Effort, Temperature: a.Runtime.Temperature,
 	}, nil
 }

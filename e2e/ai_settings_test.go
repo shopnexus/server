@@ -155,7 +155,7 @@ func TestAISettings(t *testing.T) {
 	slug := "writer-" + suffix
 	agentBody := map[string]any{
 		"name": "Writer " + suffix, "slug": slug, "model": haiku, "fallbacks": []aiModelRef{gemini}, "required_tags": []string{"Chat"},
-		"instructions": "Write.", "capabilities": []string{"tickets.read"}, "limits": map[string]int{"deadline_s": 120}, "monthly_budget_usd": 5,
+		"instructions": "Write.", "capabilities": []string{"tickets.read"}, "limits": map[string]int{"max_tokens": 2048}, "monthly_budget_usd": 5,
 	}
 	agent := expect[aiAgent](t, consoleCall(t, minh, "POST", settings+"/agents", agentBody), 201)
 	if agent.Kind != "console" || agent.Model != haiku || len(agent.Fallbacks) != 1 || *agent.MonthlyBudgetUSD != 5 ||

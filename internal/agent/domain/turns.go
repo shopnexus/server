@@ -1,5 +1,7 @@
 package domain
 
+import "time"
+
 // A turn's status, as agent_turns stores it and the console reads it.
 // Only running holds the conversation; the others take a new message, and
 // the conversation's last turn may resume.
@@ -11,6 +13,11 @@ const (
 	TurnFailed    = "failed"
 	TurnTimedOut  = "timed_out"
 )
+
+// TurnDeadline is the longest a console turn's run may go on; its token and
+// workspace upload last as long. The agent service's TURN_MAX_DEADLINE caps
+// it too, so keep that no shorter.
+const TurnDeadline = 30 * time.Minute
 
 // Why the runtime ended a run without an error (its TurnResult.Stop).
 const (

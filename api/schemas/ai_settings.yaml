@@ -199,15 +199,10 @@ AIAgentLimits:
   type: object
   additionalProperties: false
   description: >-
-    A console agent's limits, sent to the agent service with each turn: the deadline (10 to 300 s, 60 by
-    default), the model calls of a run segment, the context window, each tool call's time limit and attempts,
-    and an answer's tokens; a field left out takes the agent service's default. An app agent's timeout_s is its
-    call's time limit.
+    A console agent's limits, sent to the agent service with each turn: the model calls of a run segment, the
+    context window, each tool call's time limit and attempts, and an answer's tokens; a field left out takes the
+    agent service's default. An app agent's timeout_s is its call's time limit.
   properties:
-    deadline_s:
-      type: integer
-      minimum: 10
-      maximum: 300
     max_model_calls:
       type: integer
       minimum: 1

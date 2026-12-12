@@ -50,12 +50,11 @@ func ParseModelRef(s string) (ModelRef, bool) {
 }
 
 // Limits are an agent's limits. A console agent's go to the agent service
-// in agent_config.limits: the turn's deadline, the model calls a segment
-// may make, the context window, each tool call's time limit and attempts,
-// and the tokens of an answer. An app agent's TimeoutS is its call's time
-// limit. A zero field is unset and takes the agent service's default.
+// with each turn: the model calls a segment may make, the context window,
+// each tool call's time limit and attempts, and the tokens of an answer.
+// An app agent's TimeoutS is its call's time limit. A zero field is unset
+// and takes the agent service's default.
 type Limits struct {
-	DeadlineS     int `json:"deadline_s,omitempty"`
 	MaxModelCalls int `json:"max_model_calls,omitempty"`
 	ContextWindow int `json:"context_window,omitempty"`
 	ToolTimeoutS  int `json:"tool_timeout_s,omitempty"`
@@ -64,25 +63,12 @@ type Limits struct {
 	TimeoutS      int `json:"timeout_s,omitempty"`
 }
 
-// A console agent's deadline is 60 s by default, from 10 s up to 300 s for
-// synthesis agents.
-const (
-	DefaultDeadlineS = 60
-	MinDeadlineS     = 10
-	MaxDeadlineS     = 300
-)
-
-// Check refuses limits outside their bounds, and fills a console agent's
-// deadline when it has none.
-func (l Limits) Check(kind AgentKind) (Limits, error) {
-	if kind == AgentConsole && l.DeadlineS == 0 {
-		l.DeadlineS = DefaultDeadlineS
+// Check refuses limits outside their bounds.
+func (l Limits) Check() error {
+	if l.MaxModelCalls < 0 || l.ContextWindow < 0 || l.ToolTimeoutS < 0 || l.ToolAttempts < 0 || l.MaxTokens < 0 || l.TimeoutS < 0 {
+		return ErrAgentInvalid.WithField("limits", apperr.OutOfRange, "out_of_range")
 	}
-	if (l.DeadlineS != 0 && (l.DeadlineS < MinDeadlineS || l.DeadlineS > MaxDeadlineS)) || l.MaxModelCalls < 0 ||
-		l.ContextWindow < 0 || l.ToolTimeoutS < 0 || l.ToolAttempts < 0 || l.MaxTokens < 0 || l.TimeoutS < 0 {
-		return l, ErrAgentInvalid.WithField("limits", apperr.OutOfRange, "out_of_range")
-	}
-	return l, nil
+	return nil
 }
 
 var agentSlugPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,62}$`)
