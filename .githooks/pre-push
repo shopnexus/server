@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
 # Before a push: gitleaks on the commits it adds, then CI's static checks
 # (lint, vet, formatting) on the pushed commit in a throwaway worktree, so
-# uncommitted and ignored files play no part. Tests stay in CI and make test.
+# uncommitted and ignored files play no part. A push that touches migrations
+# also runs rollout-test.sh in the umbrella's test stack; other tests stay in
+# make test.
 # Turn on once per clone: git config core.hooksPath .githooks
 # Skip one push: git push --no-verify
 set -euo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 root=$(git rev-parse --show-toplevel)
+umbrella=$(git rev-parse --show-superproject-working-tree)
+released=$(sh "$root/migrations/released.sh")
 
 # The tools run at the versions CI pins, read from the pushed workflow.
 pin() { sed -n "s/$1/\1/p" .github/workflows/build.yml | head -1; }
@@ -21,10 +25,17 @@ checks() {
   while read -r f; do if [[ -f $f ]]; then added+=("$f"); fi; done < <(git log --format= --name-only --diff-filter=A "${range[@]}" -- 'migrations/*.sql' | sort -u)
   if ((${#added[@]})); then uvx "sqlfluff==$(pin '.*sqlfluff==\([0-9.]*\).*')" lint "${added[@]}"; fi
   if touched '^\.github/workflows/'; then go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12; fi
+  if touched '^migrations/.*\.sql$'; then
+    if [[ -n $umbrella ]]; then
+      RELEASED=$released UMBRELLA=$umbrella sh migrations/rollout-test.sh
+    else
+      echo "pre-push: rollout-test.sh needs the umbrella's test stack; run make test" >&2
+    fi
+  fi
 }
 
 wt=
-trap '[[ -z $wt ]] || git -C "$root" worktree remove --force "$wt"' EXIT
+trap '[[ -z $wt ]] || { git -C "$root" worktree remove --force "$wt"; git -C "$root" worktree prune; }' EXIT
 touched() { grep -qE "$1" <<<"$changed"; }
 
 while read -r _ sha _ old; do
@@ -43,5 +54,6 @@ while read -r _ sha _ old; do
   git worktree add -q --detach "$wt" "$sha"
   (cd "$wt"; checks)
   git worktree remove --force "$wt"
+  git -C "$root" worktree prune
   wt=
 done

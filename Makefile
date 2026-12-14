@@ -22,15 +22,14 @@ run: env
 # Runs every test against the test stack, then golangci-lint, which also
 # runs go vet and checks gofumpt formatting. Restate is
 # recreated each time: its journal lives in tmpfs and grows with every run.
-# While a contract waits (pending-contract.sh), the code runs again without
-# it; while expand files wait, the running server's tests run on them too.
+# While migrations are unreleased, rollout-test.sh runs both builds a rollout
+# overlaps on the schema between.
 test: env
 	$(TEST_STACK) up -d --wait
 	$(TEST_STACK) up -d --wait --force-recreate restate
 	@until curl -sf http://127.0.0.1:56571/health >/dev/null; do sleep 0.5; done
 	go test -race ./...
-	@v=$$(sh migrations/pending-contract.sh); [ -z "$$v" ] || PGTEST_HOLD_CONTRACT=$$v go test -race ./internal/... ./e2e/...
-	@d=$$(sh migrations/released-tree.sh); [ -z "$$d" ] || (cd $$d && go test -race ./internal/... ./e2e/...)
+	sh migrations/rollout-test.sh
 	golangci-lint run ./...
 
 # Stops both stacks. The development database is kept; the test stack's is
