@@ -203,7 +203,7 @@ func TestSearchStopsAtTheDaysModelCalls(t *testing.T) {
 	if _, err := e.discovery.Search(ctx, &e.me, service.SearchInput{Query: "xe dap"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.db.Exec(ctx, `UPDATE search_model_uses SET calls = $1 WHERE account_id = $2`, domain.ModelCallsPerDay, e.me); err != nil {
+	if _, err := e.db.Exec(ctx, `UPDATE discovery.search_model_uses SET calls = $1 WHERE account_id = $2`, domain.ModelCallsPerDay, e.me); err != nil {
 		t.Fatal(err)
 	}
 	v, err := e.discovery.Search(ctx, &e.me, service.SearchInput{Query: "xe dap cu"})
@@ -470,12 +470,12 @@ func (e env) vec(t *testing.T, id uuid.UUID, text, photo []float32) {
 	t.Helper()
 	vs := catalogrepo.NewVectors(e.db)
 	if text != nil {
-		if err := vs.PutText(context.Background(), id, "text-test", []byte{1}, text, time.Now()); err != nil {
+		if err := vs.PutText(context.Background(), id, "text-test", []byte{1}, text); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if photo != nil {
-		if err := vs.PutPhoto(context.Background(), id, "media/a.jpg", "image-test", photo, time.Now()); err != nil {
+		if err := vs.PutPhoto(context.Background(), id, "media/a.jpg", "image-test", photo); err != nil {
 			t.Fatal(err)
 		}
 	}

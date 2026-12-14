@@ -25,7 +25,7 @@ func NewSettings(db *pgxpool.Pool) Settings { return pgSettings{db} }
 
 func (s pgSettings) Get(ctx context.Context, owner uuid.UUID) (domain.Settings, error) {
 	var p domain.SavedPickup
-	err := s.db.QueryRow(ctx, `SELECT address_id, phone FROM shipping_settings WHERE account_id = @owner`,
+	err := s.db.QueryRow(ctx, `SELECT address_id, phone FROM shipping.settings WHERE account_id = @owner`,
 		pgx.StrictNamedArgs{"owner": owner}).Scan(&p.AddressID, &p.Phone)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Settings{}, nil
@@ -40,11 +40,11 @@ func (s pgSettings) Put(ctx context.Context, owner uuid.UUID, st domain.Settings
 	b := &pgx.Batch{}
 	postgres.QueueLockLiving(b, owner, accountdomain.ErrSessionRevoked)
 	if st.Pickup == nil {
-		b.Queue(`DELETE FROM shipping_settings WHERE account_id = @owner`, pgx.StrictNamedArgs{"owner": owner}).Fn = postgres.ExecAs("clear shipping settings", nil)
+		b.Queue(`DELETE FROM shipping.settings WHERE account_id = @owner`, pgx.StrictNamedArgs{"owner": owner}).Fn = postgres.ExecAs("clear shipping settings", nil)
 	} else {
 		// The address must be the owner's; its key share keeps it until commit.
-		b.Queue(`INSERT INTO shipping_settings (account_id, address_id, phone)
-SELECT @owner, id, @phone FROM addresses WHERE id = @address AND account_id = @owner FOR KEY SHARE
+		b.Queue(`INSERT INTO shipping.settings (account_id, address_id, phone)
+SELECT @owner, id, @phone FROM account.address_owners WHERE id = @address AND account_id = @owner FOR KEY SHARE
 ON CONFLICT (account_id) DO UPDATE SET address_id = excluded.address_id, phone = excluded.phone
 RETURNING account_id`, pgx.StrictNamedArgs{"owner": owner, "address": st.Pickup.AddressID, "phone": st.Pickup.Phone}).
 			QueryRow(func(row pgx.Row) error {

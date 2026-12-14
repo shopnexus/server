@@ -18,7 +18,7 @@ type pgHistory struct{ db *pgxpool.Pool }
 func NewHistory(db *pgxpool.Pool) History { return pgHistory{db} }
 
 const rememberSearch = `
-INSERT INTO search_history (id, account_id, query_key, query, category, category_code, photo_url, searched_at)
+INSERT INTO discovery.search_history (id, account_id, query_key, query, category, category_code, photo_url, searched_at)
 VALUES (@id, @account, @key, @query, NULLIF(@category, ''), NULLIF(@category_code, ''), NULLIF(@photo_url, ''), @at)
 ON CONFLICT (account_id, query_key) DO UPDATE
 SET id = excluded.id, query = excluded.query, category = excluded.category, category_code = excluded.category_code,
@@ -27,8 +27,8 @@ SET id = excluded.id, query = excluded.query, category = excluded.category, cate
 // trimHistory keeps an account's newest domain.MaxHistory entries; the IDs
 // are UUIDv7s taken at the write, so they order by it.
 const trimHistory = `
-DELETE FROM search_history WHERE account_id = @account AND id NOT IN (
-    SELECT id FROM search_history WHERE account_id = @account ORDER BY id DESC LIMIT @keep)`
+DELETE FROM discovery.search_history WHERE account_id = @account AND id NOT IN (
+    SELECT id FROM discovery.search_history WHERE account_id = @account ORDER BY id DESC LIMIT @keep)`
 
 func (s pgHistory) Remember(ctx context.Context, account uuid.UUID, e HistoryEntry) error {
 	b := &pgx.Batch{}
@@ -53,7 +53,7 @@ func (s pgHistory) Remember(ctx context.Context, account uuid.UUID, e HistoryEnt
 
 func (s pgHistory) List(ctx context.Context, account uuid.UUID) ([]HistoryEntry, error) {
 	rows, err := s.db.Query(ctx, `SELECT id, query, coalesce(category, ''), coalesce(category_code, ''), coalesce(photo_url, ''), searched_at
-FROM search_history WHERE account_id = @account ORDER BY id DESC`, pgx.StrictNamedArgs{"account": account})
+FROM discovery.search_history WHERE account_id = @account ORDER BY id DESC`, pgx.StrictNamedArgs{"account": account})
 	if err != nil {
 		return nil, fmt.Errorf("select history: %w", err)
 	}
@@ -65,7 +65,7 @@ FROM search_history WHERE account_id = @account ORDER BY id DESC`, pgx.StrictNam
 }
 
 func (s pgHistory) Forget(ctx context.Context, account, id uuid.UUID) error {
-	if _, err := s.db.Exec(ctx, `DELETE FROM search_history WHERE account_id = @account AND id = @id`,
+	if _, err := s.db.Exec(ctx, `DELETE FROM discovery.search_history WHERE account_id = @account AND id = @id`,
 		pgx.StrictNamedArgs{"account": account, "id": id}); err != nil {
 		return fmt.Errorf("forget search: %w", err)
 	}
@@ -73,7 +73,7 @@ func (s pgHistory) Forget(ctx context.Context, account, id uuid.UUID) error {
 }
 
 func (s pgHistory) Clear(ctx context.Context, account uuid.UUID) error {
-	if _, err := s.db.Exec(ctx, `DELETE FROM search_history WHERE account_id = @account`,
+	if _, err := s.db.Exec(ctx, `DELETE FROM discovery.search_history WHERE account_id = @account`,
 		pgx.StrictNamedArgs{"account": account}); err != nil {
 		return fmt.Errorf("clear history: %w", err)
 	}

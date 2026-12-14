@@ -38,7 +38,7 @@ func TestUnderstandings(t *testing.T) {
 		t.Fatal(err)
 	}
 	var n int
-	if err := db.QueryRow(ctx, `SELECT count(*) FROM search_understandings`).Scan(&n); err != nil || n != 1 {
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM discovery.search_understandings`).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("the expired row stays: %d %v", n, err)
 	}
 	if got, _, _ := s.Get(ctx, "xe đạp", 1, at.Add(-time.Hour)); string(got) != `{"a": 2}` {

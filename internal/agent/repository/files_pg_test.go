@@ -27,17 +27,17 @@ func TestSentFilesOncePerCall(t *testing.T) {
 		args pgx.StrictNamedArgs
 	}{
 		{
-			`INSERT INTO console_members (id, email, display_name, console_role, status, password_hash, must_change_password,
+			`INSERT INTO console.members (id, email, display_name, console_role, status, password_hash, must_change_password,
     credentials_version, totp_last_step, created_at, updated_at, write_id)
 VALUES (@m, @email, 'Lan', 'moderator', 'active', 'x', false, 1, 0, @at, @at, @m)`,
 			pgx.StrictNamedArgs{"m": member, "email": member.String() + "@console.test", "at": now},
 		},
 		{
-			`INSERT INTO agent_conversations (id, member_id, created_at, updated_at, last_activity_at) VALUES (@c, @m, @at, @at, @at)`,
+			`INSERT INTO agent.agent_conversations (id, member_id, created_at, last_activity_at) VALUES (@c, @m, @at, @at)`,
 			pgx.StrictNamedArgs{"c": conversation, "m": member, "at": now},
 		},
 		{
-			`INSERT INTO agent_turns (id, conversation_id, member_id, agent_id, agent_name, model, capabilities, member_role, status,
+			`INSERT INTO agent.turns (id, conversation_id, member_id, agent_id, agent_name, model, capabilities, member_role, status,
     started_at, run_started_at, deadline_at)
 VALUES (@t, @c, @m, uuidv7(), 'Console assistant', 'm', '{}', 'moderator', 'succeeded', @at, @at, @at)`,
 			pgx.StrictNamedArgs{"t": turn, "c": conversation, "m": member, "at": now},
@@ -80,7 +80,7 @@ VALUES (@t, @c, @m, uuidv7(), 'Console assistant', 'm', '{}', 'moderator', 'succ
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err = tx.Exec(ctx, `INSERT INTO agent_files (id, member_id, conversation_id, name, content_type, size, sha256,
+	if _, err = tx.Exec(ctx, `INSERT INTO agent.files (id, member_id, conversation_id, name, content_type, size, sha256,
     object_key, created_at, sent_at, turn_id, call_id)
 VALUES (@id, @m, @c, 'report.csv', 'text/csv', 3, @sha, @key, @at, @at, @t, 'call-3')`, pgx.StrictNamedArgs{
 		"id": racer.ID, "m": member, "c": conversation, "sha": racer.SHA256, "key": racer.ObjectKey, "at": now, "t": turn,
@@ -109,7 +109,7 @@ VALUES (@id, @m, @c, 'report.csv', 'text/csv', 3, @sha, @key, @at, @at, @t, 'cal
 	if sent, err := s.SentFiles(ctx, conversation, &other); err != nil || len(sent) != 0 {
 		t.Fatalf("another turn's files %+v %v", sent, err)
 	}
-	if _, err := db.Exec(ctx, `DELETE FROM agent_conversations WHERE id = @c`, pgx.StrictNamedArgs{"c": conversation}); err != nil {
+	if _, err := db.Exec(ctx, `DELETE FROM agent.agent_conversations WHERE id = @c`, pgx.StrictNamedArgs{"c": conversation}); err != nil {
 		t.Fatal(err)
 	}
 	if keys, err := s.DeleteLooseFiles(ctx, now, 10); err != nil || len(keys) != 3 {

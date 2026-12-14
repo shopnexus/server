@@ -34,13 +34,13 @@ func TestLiveFollowsTheMember(t *testing.T) {
 	if _, err := st.Live(ctx, token.Hash(tok), s.ExpiresAt); err == nil {
 		t.Fatal("live at its end")
 	}
-	if _, err := db.Exec(ctx, `UPDATE console_members SET credentials_version = 2 WHERE id = @id`, pgx.StrictNamedArgs{"id": v.ID()}); err != nil {
+	if _, err := db.Exec(ctx, `UPDATE console.members SET credentials_version = 2 WHERE id = @id`, pgx.StrictNamedArgs{"id": v.ID()}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.Live(ctx, token.Hash(tok), now); err == nil {
 		t.Fatal("live after a credentials change")
 	}
-	if _, err := db.Exec(ctx, `UPDATE console_members SET credentials_version = 1 WHERE id = @id`, pgx.StrictNamedArgs{"id": v.ID()}); err != nil {
+	if _, err := db.Exec(ctx, `UPDATE console.members SET credentials_version = 1 WHERE id = @id`, pgx.StrictNamedArgs{"id": v.ID()}); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.Revoke(ctx, s.ID, now); err != nil {

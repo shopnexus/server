@@ -67,7 +67,7 @@ func (h *Handler) Gate(route func(method, path string) string) func(http.Handler
 			sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
 			start := time.Now()
 			next.ServeHTTP(sw, r.WithContext(authn.WithTurn(r.Context(), turn)))
-			h.svc.RecordCall(r.Context(), turn, op, r.Method, r.URL.RequestURI(), sw.status, time.Since(start))
+			h.svc.RecordCall(r.Context(), turn, op, sw.status, time.Since(start))
 		})
 	}
 }

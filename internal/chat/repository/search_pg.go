@@ -41,16 +41,16 @@ SELECT `+messageColumns+`, c.id, c.account_a, c.account_b, c.kind, c.created_at,
 FROM (
     SELECT c.id, cm.last_read_message_id AS last_read, cm.marked_unread AS marked, cm.archived_at IS NOT NULL AS archived,
         cm.ignored_at IS NOT NULL AS ignored
-    FROM conversation_members cm JOIN conversations c ON c.id = cm.conversation_id
-    JOIN accounts o ON o.id = CASE WHEN c.account_a = @viewer THEN c.account_b ELSE c.account_a END
+    FROM chat.conversation_members cm JOIN chat.conversations c ON c.id = cm.conversation_id
+    JOIN account.public_accounts o ON o.id = CASE WHEN c.account_a = @viewer THEN c.account_b ELSE c.account_a END
     WHERE cm.account_id = @viewer AND c.kind = 'pair' AND c.last_message_id IS NOT NULL AND `+notBlocked+`
       AND (`+matches(`coalesce(o.display_name, '')`)+` OR EXISTS (
-          SELECT 1 FROM messages lm JOIN listings l ON l.id = lm.listing_id
+          SELECT 1 FROM chat.messages lm JOIN catalog.listing_refs l ON l.id = lm.listing_id
           WHERE lm.conversation_id = c.id AND `+matches(`l.title`)+`))
     ORDER BY c.last_message_id DESC LIMIT @limit
 ) page
-JOIN conversations c ON c.id = page.id
-JOIN messages m ON m.id = c.last_message_id`+unreadAfter+`
+JOIN chat.conversations c ON c.id = page.id
+JOIN chat.messages m ON m.id = c.last_message_id`+unreadAfter+`
 ORDER BY c.last_message_id DESC`, pgx.StrictNamedArgs{
 		"viewer": viewer, "whole": t.Whole, "prefix": t.Prefix, "limit": limit,
 	})
@@ -91,11 +91,11 @@ func (s pgChats) SearchMessages(ctx context.Context, viewer uuid.UUID, t Terms, 
 		args[name] = regexp.QuoteMeta(w)
 		clauses = append(clauses, `m.body @@@ pdb.regex(@`+name+`)`)
 	}
-	rows, err := s.db.Query(ctx, `SELECT `+messageColumns+` FROM messages m
+	rows, err := s.db.Query(ctx, `SELECT `+messageColumns+` FROM chat.messages m
 WHERE `+strings.Join(clauses, " AND ")+`
   AND m.status = 'sent'
   AND m.conversation_id = ANY(ARRAY(
-      SELECT c.id FROM conversation_members cm JOIN conversations c ON c.id = cm.conversation_id
+      SELECT c.id FROM chat.conversation_members cm JOIN chat.conversations c ON c.id = cm.conversation_id
       WHERE cm.account_id = @viewer AND c.kind = 'pair' AND c.last_message_id IS NOT NULL AND `+notBlocked+`))
   AND m.id < @before
 ORDER BY m.id DESC LIMIT @limit`, args)
@@ -110,7 +110,7 @@ ORDER BY m.id DESC LIMIT @limit`, args)
 	for i := range msgs {
 		ids = append(ids, msgs[i].ConversationID())
 	}
-	convs, err := s.db.Query(ctx, `SELECT id, account_a, account_b, kind, created_at FROM conversations WHERE id = ANY(@ids)`,
+	convs, err := s.db.Query(ctx, `SELECT id, account_a, account_b, kind, created_at FROM chat.conversations WHERE id = ANY(@ids)`,
 		pgx.StrictNamedArgs{"ids": ids})
 	if err != nil {
 		return nil, fmt.Errorf("read conversations: %w", err)

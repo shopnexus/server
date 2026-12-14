@@ -19,18 +19,18 @@ func (s *Console) EnrollTOTP(ctx context.Context, email, password string) (Enrol
 		return Enrollment{}, err
 	}
 	if m.Next() == domain.StepChangePassword {
-		return Enrollment{}, s.refund(ctx, key, now, domain.ErrPasswordChangeRequired)
+		return Enrollment{}, s.refund(ctx, key, domain.ErrPasswordChangeRequired)
 	}
 	// E5
 	if m.Enrolled() {
-		return Enrollment{}, s.refund(ctx, key, now, domain.ErrTOTPEnrolled)
+		return Enrollment{}, s.refund(ctx, key, domain.ErrTOTPEnrolled)
 	}
 	secret := domain.NewTOTPSecret()
 	m.StartEnrollment(secret, now)
 	if err = s.d.Members.Save(ctx, &m, uuid.NewV7(), nil); err != nil {
 		return Enrollment{}, saveFailed(err)
 	}
-	if err = s.refund(ctx, key, now, nil); err != nil {
+	if err = s.refund(ctx, key, nil); err != nil {
 		return Enrollment{}, err
 	}
 	return Enrollment{Secret: domain.EncodeSecret(secret), OTPAuthURI: domain.TOTPURI(secret, m.Email())}, nil

@@ -62,19 +62,19 @@ func TestLoadTwiceThenWipe(t *testing.T) {
 	if res.People.Written != 12 || res.Listings.Written != 44 || res.Sold.Written != 4 || res.Reviews != 6 || res.Follows != 5 {
 		t.Fatalf("first load %+v", res)
 	}
-	if n := count(t, db, `SELECT count(*) FROM reviews WHERE role = 'buyer'`); n != 2 {
+	if n := count(t, db, `SELECT count(*) FROM trust.reviews WHERE role = 'buyer'`); n != 2 {
 		t.Errorf("%d reviews of buyers", n)
 	}
-	if n := count(t, db, `SELECT count(*) FROM reviews WHERE reply IS NOT NULL AND replied_at >= visible_at`); n != 2 {
+	if n := count(t, db, `SELECT count(*) FROM trust.reviews WHERE reply IS NOT NULL AND replied_at >= visible_at`); n != 2 {
 		t.Errorf("%d replies after their review showed", n)
 	}
-	if n := count(t, db, `SELECT count(*) FROM listings WHERE status = 'active'`); n != 44 {
+	if n := count(t, db, `SELECT count(*) FROM catalog.listings WHERE status = 'active'`); n != 44 {
 		t.Errorf("%d active listings", n)
 	}
-	if n := count(t, db, `SELECT count(*) FROM orders WHERE status = 'completed'`); n != 4 {
+	if n := count(t, db, `SELECT count(*) FROM deal.orders WHERE status = 'completed'`); n != 4 {
 		t.Errorf("%d completed orders", n)
 	}
-	if n := count(t, db, `SELECT count(*) FROM listings WHERE status = 'sold' AND sold_at IS NOT NULL`); n != 4 {
+	if n := count(t, db, `SELECT count(*) FROM catalog.listings WHERE status = 'sold' AND sold_at IS NOT NULL`); n != 4 {
 		t.Errorf("%d sold listings", n)
 	}
 
@@ -103,8 +103,8 @@ func TestLoadTwiceThenWipe(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, q := range []string{
-		`SELECT count(*) FROM listings`, `SELECT count(*) FROM uploads`, `SELECT count(*) FROM orders`,
-		`SELECT count(*) FROM identities`, `SELECT count(*) FROM reviews`, `SELECT count(*) FROM account_follows`,
+		`SELECT count(*) FROM catalog.listings`, `SELECT count(*) FROM media.uploads`, `SELECT count(*) FROM deal.orders`,
+		`SELECT count(*) FROM account.identities`, `SELECT count(*) FROM trust.reviews`, `SELECT count(*) FROM account.follows`,
 	} {
 		if n := count(t, db, q); n != 0 {
 			t.Errorf("%s = %d after wipe", q, n)
@@ -216,13 +216,13 @@ func TestLoadPackVectors(t *testing.T) {
 	sameID := p.Manifest.ListingID(&same)
 	want := catalogdomain.TextHash("text@1", same.Input().EmbeddingText(names[same.Category]))
 	var hash []byte
-	if err = db.QueryRow(ctx, `SELECT text_hash FROM listing_text_vectors WHERE listing_id = @id`, pgx.StrictNamedArgs{"id": sameID}).Scan(&hash); err != nil {
+	if err = db.QueryRow(ctx, `SELECT text_hash FROM catalog.listing_text_vectors WHERE listing_id = @id`, pgx.StrictNamedArgs{"id": sameID}).Scan(&hash); err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(hash, want) {
 		t.Error("the text vector is not under the listing's text hash")
 	}
-	if n := count(t, db, `SELECT count(*) FROM listing_text_vectors WHERE listing_id = @id`, "id", p.Manifest.ListingID(&moved)); n != 0 {
+	if n := count(t, db, `SELECT count(*) FROM catalog.listing_text_vectors WHERE listing_id = @id`, "id", p.Manifest.ListingID(&moved)); n != 0 {
 		t.Error("a listing whose text moved got the pack's vector")
 	}
 }

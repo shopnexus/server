@@ -95,6 +95,10 @@ that must survive a crash and delivers events between modules.
   the batch only where a result decides the next write.
 - SQL takes named parameters through the strict variant, never `$1`.
   Advisory locks go through the platform helper.
+- Each module's tables live in its own schema, and SQL names every table
+  with it (`catalog.listings`). A query reads another module's data only
+  through a view that module keeps (`account.public_accounts`);
+  `internal/schema_test.go` checks it.
 - A rule one row can show is also a CHECK (added `NOT VALID` on a table
   with rows). Every foreign key has an index. No column is named after an
   SQL keyword. Never edit an applied migration.

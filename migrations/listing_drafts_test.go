@@ -23,7 +23,7 @@ func TestListingDraftsChecks(t *testing.T) {
 		for i := range ids {
 			ids[i] = uuid.NewV7()
 		}
-		_, err := db.Exec(ctx, `INSERT INTO listing_drafts
+		_, err := db.Exec(ctx, `INSERT INTO catalog.listing_drafts
     (id, account_id, schema_version, title, price, photos, body, created_at, updated_at, expires_at)
 VALUES (@id, @acc, @schema_version, @title, @price, @photos, '{}', now(), statement_timestamp(), now() + interval '30 days')`,
 			pgx.StrictNamedArgs{"id": uuid.NewV7(), "acc": acc, "schema_version": schemaVersion, "title": title, "photos": ids, "price": price})

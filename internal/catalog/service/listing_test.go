@@ -131,7 +131,7 @@ func TestPublishRejects(t *testing.T) {
 		t.Fatalf("%+v", v)
 	}
 	var rejected int
-	if err = e.db.QueryRow(ctx, `SELECT count(*) FROM events WHERE kind = 'listing.rejected' AND subject_id = @id`,
+	if err = e.db.QueryRow(ctx, `SELECT count(*) FROM platform.events WHERE kind = 'listing.rejected' AND subject_id = @id`,
 		pgx.StrictNamedArgs{"id": posted.ID}).Scan(&rejected); err != nil || rejected != 1 {
 		t.Fatalf("listing.rejected: %d %v", rejected, err)
 	}
@@ -173,7 +173,7 @@ func TestEdit(t *testing.T) {
 	if got := pgtest.EventKinds(t, e.db, v.ID); !slices.Equal(got, want) {
 		t.Fatalf("events %v, want %v", got, want)
 	}
-	rows, err := e.db.Query(ctx, `SELECT coalesce((payload->>'first')::bool, false) FROM events
+	rows, err := e.db.Query(ctx, `SELECT coalesce((payload->>'first')::bool, false) FROM platform.events
 WHERE subject_id = @id AND kind = 'listing.published' ORDER BY id`, pgx.StrictNamedArgs{"id": v.ID})
 	if err != nil {
 		t.Fatal(err)
@@ -552,7 +552,7 @@ func TestHoldAndLift(t *testing.T) {
 		t.Fatalf("lift twice: %v", err)
 	}
 	var actions []string
-	rows, err := e.db.Query(ctx, `SELECT action_kind || ' ' || (details->>'account_id') FROM console_actions WHERE target_id = @id ORDER BY id`,
+	rows, err := e.db.Query(ctx, `SELECT action_kind || ' ' || (details->>'account_id') FROM platform.console_actions WHERE target_id = @id ORDER BY id`,
 		pgx.StrictNamedArgs{"id": id})
 	if err == nil {
 		actions, err = pgx.CollectRows(rows, pgx.RowTo[string])

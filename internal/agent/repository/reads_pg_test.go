@@ -23,7 +23,7 @@ func TestReadsInsertAndDeleteBefore(t *testing.T) {
 	db := pgtest.New(t)
 	member := uuid.NewV7()
 	if _, err := db.Exec(ctx, `
-INSERT INTO console_members (id, email, display_name, console_role, status, password_hash, must_change_password,
+INSERT INTO console.members (id, email, display_name, console_role, status, password_hash, must_change_password,
                            credentials_version, totp_last_step, created_at, updated_at, write_id)
 VALUES (@id, @email, 'Lan', 'moderator', 'active', 'x', false, 1, 0, @at, @at, @id)`,
 		pgx.StrictNamedArgs{"id": member, "email": member.String() + "@console.test", "at": now}); err != nil {
@@ -45,7 +45,7 @@ VALUES (@id, @email, 'Lan', 'moderator', 'active', 'x', false, 1, 0, @at, @at, @
 	}
 	count := func() int {
 		var n int
-		if err := db.QueryRow(ctx, `SELECT count(*) FROM console_agent_reads`).Scan(&n); err != nil {
+		if err := db.QueryRow(ctx, `SELECT count(*) FROM agent.console_agent_reads`).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
 		return n

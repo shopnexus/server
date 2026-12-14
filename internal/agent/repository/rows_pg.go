@@ -102,7 +102,7 @@ func setAgentLink(ctx context.Context, db *pgxpool.Pool, what, table, links, col
 		lock = "FOR UPDATE"
 	}
 	err := inTx(ctx, db, "set agent "+what, func(tx pgx.Tx) error {
-		if err := tx.QueryRow(ctx, `SELECT id FROM ai_agents WHERE id = @agent AND agent_kind = 'console' `+lock,
+		if err := tx.QueryRow(ctx, `SELECT id FROM agent.ai_agents WHERE id = @agent AND agent_kind = 'console' `+lock,
 			pgx.StrictNamedArgs{"agent": agent}).Scan(&agent); errors.Is(err, pgx.ErrNoRows) {
 			return ErrNoAgent
 		} else if err != nil {
@@ -150,11 +150,11 @@ type Budget struct {
 // counts it; contextBytes is its plugins' accepted context.
 const (
 	listBytes = `((SELECT COALESCE(sum(octet_length(s.name) + octet_length(s.use_when) + 5), 0)
-        FROM agent_skills AS s JOIN ai_agent_skills AS x ON x.skill_id = s.id WHERE x.agent_id = a.id)
+        FROM agent.skills AS s JOIN agent.ai_agent_skills AS x ON x.skill_id = s.id WHERE x.agent_id = a.id)
     + (SELECT COALESCE(sum(p.catalog_bytes), 0)
-        FROM agent_plugins AS p JOIN ai_agent_plugins AS y ON y.plugin_id = p.id WHERE y.agent_id = a.id))`
+        FROM agent.plugins AS p JOIN agent.ai_agent_plugins AS y ON y.plugin_id = p.id WHERE y.agent_id = a.id))`
 	contextBytes = `(SELECT COALESCE(sum(p.context_bytes), 0)
-        FROM agent_plugins AS p JOIN ai_agent_plugins AS y ON y.plugin_id = p.id WHERE y.agent_id = a.id)`
+        FROM agent.plugins AS p JOIN agent.ai_agent_plugins AS y ON y.plugin_id = p.id WHERE y.agent_id = a.id)`
 )
 
 // overBudget is ErrFull, or ErrContextFull, when an agent of agents, a
@@ -165,7 +165,7 @@ func overBudget(ctx context.Context, tx pgx.Tx, agents string, args pgx.StrictNa
 	var list, extra bool
 	if err := tx.QueryRow(ctx, `SELECT COALESCE(bool_or(`+listBytes+` > @max_list), false),
     COALESCE(bool_or(@max_context > 0 AND `+contextBytes+` > @max_context), false)
-FROM ai_agents AS a WHERE a.id IN (`+agents+`)`, q).Scan(&list, &extra); err != nil {
+FROM agent.ai_agents AS a WHERE a.id IN (`+agents+`)`, q).Scan(&list, &extra); err != nil {
 		return fmt.Errorf("sum the agents' skill lists: %w", err)
 	}
 	switch {

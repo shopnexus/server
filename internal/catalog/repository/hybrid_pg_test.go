@@ -23,12 +23,12 @@ func putHybrid(t *testing.T, db *pgxpool.Pool, seller uuid.UUID, title string, p
 	id := catalogtest.Listing(t, db, seller, func(d *domain.ListingInput, _ *domain.Refs) { d.Title, d.Price = title, price })
 	vs := repository.NewVectors(db)
 	if text != nil {
-		if err := vs.PutText(context.Background(), id, "t", []byte{1}, text, time.Now()); err != nil {
+		if err := vs.PutText(context.Background(), id, "t", []byte{1}, text); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if photo != nil {
-		if err := vs.PutPhoto(context.Background(), id, "media/a.jpg", "p", photo, time.Now()); err != nil {
+		if err := vs.PutPhoto(context.Background(), id, "media/a.jpg", "p", photo); err != nil {
 			t.Fatal(err)
 		}
 	}

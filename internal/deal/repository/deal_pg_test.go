@@ -88,7 +88,7 @@ func TestSaveWritesMovesAndEvent(t *testing.T) {
 	}
 	offer := stored[d.ID()][0].ID
 	var carried []string
-	if err = db.QueryRow(ctx, `SELECT ARRAY(SELECT jsonb_array_elements_text(payload->'moves')) FROM events
+	if err = db.QueryRow(ctx, `SELECT ARRAY(SELECT jsonb_array_elements_text(payload->'moves')) FROM platform.events
 WHERE subject_id = @id AND kind = 'deal.moved'`, pgx.StrictNamedArgs{"id": d.ID()}).Scan(&carried); err != nil ||
 		len(carried) != 1 || carried[0] != offer.String() {
 		t.Fatalf("deal.moved carries the moves: %v %v", carried, err)
@@ -108,7 +108,7 @@ WHERE subject_id = @id AND kind = 'deal.moved'`, pgx.StrictNamedArgs{"id": d.ID(
 		t.Fatalf("%+v", moves)
 	}
 	var n int
-	if err = db.QueryRow(ctx, `SELECT count(*) FROM events WHERE subject_id = @id AND kind = 'deal.moved'`,
+	if err = db.QueryRow(ctx, `SELECT count(*) FROM platform.events WHERE subject_id = @id AND kind = 'deal.moved'`,
 		pgx.StrictNamedArgs{"id": d.ID()}).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("events: %d %v", n, err)
 	}
@@ -315,7 +315,7 @@ func TestSaveTwiceWritesOnce(t *testing.T) {
 		t.Fatalf("the other party's key: %v %v", ok, movedErr)
 	}
 	var n int
-	if err = db.QueryRow(ctx, `SELECT count(*) FROM events WHERE subject_id = @id`, pgx.StrictNamedArgs{"id": d.ID()}).Scan(&n); err != nil || n != 1 {
+	if err = db.QueryRow(ctx, `SELECT count(*) FROM platform.events WHERE subject_id = @id`, pgx.StrictNamedArgs{"id": d.ID()}).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("events: %d %v", n, err)
 	}
 }
@@ -444,7 +444,7 @@ func TestSaveShipsOnlyAtALinkedShop(t *testing.T) {
 	seller, buyer := accounttest.New(t, db), accounttest.New(t, db)
 	link := func(shop string) {
 		t.Helper()
-		if _, err := db.Exec(ctx, `INSERT INTO carrier_accounts (account_id, carrier, shop_code, token, linked_at)
+		if _, err := db.Exec(ctx, `INSERT INTO shipping.carrier_accounts (account_id, carrier, shop_code, token, linked_at)
 VALUES (@seller, 'ghtk', @shop, '\x01', now())
 ON CONFLICT (account_id, carrier) DO UPDATE SET shop_code = EXCLUDED.shop_code`,
 			pgx.StrictNamedArgs{"seller": seller, "shop": shop}); err != nil {

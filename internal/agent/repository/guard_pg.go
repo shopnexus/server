@@ -39,7 +39,7 @@ func (g pgGuard) NameHidden(ctx context.Context, conversation uuid.UUID, list []
 		for i := range list {
 			digests[i] = list[i].Digest
 		}
-		rows, err := tx.Query(ctx, `UPDATE agent_hidden_values SET seen_at = greatest(seen_at, @at)
+		rows, err := tx.Query(ctx, `UPDATE agent.hidden_values SET seen_at = greatest(seen_at, @at)
 WHERE conversation_id = @conversation AND digest = ANY(@digests) RETURNING digest, name`,
 			pgx.StrictNamedArgs{"conversation": conversation, "digests": digests, "at": at})
 		if err != nil {
@@ -72,7 +72,7 @@ WHERE conversation_id = @conversation AND digest = ANY(@digests) RETURNING diges
 				next[v.Kind]++
 				n = v.Kind.Prefix() + "_" + strconv.Itoa(next[v.Kind])
 			}
-			if _, err = tx.Exec(ctx, `INSERT INTO agent_hidden_values (conversation_id, name, kind, digest, value, created_at, seen_at)
+			if _, err = tx.Exec(ctx, `INSERT INTO agent.hidden_values (conversation_id, name, kind, digest, value, created_at, seen_at)
 VALUES (@conversation, @name, @kind, @digest, @value, @at, @at)`, pgx.StrictNamedArgs{
 				"conversation": conversation, "name": n, "kind": v.Kind, "digest": v.Digest, "value": v.Value, "at": at,
 			}); err != nil {
@@ -91,7 +91,7 @@ VALUES (@conversation, @name, @kind, @digest, @value, @at, @at)`, pgx.StrictName
 // memberNames are the names of the conversation's member secrets, which a
 // hidden value's name must not take.
 func memberNames(ctx context.Context, tx pgx.Tx, conversation uuid.UUID) (map[string]bool, error) {
-	rows, err := tx.Query(ctx, `SELECT name FROM agent_conversation_secrets WHERE conversation_id = @conversation`,
+	rows, err := tx.Query(ctx, `SELECT name FROM agent.conversation_secrets WHERE conversation_id = @conversation`,
 		pgx.StrictNamedArgs{"conversation": conversation})
 	if err != nil {
 		return nil, fmt.Errorf("select secret names: %w", err)
@@ -109,7 +109,7 @@ func memberNames(ctx context.Context, tx pgx.Tx, conversation uuid.UUID) (map[st
 
 // lastNumbers is each kind's highest number in the conversation's names.
 func lastNumbers(ctx context.Context, tx pgx.Tx, conversation uuid.UUID) (map[domain.PersonalKind]int, error) {
-	rows, err := tx.Query(ctx, `SELECT kind, name FROM agent_hidden_values WHERE conversation_id = @conversation`,
+	rows, err := tx.Query(ctx, `SELECT kind, name FROM agent.hidden_values WHERE conversation_id = @conversation`,
 		pgx.StrictNamedArgs{"conversation": conversation})
 	if err != nil {
 		return nil, fmt.Errorf("select hidden names: %w", err)
@@ -135,7 +135,7 @@ func scanHidden(r pgx.CollectableRow) (Hidden, error) {
 }
 
 func (g pgGuard) Hidden(ctx context.Context, conversation uuid.UUID) ([]Hidden, error) {
-	rows, err := g.db.Query(ctx, `SELECT `+hiddenColumns+` FROM agent_hidden_values
+	rows, err := g.db.Query(ctx, `SELECT `+hiddenColumns+` FROM agent.hidden_values
 WHERE conversation_id = @conversation AND value IS NOT NULL ORDER BY seen_at DESC, name`,
 		pgx.StrictNamedArgs{"conversation": conversation})
 	if err != nil {
@@ -149,7 +149,7 @@ WHERE conversation_id = @conversation AND value IS NOT NULL ORDER BY seen_at DES
 }
 
 func (g pgGuard) HiddenValue(ctx context.Context, conversation uuid.UUID, name string) (Hidden, error) {
-	rows, err := g.db.Query(ctx, `SELECT `+hiddenColumns+` FROM agent_hidden_values
+	rows, err := g.db.Query(ctx, `SELECT `+hiddenColumns+` FROM agent.hidden_values
 WHERE conversation_id = @conversation AND name = @name AND value IS NOT NULL`,
 		pgx.StrictNamedArgs{"conversation": conversation, "name": name})
 	if err != nil {
@@ -166,7 +166,7 @@ WHERE conversation_id = @conversation AND name = @name AND value IS NOT NULL`,
 }
 
 func (g pgGuard) CountHidden(ctx context.Context, from time.Time) (map[domain.PersonalKind]int, error) {
-	rows, err := g.db.Query(ctx, `SELECT kind, count(*) FROM agent_hidden_values WHERE created_at >= @from GROUP BY kind`,
+	rows, err := g.db.Query(ctx, `SELECT kind, count(*) FROM agent.hidden_values WHERE created_at >= @from GROUP BY kind`,
 		pgx.StrictNamedArgs{"from": from})
 	if err != nil {
 		return nil, fmt.Errorf("count hidden values: %w", err)
@@ -184,8 +184,8 @@ func (g pgGuard) CountHidden(ctx context.Context, from time.Time) (map[domain.Pe
 }
 
 func (g pgGuard) EraseHiddenBefore(ctx context.Context, before time.Time, limit int) (int, error) {
-	tag, err := g.db.Exec(ctx, `UPDATE agent_hidden_values SET digest = NULL, value = NULL
-WHERE (conversation_id, name) IN (SELECT conversation_id, name FROM agent_hidden_values
+	tag, err := g.db.Exec(ctx, `UPDATE agent.hidden_values SET digest = NULL, value = NULL
+WHERE (conversation_id, name) IN (SELECT conversation_id, name FROM agent.hidden_values
     WHERE seen_at < @before AND value IS NOT NULL LIMIT @limit)`, pgx.StrictNamedArgs{"before": before, "limit": limit})
 	if err != nil {
 		return 0, fmt.Errorf("erase old hidden values: %w", err)
@@ -194,8 +194,8 @@ WHERE (conversation_id, name) IN (SELECT conversation_id, name FROM agent_hidden
 }
 
 func (g pgGuard) EraseAccountHidden(ctx context.Context, account uuid.UUID) error {
-	if _, err := g.db.Exec(ctx, `UPDATE agent_hidden_values SET digest = NULL, value = NULL
-WHERE conversation_id IN (SELECT id FROM agent_conversations WHERE subject_kind = 'account' AND subject_id = @account)
+	if _, err := g.db.Exec(ctx, `UPDATE agent.hidden_values SET digest = NULL, value = NULL
+WHERE conversation_id IN (SELECT id FROM agent.agent_conversations WHERE subject_kind = 'account' AND subject_id = @account)
     AND value IS NOT NULL`, pgx.StrictNamedArgs{"account": account}); err != nil {
 		return fmt.Errorf("erase the account's hidden values: %w", err)
 	}
@@ -203,7 +203,7 @@ WHERE conversation_id IN (SELECT id FROM agent_conversations WHERE subject_kind 
 }
 
 func (g pgGuard) EraseHiddenDigests(ctx context.Context, digests [][]byte) error {
-	if _, err := g.db.Exec(ctx, `UPDATE agent_hidden_values SET digest = NULL, value = NULL WHERE digest = ANY(@digests)`,
+	if _, err := g.db.Exec(ctx, `UPDATE agent.hidden_values SET digest = NULL, value = NULL WHERE digest = ANY(@digests)`,
 		pgx.StrictNamedArgs{"digests": digests}); err != nil {
 		return fmt.Errorf("erase hidden values by digest: %w", err)
 	}
@@ -212,7 +212,7 @@ func (g pgGuard) EraseHiddenDigests(ctx context.Context, digests [][]byte) error
 
 func (g pgGuard) Guardrails(ctx context.Context) (Guardrails, bool, error) {
 	var x Guardrails
-	err := g.db.QueryRow(ctx, `SELECT hide_personal_data, updated_by, updated_at FROM agent_guardrails`).
+	err := g.db.QueryRow(ctx, `SELECT hide_personal_data, updated_by, updated_at FROM agent.guardrails`).
 		Scan(&x.HidePersonalData, &x.UpdatedBy, &x.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Guardrails{}, false, nil
@@ -225,7 +225,7 @@ func (g pgGuard) Guardrails(ctx context.Context) (Guardrails, bool, error) {
 
 func (g pgGuard) SetGuardrails(ctx context.Context, x Guardrails, e audit.Entry) error {
 	b := &pgx.Batch{}
-	b.Queue(`INSERT INTO agent_guardrails (singleton, hide_personal_data, updated_by, updated_at)
+	b.Queue(`INSERT INTO agent.guardrails (singleton, hide_personal_data, updated_by, updated_at)
 VALUES (TRUE, @hide, @by, @at)
 ON CONFLICT (singleton) DO UPDATE SET hide_personal_data = excluded.hide_personal_data,
     updated_by = excluded.updated_by, updated_at = excluded.updated_at`, pgx.StrictNamedArgs{

@@ -51,7 +51,7 @@ func collectReviews(rows pgx.Rows) ([]domain.Review, error) {
 }
 
 func (s pgReviews) Get(ctx context.Context, id uuid.UUID) (domain.Review, error) {
-	r, err := scanReview(s.db.QueryRow(ctx, `SELECT `+reviewColumns+` FROM reviews WHERE id = @id`, pgx.StrictNamedArgs{"id": id}))
+	r, err := scanReview(s.db.QueryRow(ctx, `SELECT `+reviewColumns+` FROM trust.reviews WHERE id = @id`, pgx.StrictNamedArgs{"id": id}))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Review{}, ErrNotFound
 	}
@@ -59,7 +59,7 @@ func (s pgReviews) Get(ctx context.Context, id uuid.UUID) (domain.Review, error)
 }
 
 func (s pgReviews) ByOrder(ctx context.Context, order uuid.UUID, role domain.Role) (domain.Review, error) {
-	r, err := scanReview(s.db.QueryRow(ctx, `SELECT `+reviewColumns+` FROM reviews WHERE order_id = @order AND role = @role`,
+	r, err := scanReview(s.db.QueryRow(ctx, `SELECT `+reviewColumns+` FROM trust.reviews WHERE order_id = @order AND role = @role`,
 		pgx.StrictNamedArgs{"order": order, "role": role}))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Review{}, ErrNotFound
@@ -68,7 +68,7 @@ func (s pgReviews) ByOrder(ctx context.Context, order uuid.UUID, role domain.Rol
 }
 
 func (s pgReviews) OfOrders(ctx context.Context, orders []uuid.UUID) ([]domain.Review, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+reviewColumns+` FROM reviews WHERE order_id = ANY(@orders)`,
+	rows, err := s.db.Query(ctx, `SELECT `+reviewColumns+` FROM trust.reviews WHERE order_id = ANY(@orders)`,
 		pgx.StrictNamedArgs{"orders": orders})
 	if err != nil {
 		return nil, fmt.Errorf("select reviews: %w", err)
@@ -83,7 +83,7 @@ func (s pgReviews) Insert(ctx context.Context, r domain.Review) error {
 		// One order's two reviews are written one at a time, so the second
 		// always sees the first.
 		postgres.QueueLock(b, "reviews", st.OrderID)
-		b.Queue(`SELECT EXISTS (SELECT 1 FROM reviews WHERE order_id = @order AND role <> @role)`,
+		b.Queue(`SELECT EXISTS (SELECT 1 FROM trust.reviews WHERE order_id = @order AND role <> @role)`,
 			pgx.StrictNamedArgs{"order": st.OrderID, "role": st.Role}).QueryRow(func(row pgx.Row) error {
 			var other bool
 			if err := row.Scan(&other); err != nil {
@@ -95,7 +95,7 @@ func (s pgReviews) Insert(ctx context.Context, r domain.Review) error {
 			}
 			return nil
 		})
-		b.Queue(`INSERT INTO reviews (id, order_id, role, reviewer_id, subject_id, listing_id, stars, body,
+		b.Queue(`INSERT INTO trust.reviews (id, order_id, role, reviewer_id, subject_id, listing_id, stars, body,
        tags, photos, visible_at, deleted_at, write_id, created_at, updated_at)
 VALUES (@id, @order, @role, @reviewer, @subject, @listing, @stars, @body, @tags, @photos, @visible_at, @deleted_at, @write_id,
         @created_at, @updated_at)
@@ -108,7 +108,7 @@ ON CONFLICT (order_id, role) DO NOTHING`, pgx.StrictNamedArgs{
 		}).Fn = postgres.ExecAs("insert review", ErrConflict)
 		// The reveal is a write to the other review: its new write ID fails a
 		// Save that read it hidden.
-		b.Queue(`UPDATE reviews SET visible_at = @at, write_id = @write_id
+		b.Queue(`UPDATE trust.reviews SET visible_at = @at, write_id = @write_id
 WHERE order_id = @order AND role <> @role AND visible_at > @at`,
 			pgx.StrictNamedArgs{"order": st.OrderID, "role": st.Role, "at": st.CreatedAt, "write_id": st.WriteID}).
 			Fn = postgres.ExecAs("reveal the other side's review", nil)
@@ -132,7 +132,7 @@ func (s pgReviews) Save(ctx context.Context, r *domain.Review, writeID uuid.UUID
 	}
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		b := &pgx.Batch{}
-		b.Queue(`UPDATE reviews
+		b.Queue(`UPDATE trust.reviews
 SET stars = @stars, body = @body, tags = @tags, photos = @photos, deleted_at = @deleted_at, updated_at = @updated_at, reply = @reply,
     replied_at = @replied_at, write_id = @write_id
 WHERE id = @id AND (write_id = @read_write_id OR write_id = @write_id)`, pgx.StrictNamedArgs{
@@ -142,7 +142,7 @@ WHERE id = @id AND (write_id = @read_write_id OR write_id = @write_id)`, pgx.Str
 		// A deleted review keeps no helpful marks; MarkHelpful's share lock
 		// on the row orders a racing mark before or after this.
 		if st.DeletedAt != nil {
-			b.Queue(`DELETE FROM review_helpful WHERE review_id = @id`, pgx.StrictNamedArgs{"id": st.ID}).
+			b.Queue(`DELETE FROM trust.review_helpful WHERE review_id = @id`, pgx.StrictNamedArgs{"id": st.ID}).
 				Fn = postgres.ExecAs("drop helpful marks", nil)
 		}
 		// A replied review never changes again, so a save with a reply is
@@ -164,7 +164,7 @@ WHERE id = @id AND (write_id = @read_write_id OR write_id = @write_id)`, pgx.Str
 }
 
 func (s pgReviews) OfSubject(ctx context.Context, subject uuid.UUID, role domain.Role, now time.Time, p page.Request) ([]domain.Review, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+reviewColumns+` FROM reviews
+	rows, err := s.db.Query(ctx, `SELECT `+reviewColumns+` FROM trust.reviews
 WHERE subject_id = @subject AND role = @role AND deleted_at IS NULL AND visible_at <= @now AND id < @before
 ORDER BY id DESC LIMIT @limit`,
 		pgx.StrictNamedArgs{"subject": subject, "role": role, "now": now, "before": p.Before(), "limit": p.Fetch()})
@@ -175,7 +175,7 @@ ORDER BY id DESC LIMIT @limit`,
 }
 
 func (s pgReviews) Summary(ctx context.Context, subject uuid.UUID, role domain.Role, now time.Time) (average float64, count int, err error) {
-	if err = s.db.QueryRow(ctx, `SELECT coalesce(avg(stars), 0)::float8, count(*) FROM reviews
+	if err = s.db.QueryRow(ctx, `SELECT coalesce(avg(stars), 0)::float8, count(*) FROM trust.reviews
 WHERE subject_id = @subject AND role = @role AND deleted_at IS NULL AND visible_at <= @now`,
 		pgx.StrictNamedArgs{"subject": subject, "role": role, "now": now}).Scan(&average, &count); err != nil {
 		return 0, 0, fmt.Errorf("summarize reviews: %w", err)
@@ -184,7 +184,7 @@ WHERE subject_id = @subject AND role = @role AND deleted_at IS NULL AND visible_
 }
 
 func (s pgReviews) TagCounts(ctx context.Context, subject uuid.UUID, role domain.Role, now time.Time) ([]TagCount, error) {
-	rows, err := s.db.Query(ctx, `SELECT tag, count(*) FROM reviews, unnest(tags) AS tag
+	rows, err := s.db.Query(ctx, `SELECT tag, count(*) FROM trust.reviews, unnest(tags) AS tag
 WHERE subject_id = @subject AND role = @role AND deleted_at IS NULL AND visible_at <= @now
 GROUP BY tag ORDER BY count(*) DESC, tag COLLATE "C"`,
 		pgx.StrictNamedArgs{"subject": subject, "role": role, "now": now})
@@ -220,17 +220,17 @@ func photosOf(st domain.ReviewState) []domain.Photo {
 	return st.Photos
 }
 
-func (s pgReviews) MarkHelpful(ctx context.Context, review, account uuid.UUID, at time.Time) error {
+func (s pgReviews) MarkHelpful(ctx context.Context, review, account uuid.UUID) error {
 	var found bool
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		b := &pgx.Batch{}
 		// The account's and the review's share locks order the mark against
 		// Erase and a delete in flight; it then sees the tombstone or deleted_at.
 		postgres.QueueLockLiving(b, account, accountdomain.ErrSessionRevoked)
-		b.Queue(`WITH r AS (SELECT id FROM reviews WHERE id = @review AND deleted_at IS NULL FOR SHARE),
-mark AS (INSERT INTO review_helpful (review_id, account_id, created_at) SELECT id, @account, @at FROM r
+		b.Queue(`WITH r AS (SELECT id FROM trust.reviews WHERE id = @review AND deleted_at IS NULL FOR SHARE),
+mark AS (INSERT INTO trust.review_helpful (review_id, account_id) SELECT id, @account FROM r
          ON CONFLICT (review_id, account_id) DO NOTHING)
-SELECT EXISTS (SELECT 1 FROM r)`, pgx.StrictNamedArgs{"review": review, "account": account, "at": at}).QueryRow(func(row pgx.Row) error {
+SELECT EXISTS (SELECT 1 FROM r)`, pgx.StrictNamedArgs{"review": review, "account": account}).QueryRow(func(row pgx.Row) error {
 			if scanErr := row.Scan(&found); scanErr != nil {
 				return fmt.Errorf("mark helpful: %w", scanErr)
 			}
@@ -251,7 +251,7 @@ SELECT EXISTS (SELECT 1 FROM r)`, pgx.StrictNamedArgs{"review": review, "account
 }
 
 func (s pgReviews) UnmarkAll(ctx context.Context, account uuid.UUID) error {
-	if _, err := s.db.Exec(ctx, `DELETE FROM review_helpful WHERE account_id = @account`,
+	if _, err := s.db.Exec(ctx, `DELETE FROM trust.review_helpful WHERE account_id = @account`,
 		pgx.StrictNamedArgs{"account": account}); err != nil {
 		return fmt.Errorf("unmark the account's helpful marks: %w", err)
 	}
@@ -259,7 +259,7 @@ func (s pgReviews) UnmarkAll(ctx context.Context, account uuid.UUID) error {
 }
 
 func (s pgReviews) UnmarkHelpful(ctx context.Context, review, account uuid.UUID) error {
-	if _, err := s.db.Exec(ctx, `DELETE FROM review_helpful WHERE review_id = @review AND account_id = @account`,
+	if _, err := s.db.Exec(ctx, `DELETE FROM trust.review_helpful WHERE review_id = @review AND account_id = @account`,
 		pgx.StrictNamedArgs{"review": review, "account": account}); err != nil {
 		return fmt.Errorf("unmark helpful: %w", err)
 	}
@@ -267,7 +267,7 @@ func (s pgReviews) UnmarkHelpful(ctx context.Context, review, account uuid.UUID)
 }
 
 func (s pgReviews) Helpful(ctx context.Context, reviews []uuid.UUID, viewer *uuid.UUID) (map[uuid.UUID]HelpfulMarks, error) {
-	rows, err := s.db.Query(ctx, `SELECT review_id, count(*), coalesce(bool_or(account_id = @viewer), false) FROM review_helpful
+	rows, err := s.db.Query(ctx, `SELECT review_id, count(*), coalesce(bool_or(account_id = @viewer), false) FROM trust.review_helpful
 WHERE review_id = ANY(@reviews) GROUP BY review_id`, pgx.StrictNamedArgs{"reviews": reviews, "viewer": viewer})
 	if err != nil {
 		return nil, fmt.Errorf("count helpful marks: %w", err)
@@ -287,5 +287,5 @@ WHERE review_id = ANY(@reviews) GROUP BY review_id`, pgx.StrictNamedArgs{"review
 }
 
 func (s pgReviews) CountByRole(ctx context.Context) (map[domain.Role]int, error) {
-	return postgres.Counts[domain.Role](s.db.Query(ctx, `SELECT role, count(*) FROM reviews WHERE deleted_at IS NULL GROUP BY role`))
+	return postgres.Counts[domain.Role](s.db.Query(ctx, `SELECT role, count(*) FROM trust.reviews WHERE deleted_at IS NULL GROUP BY role`))
 }

@@ -118,17 +118,17 @@ func connectorsOn(t *testing.T, srv *httptest.Server) (*Agent, *pgxpool.Pool, au
 		args pgx.StrictNamedArgs
 	}{
 		{
-			`INSERT INTO console_members (id, email, display_name, console_role, status, password_hash, must_change_password,
+			`INSERT INTO console.members (id, email, display_name, console_role, status, password_hash, must_change_password,
     credentials_version, totp_last_step, created_at, updated_at, write_id)
 VALUES (@m, @email, 'Minh', 'admin', 'active', 'x', false, 1, 0, @at, @at, @m)`,
 			pgx.StrictNamedArgs{"m": admin.MemberID, "email": admin.MemberID.String() + "@console.test", "at": connectorsNow},
 		},
 		{
-			`INSERT INTO agent_conversations (id, member_id, created_at, updated_at, last_activity_at) VALUES (@c, @m, @at, @at, @at)`,
+			`INSERT INTO agent.agent_conversations (id, member_id, created_at, last_activity_at) VALUES (@c, @m, @at, @at)`,
 			pgx.StrictNamedArgs{"c": turn.ConversationID, "m": admin.MemberID, "at": connectorsNow},
 		},
 		{
-			`INSERT INTO agent_turns (id, conversation_id, member_id, agent_id, agent_name, model, capabilities, member_role, status,
+			`INSERT INTO agent.turns (id, conversation_id, member_id, agent_id, agent_name, model, capabilities, member_role, status,
     started_at, run_started_at, deadline_at)
 VALUES (@t, @c, @m, @a, 'Console assistant', 'm', '{}', 'admin', 'succeeded', @at, @at, @at)`,
 			pgx.StrictNamedArgs{"t": turn.ID, "c": turn.ConversationID, "m": admin.MemberID, "a": domain.ConsoleAssistant, "at": connectorsNow},
@@ -231,7 +231,7 @@ func TestConnectorSettings(t *testing.T) {
 	if err != nil || down.Status != domain.ConnectorFailed || down.Error == "" || len(down.Tools) != 0 {
 		t.Fatalf("a server that cannot be reached %+v %v", down, err)
 	}
-	rows, err := db.Query(ctx, `SELECT action_kind FROM console_actions WHERE action_kind LIKE 'ai.connector_%' ORDER BY id`)
+	rows, err := db.Query(ctx, `SELECT action_kind FROM platform.console_actions WHERE action_kind LIKE 'ai.connector_%' ORDER BY id`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,7 +279,7 @@ func TestConnectorBackgroundTools(t *testing.T) {
 		t.Fatalf("the turn's background tools %v", got)
 	}
 	// A turn runs in the background only a tool listed read-only.
-	if _, err = db.Exec(ctx, `UPDATE agent_connectors SET tools_background = '{close_ticket,find_ticket}', updated_at = updated_at + interval '1 second'
+	if _, err = db.Exec(ctx, `UPDATE agent.connectors SET tools_background = '{close_ticket,find_ticket}', updated_at = updated_at + interval '1 second'
 WHERE id = @id`, pgx.StrictNamedArgs{"id": c.ID}); err != nil {
 		t.Fatal(err)
 	}
@@ -287,7 +287,7 @@ WHERE id = @id`, pgx.StrictNamedArgs{"id": c.ID}); err != nil {
 		t.Fatalf("the turn's background tools with a change among them %v", got)
 	}
 	var details string
-	if err = db.QueryRow(ctx, `SELECT details->>'tools_background' FROM console_actions
+	if err = db.QueryRow(ctx, `SELECT details->>'tools_background' FROM platform.console_actions
 WHERE action_kind = 'ai.connector_update' ORDER BY id DESC LIMIT 1`).Scan(&details); err != nil || details != `["find_ticket"]` {
 		t.Fatalf("the change's details %q %v", details, err)
 	}
@@ -521,7 +521,7 @@ func TestConnectorApprovalClaims(t *testing.T) {
 	}
 	claim := func(id uuid.UUID, ago time.Duration) {
 		t.Helper()
-		if _, execErr := db.Exec(ctx, `UPDATE agent_approvals SET claimed_by = @m, claimed_at = @at WHERE id = @id`,
+		if _, execErr := db.Exec(ctx, `UPDATE agent.approvals SET claimed_by = @m, claimed_at = @at WHERE id = @id`,
 			pgx.StrictNamedArgs{"id": id, "m": admin.MemberID, "at": connectorsNow.Add(-ago)}); execErr != nil {
 			t.Fatal(execErr)
 		}

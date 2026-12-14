@@ -16,11 +16,11 @@ func TestAccountChatCleanup(t *testing.T) {
 	ctx := context.Background()
 	db := pgtest.New(t)
 	for table, column := range map[string]string{
-		"credentials": "password_hash", "console_dashboard_sessions": "expires_at", "feedback": "replied_by",
+		"account.credentials": "password_hash", "console.dashboard_sessions": "expires_at", "feedback.feedback": "replied_by",
 	} {
 		var n int
 		if err := db.QueryRow(ctx, `SELECT count(*) FROM information_schema.columns
-WHERE table_schema = 'public' AND table_name = @table AND column_name = @column`,
+WHERE table_schema || '.' || table_name = @table AND column_name = @column`,
 			pgx.StrictNamedArgs{"table": table, "column": column}).Scan(&n); err != nil || n != 0 {
 			t.Errorf("%s.%s: %d %v", table, column, n, err)
 		}
@@ -32,7 +32,7 @@ WHERE table_schema = 'public' AND table_name = @table AND column_name = @column`
 		"reply_samples_answered": true, "notifications_bumped": true,
 	} {
 		var got bool
-		if err := db.QueryRow(ctx, `SELECT to_regclass(@index) IS NOT NULL`,
+		if err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_indexes WHERE indexname = @index)`,
 			pgx.StrictNamedArgs{"index": index}).Scan(&got); err != nil || got != want {
 			t.Errorf("%s: %v %v, want %v", index, got, err, want)
 		}

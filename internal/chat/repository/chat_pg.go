@@ -70,7 +70,7 @@ func scanMessage(row pgx.CollectableRow) (domain.Message, error) {
 }
 
 // conversationRow selects the conversation that @id names.
-const conversationRow = `SELECT id, account_a, account_b, kind, created_at FROM conversations WHERE id = @id`
+const conversationRow = `SELECT id, account_a, account_b, kind, created_at FROM chat.conversations WHERE id = @id`
 
 // scanConversation scans a conversationRow into c.
 func scanConversation(row pgx.Row, c *domain.Conversation) error {
@@ -86,14 +86,14 @@ func (s pgChats) OpenPair(ctx context.Context, c domain.Conversation) (domain.Co
 	var out domain.Conversation
 	pair := pgx.StrictNamedArgs{"a": c.AccountA, "b": c.AccountB}
 	b := &pgx.Batch{}
-	b.Queue(`INSERT INTO conversations (id, account_a, account_b, kind, created_at)
+	b.Queue(`INSERT INTO chat.conversations (id, account_a, account_b, kind, created_at)
 VALUES (@id, @a, @b, 'pair', @at) ON CONFLICT (account_a, account_b) WHERE kind = 'pair' DO NOTHING`,
 		pgx.StrictNamedArgs{"id": c.ID, "a": c.AccountA, "b": c.AccountB, "at": c.CreatedAt})
-	b.Queue(`INSERT INTO conversation_members (conversation_id, account_id)
-SELECT c.id, m FROM conversations c CROSS JOIN unnest(ARRAY[c.account_a, c.account_b]) m
+	b.Queue(`INSERT INTO chat.conversation_members (conversation_id, account_id)
+SELECT c.id, m FROM chat.conversations c CROSS JOIN unnest(ARRAY[c.account_a, c.account_b]) m
 WHERE c.account_a = @a AND c.account_b = @b AND c.kind = 'pair'
 ON CONFLICT DO NOTHING`, pair)
-	b.Queue(`SELECT id, account_a, account_b, kind, created_at FROM conversations
+	b.Queue(`SELECT id, account_a, account_b, kind, created_at FROM chat.conversations
 WHERE account_a = @a AND account_b = @b AND kind = 'pair'`, pair).QueryRow(func(row pgx.Row) error {
 		return scanConversation(row, &out)
 	})
@@ -107,8 +107,8 @@ func (s pgChats) DropPair(ctx context.Context, id uuid.UUID) error {
 	// The foreign keys of messages, deals, reports and tickets keep a
 	// conversation in use, and the batch's rollback restores its members.
 	b := &pgx.Batch{}
-	b.Queue(`DELETE FROM conversation_members WHERE conversation_id = @id`, pgx.StrictNamedArgs{"id": id})
-	b.Queue(`DELETE FROM conversations WHERE id = @id AND kind = 'pair'`, pgx.StrictNamedArgs{"id": id})
+	b.Queue(`DELETE FROM chat.conversation_members WHERE conversation_id = @id`, pgx.StrictNamedArgs{"id": id})
+	b.Queue(`DELETE FROM chat.conversations WHERE id = @id AND kind = 'pair'`, pgx.StrictNamedArgs{"id": id})
 	err := s.db.SendBatch(ctx, b).Close()
 	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23503" {
 		return nil
@@ -130,7 +130,7 @@ func (s pgChats) Get(ctx context.Context, id uuid.UUID) (domain.Conversation, er
 
 func (s pgChats) FindPair(ctx context.Context, one, other uuid.UUID) (domain.Conversation, error) {
 	var c domain.Conversation
-	err := s.db.QueryRow(ctx, `SELECT id, account_a, account_b, kind, created_at FROM conversations
+	err := s.db.QueryRow(ctx, `SELECT id, account_a, account_b, kind, created_at FROM chat.conversations
 WHERE account_a = LEAST(@one::uuid, @other::uuid) AND account_b = GREATEST(@one::uuid, @other::uuid) AND kind = 'pair'`,
 		pgx.StrictNamedArgs{"one": one, "other": other}).Scan(&c.ID, &c.AccountA, &c.AccountB, &c.Kind, &c.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -149,23 +149,23 @@ WHERE account_a = LEAST(@one::uuid, @other::uuid) AND account_b = GREATEST(@one:
 // deal's move, leaves both boxes as they are.
 const moveLast = `
 WITH moved AS (
-    UPDATE conversations
+    UPDATE chat.conversations
     SET last_message_id = @id, last_message_at = @at
     WHERE id = @conversation AND (last_message_id IS NULL OR last_message_id < @id)
     RETURNING id)
-UPDATE conversation_members SET archived_at = NULL,
+UPDATE chat.conversation_members SET archived_at = NULL,
     ignored_at = CASE WHEN account_id = @sender THEN NULL ELSE ignored_at END
 WHERE conversation_id IN (SELECT id FROM moved)`
 
 const moveLastQuiet = `
-UPDATE conversations
+UPDATE chat.conversations
 SET last_message_id = @id, last_message_at = @at
 WHERE id = @conversation AND (last_message_id IS NULL OR last_message_id < @id)`
 
 // queueMembers queues into b the read of m's conversation's members into
 // accounts, beside the statement that writes m.
 func queueMembers(b *pgx.Batch, m domain.Message, accounts *[]uuid.UUID) {
-	b.Queue(`SELECT array_agg(account_id) FROM conversation_members WHERE conversation_id = @id`,
+	b.Queue(`SELECT array_agg(account_id) FROM chat.conversation_members WHERE conversation_id = @id`,
 		pgx.StrictNamedArgs{"id": m.ConversationID()}).QueryRow(func(row pgx.Row) error {
 		if err := row.Scan(accounts); err != nil {
 			return fmt.Errorf("read members: %w", err)
@@ -226,7 +226,7 @@ func (s pgChats) AddMessage(ctx context.Context, m domain.Message, key uuid.UUID
 	)
 	b := &pgx.Batch{}
 	// The ID or the sender's key held already is the row a retry made.
-	b.Queue(`INSERT INTO messages (id, conversation_id, sender_id, body, photos, listing_id, reply_to,
+	b.Queue(`INSERT INTO chat.messages (id, conversation_id, sender_id, body, photos, listing_id, reply_to,
                       status, failure, created_at, deal_id, move_kind, move_by, move_amount, request_key)
 VALUES (@id, @conversation, @sender, @body, @photos, @listing, @reply_to, @status, NULL, @at, @deal, @move_kind,
         @move_by, @move_amount, @request_key)
@@ -234,7 +234,7 @@ ON CONFLICT DO NOTHING`, a).Exec(func(t pgconn.CommandTag) error {
 		added = t.RowsAffected() > 0
 		return nil
 	})
-	b.Queue(`SELECT id FROM messages WHERE id = @id OR (sender_id = @sender AND request_key = @key)`,
+	b.Queue(`SELECT id FROM chat.messages WHERE id = @id OR (sender_id = @sender AND request_key = @key)`,
 		pgx.StrictNamedArgs{"id": st.ID, "sender": st.SenderID, "key": a["request_key"]}).QueryRow(func(row pgx.Row) error {
 		if err := row.Scan(&id); err != nil {
 			return fmt.Errorf("read the message: %w", err)
@@ -258,7 +258,7 @@ ON CONFLICT DO NOTHING`, a).Exec(func(t pgconn.CommandTag) error {
 }
 
 func (s pgChats) MessageByKey(ctx context.Context, sender, key uuid.UUID) (domain.Message, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+messageColumns+` FROM messages m WHERE m.sender_id = @sender AND m.request_key = @key`,
+	rows, err := s.db.Query(ctx, `SELECT `+messageColumns+` FROM chat.messages m WHERE m.sender_id = @sender AND m.request_key = @key`,
 		pgx.StrictNamedArgs{"sender": sender, "key": key})
 	if err != nil {
 		return domain.Message{}, fmt.Errorf("select message: %w", err)
@@ -282,14 +282,14 @@ func photosOf(st domain.MessageState) []domain.Photo {
 }
 
 func (s pgChats) DeleteMessage(ctx context.Context, id uuid.UUID) error {
-	if _, err := s.db.Exec(ctx, `DELETE FROM messages WHERE id = @id`, pgx.StrictNamedArgs{"id": id}); err != nil {
+	if _, err := s.db.Exec(ctx, `DELETE FROM chat.messages WHERE id = @id`, pgx.StrictNamedArgs{"id": id}); err != nil {
 		return fmt.Errorf("delete message: %w", err)
 	}
 	return nil
 }
 
 func (s pgChats) GetMessage(ctx context.Context, id uuid.UUID) (domain.Message, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+messageColumns+` FROM messages m WHERE m.id = @id`, pgx.StrictNamedArgs{"id": id})
+	rows, err := s.db.Query(ctx, `SELECT `+messageColumns+` FROM chat.messages m WHERE m.id = @id`, pgx.StrictNamedArgs{"id": id})
 	if err != nil {
 		return domain.Message{}, fmt.Errorf("select message: %w", err)
 	}
@@ -308,7 +308,7 @@ func (s pgChats) GetMessages(ctx context.Context, ids []uuid.UUID) (map[uuid.UUI
 	if len(ids) == 0 {
 		return out, nil
 	}
-	rows, err := s.db.Query(ctx, `SELECT `+messageColumns+` FROM messages m WHERE m.id = ANY(@ids)`, pgx.StrictNamedArgs{"ids": ids})
+	rows, err := s.db.Query(ctx, `SELECT `+messageColumns+` FROM chat.messages m WHERE m.id = ANY(@ids)`, pgx.StrictNamedArgs{"ids": ids})
 	if err != nil {
 		return nil, fmt.Errorf("select messages: %w", err)
 	}
@@ -332,7 +332,7 @@ func (s pgChats) SaveMessage(ctx context.Context, m domain.Message) error {
 	b := &pgx.Batch{}
 	// Only a processing message moves on; a message already published,
 	// failed or gone aborts before its follow-up writes.
-	b.Queue(`UPDATE messages SET photos = @photos, status = @status, failure = @failure
+	b.Queue(`UPDATE chat.messages SET photos = @photos, status = @status, failure = @failure
 WHERE id = @id AND status = 'processing'`,
 		pgx.StrictNamedArgs{"id": st.ID, "photos": photosOf(st), "status": st.Status, "failure": failure}).Fn = postgres.ExecAs("update message", ErrNotFound)
 	queueMembers(b, m, &accounts)
@@ -352,7 +352,7 @@ WHERE id = @id AND status = 'processing'`,
 }
 
 func (s pgChats) Members(ctx context.Context, conversation uuid.UUID) (map[uuid.UUID]domain.Member, error) {
-	rows, err := s.db.Query(ctx, `SELECT account_id, archived_at, ignored_at, last_read_message_id FROM conversation_members
+	rows, err := s.db.Query(ctx, `SELECT account_id, archived_at, ignored_at, last_read_message_id FROM chat.conversation_members
 WHERE conversation_id = @conversation`, pgx.StrictNamedArgs{"conversation": conversation})
 	if err != nil {
 		return nil, fmt.Errorf("select members: %w", err)
@@ -378,7 +378,7 @@ WHERE conversation_id = @conversation`, pgx.StrictNamedArgs{"conversation": conv
 func (s pgChats) MarkRead(ctx context.Context, conversation, account, message, other uuid.UUID) error {
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var moved, cleared bool
-		err := tx.QueryRow(ctx, `UPDATE conversation_members
+		err := tx.QueryRow(ctx, `UPDATE chat.conversation_members
 SET last_read_message_id = CASE
         WHEN last_read_message_id IS NULL OR last_read_message_id < @message THEN @message
         ELSE last_read_message_id END,
@@ -417,7 +417,7 @@ RETURNING old.last_read_message_id IS DISTINCT FROM new.last_read_message_id, ol
 
 func (s pgChats) MarkUnread(ctx context.Context, conversation, account uuid.UUID) error {
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE conversation_members SET marked_unread = true
+		tag, err := tx.Exec(ctx, `UPDATE chat.conversation_members SET marked_unread = true
 WHERE conversation_id = @conversation AND account_id = @account AND NOT marked_unread`,
 			pgx.StrictNamedArgs{"conversation": conversation, "account": account})
 		if err != nil {
@@ -440,7 +440,7 @@ WHERE conversation_id = @conversation AND account_id = @account AND NOT marked_u
 }
 
 func (s pgChats) SetArchived(ctx context.Context, conversation, account uuid.UUID, at *time.Time) error {
-	if _, err := s.db.Exec(ctx, `UPDATE conversation_members SET archived_at = @at
+	if _, err := s.db.Exec(ctx, `UPDATE chat.conversation_members SET archived_at = @at
 WHERE conversation_id = @conversation AND account_id = @account`,
 		pgx.StrictNamedArgs{"at": at, "conversation": conversation, "account": account}); err != nil {
 		return fmt.Errorf("set archived: %w", err)
@@ -449,7 +449,7 @@ WHERE conversation_id = @conversation AND account_id = @account`,
 }
 
 func (s pgChats) SetIgnored(ctx context.Context, conversation, account uuid.UUID, at *time.Time) error {
-	if _, err := s.db.Exec(ctx, `UPDATE conversation_members SET ignored_at = @at
+	if _, err := s.db.Exec(ctx, `UPDATE chat.conversation_members SET ignored_at = @at
 WHERE conversation_id = @conversation AND account_id = @account`,
 		pgx.StrictNamedArgs{"at": at, "conversation": conversation, "account": account}); err != nil {
 		return fmt.Errorf("set ignored: %w", err)
@@ -458,7 +458,7 @@ WHERE conversation_id = @conversation AND account_id = @account`,
 }
 
 func (s pgChats) Messages(ctx context.Context, conversation, viewer uuid.UUID, p page.Request) ([]domain.Message, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+messageColumns+` FROM messages m
+	rows, err := s.db.Query(ctx, `SELECT `+messageColumns+` FROM chat.messages m
 WHERE m.conversation_id = @conversation AND (m.status = 'sent' OR m.sender_id = @viewer) AND m.id < @before
 ORDER BY m.id DESC LIMIT @limit`, pgx.StrictNamedArgs{
 		"conversation": conversation, "viewer": viewer, "before": p.Before(), "limit": p.Fetch(),
@@ -477,7 +477,7 @@ func (s pgChats) Window(ctx context.Context, conversation, upTo uuid.UUID, n int
 	if upTo == (uuid.UUID{}) {
 		upTo = uuid.Max()
 	}
-	rows, err := s.db.Query(ctx, `SELECT `+messageColumns+` FROM messages m
+	rows, err := s.db.Query(ctx, `SELECT `+messageColumns+` FROM chat.messages m
 WHERE m.conversation_id = @conversation AND m.status = 'sent' AND m.body <> '' AND m.id <= @up_to
 ORDER BY m.id DESC LIMIT @limit`, pgx.StrictNamedArgs{"conversation": conversation, "up_to": upTo, "limit": n})
 	if err != nil {
@@ -503,7 +503,7 @@ cm.account_id = @viewer AND c.kind = 'pair' AND c.last_message_id IS NOT NULL
 // notBlocked holds for a conversation c of the viewer's when the viewer
 // does not block its other member.
 const notBlocked = `NOT EXISTS (
-      SELECT 1 FROM account_blocks b
+      SELECT 1 FROM account.block_pairs b
       WHERE b.blocker_id = @viewer
         AND b.blocked_id = CASE WHEN c.account_a = @viewer THEN c.account_b ELSE c.account_a END
   )`
@@ -512,7 +512,7 @@ const notBlocked = `NOT EXISTS (
 // after marker last_read, as a range on messages_conversation.
 const unreadAfter = `
 CROSS JOIN LATERAL (
-    SELECT count(*) AS n FROM messages u
+    SELECT count(*) AS n FROM chat.messages u
     WHERE u.conversation_id = c.id
       AND u.id > coalesce(last_read, '00000000-0000-0000-0000-000000000000'::uuid)
       AND u.status = 'sent' AND u.sender_id <> @viewer
@@ -529,17 +529,17 @@ const selectInbox = `
 SELECT ` + messageColumns + `, c.id, c.account_a, c.account_b, c.kind, c.created_at, ` + rowUnread + `
 FROM (
     SELECT c.id, cm.last_read_message_id AS last_read, cm.marked_unread AS marked
-    FROM conversation_members cm JOIN conversations c ON c.id = cm.conversation_id
+    FROM chat.conversation_members cm JOIN chat.conversations c ON c.id = cm.conversation_id
     WHERE ` + listed + ` AND c.last_message_id < @before
     ORDER BY c.last_message_id DESC LIMIT @limit
 ) page
-JOIN conversations c ON c.id = page.id
-JOIN messages m ON m.id = c.last_message_id` + unreadAfter + `
+JOIN chat.conversations c ON c.id = page.id
+JOIN chat.messages m ON m.id = c.last_message_id` + unreadAfter + `
 ORDER BY c.last_message_id DESC`
 
 const countUnread = `
 SELECT coalesce(sum(` + rowUnread + `), 0)
-FROM conversation_members cm JOIN conversations c ON c.id = cm.conversation_id
+FROM chat.conversation_members cm JOIN chat.conversations c ON c.id = cm.conversation_id
 CROSS JOIN LATERAL (SELECT cm.last_read_message_id, cm.marked_unread) marker (last_read, marked)` + unreadAfter + `
 WHERE ` + listed
 
@@ -547,7 +547,7 @@ WHERE ` + listed
 // chats.
 const countSupportUnread = `
 SELECT coalesce(sum(` + rowUnread + `), 0)
-FROM conversation_members cm JOIN conversations c ON c.id = cm.conversation_id
+FROM chat.conversation_members cm JOIN chat.conversations c ON c.id = cm.conversation_id
 CROSS JOIN LATERAL (SELECT cm.last_read_message_id, cm.marked_unread) marker (last_read, marked)` + unreadAfter + `
 WHERE cm.account_id = @viewer AND c.kind = 'support' AND c.last_message_id IS NOT NULL`
 
@@ -555,18 +555,18 @@ WHERE cm.account_id = @viewer AND c.kind = 'support' AND c.last_message_id IS NO
 // viewer's conversations among @ids that has a message.
 const selectThreads = `
 SELECT ` + messageColumns + `, c.id, ` + rowUnread + `
-FROM conversation_members cm JOIN conversations c ON c.id = cm.conversation_id
-JOIN messages m ON m.id = c.last_message_id
+FROM chat.conversation_members cm JOIN chat.conversations c ON c.id = cm.conversation_id
+JOIN chat.messages m ON m.id = c.last_message_id
 CROSS JOIN LATERAL (SELECT cm.last_read_message_id, cm.marked_unread) marker (last_read, marked)` + unreadAfter + `
 WHERE cm.account_id = @viewer AND c.id = ANY(@ids)`
 
 func (s pgChats) OpenSupport(ctx context.Context, c domain.Conversation) (domain.Conversation, error) {
 	var out domain.Conversation
 	b := &pgx.Batch{}
-	b.Queue(`INSERT INTO conversations (id, account_a, account_b, kind, created_at)
+	b.Queue(`INSERT INTO chat.conversations (id, account_a, account_b, kind, created_at)
 VALUES (@id, @a, @b, 'support', @at) ON CONFLICT (id) DO NOTHING`,
 		pgx.StrictNamedArgs{"id": c.ID, "a": c.AccountA, "b": c.AccountB, "at": c.CreatedAt})
-	b.Queue(`INSERT INTO conversation_members (conversation_id, account_id)
+	b.Queue(`INSERT INTO chat.conversation_members (conversation_id, account_id)
 VALUES (@id, @a), (@id, @b) ON CONFLICT DO NOTHING`, pgx.StrictNamedArgs{"id": c.ID, "a": c.AccountA, "b": c.AccountB})
 	b.Queue(conversationRow, pgx.StrictNamedArgs{"id": c.ID}).QueryRow(func(row pgx.Row) error {
 		return scanConversation(row, &out)
@@ -580,9 +580,9 @@ VALUES (@id, @a), (@id, @b) ON CONFLICT DO NOTHING`, pgx.StrictNamedArgs{"id": c
 func (s pgChats) DropSupport(ctx context.Context, id uuid.UUID) error {
 	// As DropPair: a referring row keeps the chat, and the rollback its members.
 	b := &pgx.Batch{}
-	b.Queue(`DELETE FROM conversation_members m USING conversations c
+	b.Queue(`DELETE FROM chat.conversation_members m USING chat.conversations c
 WHERE m.conversation_id = @id AND c.id = @id AND c.kind = 'support'`, pgx.StrictNamedArgs{"id": id})
-	b.Queue(`DELETE FROM conversations WHERE id = @id AND kind = 'support'`, pgx.StrictNamedArgs{"id": id})
+	b.Queue(`DELETE FROM chat.conversations WHERE id = @id AND kind = 'support'`, pgx.StrictNamedArgs{"id": id})
 	err := s.db.SendBatch(ctx, b).Close()
 	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23503" {
 		return nil
@@ -605,7 +605,7 @@ func (s pgChats) SupportUnread(ctx context.Context, viewer uuid.UUID) (int, erro
 // ids, which Threads has already limited to the viewer's.
 const selectFirsts = `
 SELECT DISTINCT ON (m.conversation_id) ` + messageColumns + `
-FROM messages m WHERE m.conversation_id = ANY(@ids) AND m.status = 'sent'
+FROM chat.messages m WHERE m.conversation_id = ANY(@ids) AND m.status = 'sent'
 ORDER BY m.conversation_id, m.id`
 
 func (s pgChats) Threads(ctx context.Context, viewer uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]ThreadRow, error) {
@@ -696,5 +696,5 @@ func (s pgChats) Unread(ctx context.Context, viewer uuid.UUID) (int, error) {
 }
 
 func (s pgChats) CountByKind(ctx context.Context) (map[domain.ConversationKind]int, error) {
-	return postgres.Counts[domain.ConversationKind](s.db.Query(ctx, `SELECT kind, count(*) FROM conversations GROUP BY kind`))
+	return postgres.Counts[domain.ConversationKind](s.db.Query(ctx, `SELECT kind, count(*) FROM chat.conversations GROUP BY kind`))
 }

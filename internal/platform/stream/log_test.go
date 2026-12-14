@@ -188,7 +188,7 @@ func TestSinceResets(t *testing.T) {
 	if p := since(t, db, a, 9, 10); !p.Reset || p.Seq != 3 || p.Updates == nil || len(p.Updates) != 0 {
 		t.Fatalf("ahead: %+v", p)
 	}
-	if _, err := db.Exec(ctx, `UPDATE account_updates SET created_at = now() - interval '31 days' WHERE account_id = @a AND seq = 1`,
+	if _, err := db.Exec(ctx, `UPDATE platform.account_updates SET created_at = now() - interval '31 days' WHERE account_id = @a AND seq = 1`,
 		pgx.StrictNamedArgs{"a": a}); err != nil {
 		t.Fatal(err)
 	}

@@ -32,7 +32,7 @@ func TestShipmentLost(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = db.Exec(ctx, `UPDATE orders SET shipment_status = 'lost' WHERE id = @id`, pgx.NamedArgs{"id": id})
+		_, err = db.Exec(ctx, `UPDATE deal.orders SET shipment_status = 'lost' WHERE id = @id`, pgx.NamedArgs{"id": id})
 		if (c.want == "" && err != nil) || (c.want != "" && !broke(err, c.want)) {
 			t.Errorf("%s: %v, want %q", name, err, c.want)
 		}

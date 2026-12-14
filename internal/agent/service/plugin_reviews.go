@@ -304,7 +304,7 @@ func (s *Agent) DiscardPluginReview(ctx context.Context, _ authn.ConsoleMember, 
 // and keeps it for review. Nothing is on until an admin installs it.
 //
 // UC-MOD-12.
-func (s *Agent) ReviewPlugin(ctx context.Context, caller authn.ConsoleMember, in NewPluginReview) (PluginReviewView, error) {
+func (s *Agent) ReviewPlugin(ctx context.Context, in NewPluginReview) (PluginReviewView, error) {
 	m, err := s.marketplaceOf(ctx, in.MarketplaceID)
 	if err != nil {
 		return PluginReviewView{}, err
@@ -341,7 +341,7 @@ func (s *Agent) ReviewPlugin(ctx context.Context, caller authn.ConsoleMember, in
 		Kind: repository.OriginMarketplace, MarketplaceID: &marketplace, Marketplace: m.Repo, Repo: e.Source.Repo,
 		Path: e.Source.Path, SHA: e.Source.SHA,
 	}
-	return s.keepReview(ctx, caller, root, filepath.Join(dir, "work"), origin, files, size, links)
+	return s.keepReview(ctx, root, filepath.Join(dir, "work"), origin, files, size, links)
 }
 
 // pluginLimits are what an uploaded plugin may unpack to.
@@ -353,7 +353,7 @@ var pluginLimits = unpackLimits{
 // it for review, as ReviewPlugin does.
 //
 // UC-MOD-12.
-func (s *Agent) UploadPlugin(ctx context.Context, caller authn.ConsoleMember, file string, body io.Reader) (PluginReviewView, error) {
+func (s *Agent) UploadPlugin(ctx context.Context, file string, body io.Reader) (PluginReviewView, error) {
 	if !strings.EqualFold(path.Ext(file), ".zip") {
 		return PluginReviewView{}, domain.ErrPluginInvalid.WithReason("upload the plugin's folder as a zip")
 	}
@@ -378,13 +378,13 @@ func (s *Agent) UploadPlugin(ctx context.Context, caller authn.ConsoleMember, fi
 		root = top
 	}
 	origin := repository.PluginOrigin{Kind: repository.OriginUpload, File: file}
-	return s.keepReview(ctx, caller, root, filepath.Join(dir, "work"), origin, files, size, nil)
+	return s.keepReview(ctx, root, filepath.Join(dir, "work"), origin, files, size, nil)
 }
 
 // keepReview reads the plugin in root, packs it, keeps the bundle in the
 // object store and the plugin for review. links are the links left out of
 // its files, which the review lists as left out.
-func (s *Agent) keepReview(ctx context.Context, caller authn.ConsoleMember, root, work string, origin repository.PluginOrigin,
+func (s *Agent) keepReview(ctx context.Context, root, work string, origin repository.PluginOrigin,
 	files int, size int64, links []string,
 ) (PluginReviewView, error) {
 	p, err := plugin.Read(ctx, root, work)
@@ -415,7 +415,7 @@ func (s *Agent) keepReview(ctx context.Context, caller authn.ConsoleMember, root
 	now := s.d.Now().UTC().Truncate(time.Microsecond)
 	n := int64(bundle.Len())
 	// The row first, so a sweep spares the object while the review is kept.
-	if err = s.d.Plugins.KeepBundle(ctx, repository.SkillBundle{Digest: digest, SizeBytes: n, At: now}); err != nil {
+	if err = s.d.Plugins.KeepBundle(ctx, repository.SkillBundle{Digest: digest, At: now}); err != nil {
 		return PluginReviewView{}, fmt.Errorf("keep the plugin's bundle: %w", err)
 	}
 	if err = s.d.Objects.Put(ctx, pluginKey(digest), "application/zstd", &bundle, n); err != nil {
@@ -423,7 +423,7 @@ func (s *Agent) keepReview(ctx context.Context, caller authn.ConsoleMember, root
 	}
 	r := repository.PluginReview{
 		ID: uuid.NewV7(), Name: p.Name, Version: p.Version, Description: p.Description, Digest: digest, SizeBytes: size,
-		FileCount: files, Plugin: p, Origin: origin, CreatedBy: caller.MemberID, CreatedAt: now,
+		FileCount: files, Plugin: p, Origin: origin, CreatedAt: now,
 	}
 	if err = s.d.Plugins.KeepReview(ctx, r); err != nil {
 		return PluginReviewView{}, fmt.Errorf("keep the review: %w", err)

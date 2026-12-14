@@ -3,7 +3,6 @@ package domain_test
 import (
 	"encoding/json"
 	"errors"
-	"net/netip"
 	"reflect"
 	"testing"
 	"time"
@@ -17,7 +16,7 @@ import (
 func challenge(t *testing.T) domain.Challenge {
 	t.Helper()
 	addr, _ := contact.ParseEmail("linh@example.com")
-	return domain.NewChallenge(uuid.NewV7(), domain.PurposeSignIn, addr, nil, netip.MustParseAddr("203.0.113.7"), []byte("right"), now)
+	return domain.NewChallenge(uuid.NewV7(), domain.PurposeSignIn, addr, nil, []byte("right"), now)
 }
 
 func TestNewChallenge(t *testing.T) {

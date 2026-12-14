@@ -273,7 +273,7 @@ func TestAShipmentAtAShopNoLongerLinkedIsRefused(t *testing.T) {
 	if st, _ := e.summary(t, listing); st != catalogdomain.StatusActive || cancels.Load() != 0 {
 		t.Fatalf("listing %s, %d cancels", st, cancels.Load())
 	}
-	if _, err := e.db.Exec(ctx, `INSERT INTO carrier_accounts (account_id, carrier, shop_code, token, linked_at)
+	if _, err := e.db.Exec(ctx, `INSERT INTO shipping.carrier_accounts (account_id, carrier, shop_code, token, linked_at)
 VALUES (@seller, 'ghtk', 'S1', '\x01', now())`, pgx.StrictNamedArgs{"seller": seller}); err != nil {
 		t.Fatal(err)
 	}
@@ -311,7 +311,7 @@ func TestShipmentFee(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stored *int64
-	if err = e.db.QueryRow(ctx, `SELECT fee FROM orders WHERE id = @id`, pgx.StrictNamedArgs{"id": v.Order.ID}).Scan(&stored); err != nil || stored != nil {
+	if err = e.db.QueryRow(ctx, `SELECT fee FROM deal.orders WHERE id = @id`, pgx.StrictNamedArgs{"id": v.Order.ID}).Scan(&stored); err != nil || stored != nil {
 		t.Fatalf("a shipment without a fee stored %v %v", stored, err)
 	}
 	sh := v.Order.Shipment

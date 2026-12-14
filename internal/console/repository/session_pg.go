@@ -19,7 +19,7 @@ func NewSessions(db *pgxpool.Pool) Sessions { return pgSessions{db} }
 
 func (st pgSessions) Create(ctx context.Context, s domain.Session) error {
 	_, err := st.db.Exec(ctx, `
-INSERT INTO console_sessions (id, member_id, token_hash, credentials_version, ip, user_agent, created_at, expires_at)
+INSERT INTO console.sessions (id, member_id, token_hash, credentials_version, ip, user_agent, created_at, expires_at)
 VALUES (@id, @member_id, @token_hash, @credentials_version, @ip, @user_agent, @created_at, @expires_at)`, pgx.StrictNamedArgs{
 		"id": s.ID, "member_id": s.MemberID, "token_hash": s.TokenHash, "credentials_version": s.CredentialsVersion,
 		"ip": s.IP, "user_agent": s.UserAgent, "created_at": s.CreatedAt, "expires_at": s.ExpiresAt,
@@ -39,8 +39,8 @@ const sessionLives = `s.revoked_at IS NULL AND s.expires_at > @now
 
 const liveSession = `
 SELECT s.id, s.member_id, m.console_role
-FROM console_sessions s
-JOIN console_members m ON m.id = s.member_id
+FROM console.sessions s
+JOIN console.members m ON m.id = s.member_id
 WHERE s.token_hash = @token_hash AND ` + sessionLives
 
 func (st pgSessions) Live(ctx context.Context, tokenHash []byte, now time.Time) (domain.Grant, error) {
@@ -58,7 +58,7 @@ func (st pgSessions) Live(ctx context.Context, tokenHash []byte, now time.Time) 
 
 func (st pgSessions) LastSignIns(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]time.Time, error) {
 	rows, err := st.db.Query(ctx, `
-SELECT member_id, max(created_at) FROM console_sessions WHERE member_id = ANY(@ids) GROUP BY member_id`,
+SELECT member_id, max(created_at) FROM console.sessions WHERE member_id = ANY(@ids) GROUP BY member_id`,
 		pgx.StrictNamedArgs{"ids": ids})
 	if err != nil {
 		return nil, fmt.Errorf("select console last sign-ins: %w", err)
@@ -77,7 +77,7 @@ SELECT member_id, max(created_at) FROM console_sessions WHERE member_id = ANY(@i
 }
 
 func (st pgSessions) Revoke(ctx context.Context, id uuid.UUID, now time.Time) error {
-	_, err := st.db.Exec(ctx, `UPDATE console_sessions SET revoked_at = @now WHERE id = @id AND revoked_at IS NULL`,
+	_, err := st.db.Exec(ctx, `UPDATE console.sessions SET revoked_at = @now WHERE id = @id AND revoked_at IS NULL`,
 		pgx.StrictNamedArgs{"id": id, "now": now})
 	if err != nil {
 		return fmt.Errorf("revoke console session: %w", err)

@@ -119,7 +119,7 @@ func (e env) completed(t *testing.T, buyer, seller uuid.UUID) (deal, order uuid.
 // reveal ends the blind window of the order's reviews.
 func (e env) reveal(t *testing.T, order uuid.UUID) {
 	t.Helper()
-	if _, err := e.db.Exec(context.Background(), `UPDATE reviews SET visible_at = now() - interval '1 second' WHERE order_id = $1`, order); err != nil {
+	if _, err := e.db.Exec(context.Background(), `UPDATE trust.reviews SET visible_at = now() - interval '1 second' WHERE order_id = $1`, order); err != nil {
 		t.Fatal(err)
 	}
 }

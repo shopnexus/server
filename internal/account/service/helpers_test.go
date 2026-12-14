@@ -66,7 +66,7 @@ func seed(t *testing.T, s repository.Accounts) uuid.UUID {
 func suspendAccount(t *testing.T, db *pgxpool.Pool, id uuid.UUID) {
 	t.Helper()
 	if _, err := db.Exec(context.Background(),
-		`UPDATE accounts SET status = 'suspended', suspend_reason = 'test' WHERE id = @id`,
+		`UPDATE account.accounts SET status = 'suspended', suspend_reason = 'test' WHERE id = @id`,
 		pgx.StrictNamedArgs{"id": id}); err != nil {
 		t.Fatal(err)
 	}

@@ -222,7 +222,7 @@ const distanceSQL = `(12742 * asin(sqrt(power(sin(radians(lat - @olat) / 2), 2)
 // keep stable: with the ID as a tie-break it slows with every match
 // (pg_search 0.26).
 func matches(cols, where string) string {
-	return `(SELECT ` + cols + ` FROM listings WHERE ` + where + ` OFFSET 0) AS m`
+	return `(SELECT ` + cols + ` FROM catalog.listings WHERE ` + where + ` OFFSET 0) AS m`
 }
 
 // photosPerListing is how many photo rows the photo list reads for each
@@ -286,7 +286,7 @@ func (q *query) filters(s domain.Search) string {
 func (q *query) plain(s domain.Search, alias string) []string {
 	var out []string
 	if s.Filters.Province != "" {
-		out = append(out, alias+`commune_code IN (SELECT code FROM communes WHERE province_code = `+q.arg(s.Filters.Province, "text")+`)`)
+		out = append(out, alias+`commune_code IN (SELECT code FROM region.communes WHERE province_code = `+q.arg(s.Filters.Province, "text")+`)`)
 	}
 	if s.Filters.Seller != (uuid.UUID{}) {
 		out = append(out, alias+`seller_id = `+q.arg(s.Filters.Seller, "uuid"))
@@ -378,7 +378,7 @@ func (q *query) hybrid(s domain.Search, depth int) string {
 		// sorting every match here took 100 ms for a title of common words.
 		q.args["bm25k"] = depth + topKMargin
 		ctes = append(ctes, `bm25 AS (SELECT id, row_number() OVER (ORDER BY score DESC, id) AS rank FROM (
-SELECT id, score FROM (SELECT id, paradedb.score(id) AS score FROM listings WHERE `+where+
+SELECT id, score FROM (SELECT id, paradedb.score(id) AS score FROM catalog.listings WHERE `+where+
 			` ORDER BY score DESC LIMIT @bm25k) AS m ORDER BY score DESC, id LIMIT @list) b)`)
 		share("bm25", s.Weights.BM25)
 	}
@@ -386,7 +386,7 @@ SELECT id, score FROM (SELECT id, paradedb.score(id) AS score FROM listings WHER
 		q.args["tq"], q.args["tv"], q.args["tmax"] = pgvec.Format(s.Vectors.Text), s.Vectors.TextVersion, 1-s.Vectors.TextMin
 		ctes = append(ctes, `txt AS (SELECT id, row_number() OVER (ORDER BY d, id) AS rank FROM (
 SELECT t.listing_id AS id, t.embedding <=> @tq::halfvec(1024) AS d
-FROM listing_text_vectors AS t JOIN listings AS l ON l.id = t.listing_id
+FROM catalog.listing_text_vectors AS t JOIN catalog.listings AS l ON l.id = t.listing_id
 WHERE t.model_version = @tv AND `+q.filters(s)+` AND t.embedding <=> @tq::halfvec(1024) <= @tmax
 ORDER BY t.embedding <=> @tq::halfvec(1024) LIMIT @list) v)`)
 		share("txt", s.Weights.Text)
@@ -397,7 +397,7 @@ ORDER BY t.embedding <=> @tq::halfvec(1024) LIMIT @list) v)`)
 		ctes = append(ctes, `img AS (SELECT id, row_number() OVER (ORDER BY d, id) AS rank FROM (
 SELECT id, min(d) AS d FROM (
     SELECT p.listing_id AS id, p.embedding <=> @pq::halfvec(1152) AS d
-    FROM listing_photo_vectors AS p JOIN listings AS l ON l.id = p.listing_id
+    FROM catalog.listing_photo_vectors AS p JOIN catalog.listings AS l ON l.id = p.listing_id
     WHERE p.model_version = @pv AND `+q.filters(s)+` AND p.embedding <=> @pq::halfvec(1152) <= @pmax
     ORDER BY p.embedding <=> @pq::halfvec(1152) LIMIT @scan) x
 GROUP BY id ORDER BY d, id LIMIT @list) v)`)
@@ -409,7 +409,7 @@ GROUP BY id ORDER BY d, id LIMIT @list) v)`)
 			pool[i] = `SELECT id FROM ` + l
 		}
 		ctes = append(ctes, `boost AS (SELECT id, row_number() OVER (ORDER BY points DESC, id) AS rank FROM (
-SELECT l.id, `+q.points(s.Boosts)+` AS points FROM listings AS l JOIN (`+strings.Join(pool, " UNION ")+`) AS c ON c.id = l.id) p
+SELECT l.id, `+q.points(s.Boosts)+` AS points FROM catalog.listings AS l JOIN (`+strings.Join(pool, " UNION ")+`) AS c ON c.id = l.id) p
 WHERE points > 0)`)
 		share("boost", s.Weights.Boost)
 	}
@@ -466,7 +466,7 @@ func (s pgSearches) Search(ctx context.Context, in domain.Search) ([]domain.Hit,
 		// The outer sort breaks the top-K's ties; it took half the time of
 		// sorting every match, with the same pages (2026-12-10).
 		q.args["k"] = in.Offset + in.Limit + topKMargin
-		from = `(SELECT id, lat, lng, ` + key + ` FROM listings WHERE ` + where + ` ORDER BY ` + top + ` LIMIT @k) AS m`
+		from = `(SELECT id, lat, lng, ` + key + ` FROM catalog.listings WHERE ` + where + ` ORDER BY ` + top + ` LIMIT @k) AS m`
 	}
 	rows, err := s.db.Query(ctx, `SELECT id, lat, lng FROM `+from+` ORDER BY `+order+` LIMIT @limit OFFSET @offset`, q.args)
 	if err != nil {
@@ -481,7 +481,7 @@ func (s pgSearches) Search(ctx context.Context, in domain.Search) ([]domain.Hit,
 // keeps ParadeDB, whose box finds the few listings near.
 func (s pgSearches) newest(ctx context.Context, in domain.Search) ([]domain.Hit, error) {
 	q := query{args: pgx.StrictNamedArgs{"limit": in.Limit, "offset": in.Offset}}
-	rows, err := s.db.Query(ctx, `SELECT l.id, l.lat, l.lng FROM listings AS l WHERE `+q.filters(in)+
+	rows, err := s.db.Query(ctx, `SELECT l.id, l.lat, l.lng FROM catalog.listings AS l WHERE `+q.filters(in)+
 		` ORDER BY l.fresh_at DESC, l.id DESC LIMIT @limit OFFSET @offset`, q.args)
 	if err != nil {
 		return nil, fmt.Errorf("search newest: %w", err)
@@ -524,7 +524,7 @@ func (s pgSearches) blend(ctx context.Context, in domain.Search) ([]domain.Hit, 
 	branch := func(cond string, weight float64) string {
 		return `(SELECT id, lat, lng, fresh_at, (row_number() OVER (ORDER BY fresh_at DESC, id DESC) - 0.5) / ` +
 			q.arg(weight, "float8") + ` AS slot
-FROM (SELECT l.id, l.lat, l.lng, l.fresh_at FROM listings AS l WHERE ` + shared + cond +
+FROM (SELECT l.id, l.lat, l.lng, l.fresh_at FROM catalog.listings AS l WHERE ` + shared + cond +
 			` ORDER BY l.fresh_at DESC, l.id DESC LIMIT @branch) b)`
 	}
 	branches := make([]string, 0, len(codes)+1)
@@ -569,7 +569,7 @@ func iterativeScan(b *pgx.Batch) {
 func (s pgSearches) hybridSearch(ctx context.Context, in domain.Search) ([]domain.Hit, error) {
 	q := query{args: pgx.StrictNamedArgs{"limit": in.Limit, "offset": in.Offset}}
 	sql := q.hybrid(in, listDepth(in)) + `
-SELECT l.id, l.lat, l.lng FROM fused AS f JOIN listings AS l ON l.id = f.id`
+SELECT l.id, l.lat, l.lng FROM fused AS f JOIN catalog.listings AS l ON l.id = f.id`
 	switch in.Sort { //nolint:exhaustive // relevance is the default order
 	case domain.SortNewest:
 		sql += ` ORDER BY l.fresh_at DESC, l.id DESC`

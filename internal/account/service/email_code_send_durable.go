@@ -98,7 +98,7 @@ func (s EmailCodeSend) Run(ctx restate.Context, in EmailCodeInput) (EmailCodeRes
 	// The code is derived from the challenge ID, so a retried send step
 	// mails the same code, and the code is never stored or journaled.
 	id := restatex.NewID(ctx, at)
-	c := domain.NewChallenge(id, in.Purpose, in.Email, in.AccountID, in.IP, s.Codes.Hash(in.Email, s.Codes.For(id)), at)
+	c := domain.NewChallenge(id, in.Purpose, in.Email, in.AccountID, s.Codes.Hash(in.Email, s.Codes.For(id)), at)
 	stored, err := restate.Run(ctx, func(rc restate.RunContext) (uuid.UUID, error) {
 		return s.Challenges.Create(rc, c, in.Key)
 	})

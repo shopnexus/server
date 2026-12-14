@@ -102,7 +102,7 @@ func TestReplySamplesLeave(t *testing.T) {
 	samples := func(account uuid.UUID) int {
 		t.Helper()
 		var n int
-		if err := db.QueryRow(ctx, `SELECT count(*) FROM reply_samples WHERE account_id = @account`,
+		if err := db.QueryRow(ctx, `SELECT count(*) FROM chat.reply_samples WHERE account_id = @account`,
 			pgx.StrictNamedArgs{"account": account}).Scan(&n); err != nil {
 			t.Fatal(err)
 		}

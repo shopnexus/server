@@ -130,7 +130,7 @@ func TestWarning(t *testing.T) {
 	conversation, victim, suspect := uuid.NewV7(), uuid.NewV7(), uuid.NewV7()
 	t0 := time.Date(2026, 11, 11, 12, 0, 0, 0, time.UTC)
 	newAccount, _ := domain.NewAccountSignal(t0.Add(-time.Hour), t0)
-	w := domain.NewWarning(conversation, victim, suspect)
+	w := domain.NewWarning(conversation, victim)
 
 	// Facts alone raise nothing.
 	if w.Raise(nil, []domain.Signal{newAccount}, t0, nil) || len(w.Signals()) != 0 {
@@ -166,17 +166,17 @@ func TestWarning(t *testing.T) {
 		t.Fatalf("a new message code: dismissed %v", w.Dismissed())
 	}
 	last := w.Signals()[len(w.Signals())-1]
-	if last.Code != domain.CodeSensitive || !last.FirstSeenAt.Equal(t0.Add(5*time.Minute)) || !w.UpdatedAt().Equal(last.FirstSeenAt) ||
+	if last.Code != domain.CodeSensitive || !last.FirstSeenAt.Equal(t0.Add(5*time.Minute)) ||
 		last.MessageID != nil || *w.Signals()[0].MessageID != message {
-		t.Fatalf("last: %+v, updated %v", last, w.UpdatedAt())
+		t.Fatalf("last: %+v", last)
 	}
 	// State and Restore round-trip.
 	back := domain.RestoreWarning(w.State())
-	if len(back.Signals()) != len(w.Signals()) || back.Dismissed() != w.Dismissed() || back.SuspectID() != suspect {
+	if len(back.Signals()) != len(w.Signals()) || back.Dismissed() != w.Dismissed() || back.AccountID() != victim {
 		t.Fatalf("restore: %+v", back.State())
 	}
 	// An empty warning cannot be dismissed.
-	empty := domain.NewWarning(conversation, suspect, victim)
+	empty := domain.NewWarning(conversation, suspect)
 	if empty.Dismiss(t0) {
 		t.Fatal("dismissed an empty warning")
 	}
@@ -188,7 +188,7 @@ func TestWarning(t *testing.T) {
 func TestWarningRaisedAfterADismissalMidCheck(t *testing.T) {
 	t.Parallel()
 	t0 := time.Date(2026, 11, 11, 12, 0, 0, 0, time.UTC)
-	w := domain.NewWarning(uuid.NewV7(), uuid.NewV7(), uuid.NewV7())
+	w := domain.NewWarning(uuid.NewV7(), uuid.NewV7())
 	w.Raise([]domain.Code{domain.CodeOffApp}, nil, t0, nil)
 	checkStarted := t0.Add(time.Minute)
 	w.Dismiss(checkStarted.Add(3 * time.Second))

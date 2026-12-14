@@ -67,7 +67,7 @@ func TestSaveHoldWithItsAuditRow(t *testing.T) {
 		t.Fatalf("held: %+v %v", got.State(), err)
 	}
 	var n int
-	if err = db.QueryRow(ctx, `SELECT count(*) FROM console_actions WHERE target_kind = 'listing' AND target_id = @id AND action_kind = 'listing.hide'`,
+	if err = db.QueryRow(ctx, `SELECT count(*) FROM platform.console_actions WHERE target_kind = 'listing' AND target_id = @id AND action_kind = 'listing.hide'`,
 		pgx.StrictNamedArgs{"id": l.ID()}).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("audit rows: %d %v", n, err)
 	}
@@ -131,7 +131,7 @@ func TestInsertGetSave(t *testing.T) {
 		t.Fatalf("stale: %v", err)
 	}
 	var kind string
-	if err := db.QueryRow(ctx, `SELECT kind FROM events WHERE subject_id = @id`, pgx.StrictNamedArgs{"id": l.ID()}).Scan(&kind); err != nil || kind != "listing.published" {
+	if err := db.QueryRow(ctx, `SELECT kind FROM platform.events WHERE subject_id = @id`, pgx.StrictNamedArgs{"id": l.ID()}).Scan(&kind); err != nil || kind != "listing.published" {
 		t.Fatalf("%q %v", kind, err)
 	}
 	back, _ := s.Get(ctx, l.ID())
@@ -364,7 +364,7 @@ func TestInsertRefusesATombstone(t *testing.T) {
 	s := repository.NewListings(db)
 	ctx := context.Background()
 	gone := accounttest.New(t, db)
-	if _, err := db.Exec(ctx, `UPDATE accounts
+	if _, err := db.Exec(ctx, `UPDATE account.accounts
 SET status = 'deleted', deleted_at = now(), display_name = NULL, bio = NULL, avatar_key = NULL WHERE id = @id`,
 		pgx.StrictNamedArgs{"id": gone}); err != nil {
 		t.Fatal(err)
@@ -440,7 +440,7 @@ func TestInsertGivesAFreeCode(t *testing.T) {
 		t.Fatal(err)
 	}
 	// a takes the code b would get first.
-	if _, err := db.Exec(ctx, `UPDATE listings SET code = listing_code(@b, 0) WHERE id = @a`,
+	if _, err := db.Exec(ctx, `UPDATE catalog.listings SET code = catalog.listing_code(@b, 0) WHERE id = @a`,
 		pgx.StrictNamedArgs{"a": a.ID(), "b": b.ID()}); err != nil {
 		t.Fatal(err)
 	}
@@ -452,7 +452,7 @@ func TestInsertGivesAFreeCode(t *testing.T) {
 		t.Fatal(err)
 	}
 	var second string
-	if err = db.QueryRow(ctx, `SELECT listing_code(@b, 1)`, pgx.StrictNamedArgs{"b": b.ID()}).Scan(&second); err != nil {
+	if err = db.QueryRow(ctx, `SELECT catalog.listing_code(@b, 1)`, pgx.StrictNamedArgs{"b": b.ID()}).Scan(&second); err != nil {
 		t.Fatal(err)
 	}
 	if code := got.State().Code; code != second || got.Slug() != "xe-dap-"+second {

@@ -128,7 +128,7 @@ func (e checkEnv) run(t *testing.T) {
 func (e checkEnv) checks(t *testing.T) int {
 	t.Helper()
 	var n int
-	if err := e.db.QueryRow(context.Background(), `SELECT count(*) FROM scam_checks WHERE conversation_id = @c`,
+	if err := e.db.QueryRow(context.Background(), `SELECT count(*) FROM trust.scam_checks WHERE conversation_id = @c`,
 		pgx.StrictNamedArgs{"c": e.c.ID}).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +144,7 @@ func TestScamCheckWarnsTheOtherMember(t *testing.T) {
 	e.say(t, e.c.AccountA, "Còn, chuyển cọc vào 0912 345 678 nhé")
 	e.run(t)
 	w, err := e.scams.Get(context.Background(), e.c.ID, e.c.AccountB)
-	if err != nil || w.SuspectID() != e.c.AccountA || len(w.Signals()) != 2 ||
+	if err != nil || w.AccountID() != e.c.AccountB || len(w.Signals()) != 2 ||
 		w.Signals()[0].Code != domain.CodePrepayment || w.Signals()[1].Code != domain.CodeNewAccount {
 		t.Fatalf("%+v %v", w.State(), err)
 	}
@@ -230,7 +230,7 @@ func TestScamCheckCap(t *testing.T) {
 	t.Parallel()
 	e := newCheckEnv(t, fakeFacts{})
 	for range domain.ChecksPerDay {
-		if _, err := e.db.Exec(context.Background(), `INSERT INTO scam_checks (id, conversation_id, message_ids,
+		if _, err := e.db.Exec(context.Background(), `INSERT INTO trust.scam_checks (id, conversation_id, message_ids,
     classifier, prompt_version, codes_a, codes_b, created_at) VALUES (@id, @c, ARRAY[@id::uuid], 'fake', 0, '{}', '{}', now())`,
 			pgx.StrictNamedArgs{"id": uuid.NewV7(), "c": e.c.ID}); err != nil {
 			t.Fatal(err)
@@ -279,7 +279,7 @@ func TestScamCheckReadsALateMessage(t *testing.T) {
 	}
 	e.say(t, e.c.AccountA, "nhé bạn")
 	e.run(t)
-	if _, err = e.db.Exec(context.Background(), `UPDATE messages SET status = 'sent' WHERE id = @id`,
+	if _, err = e.db.Exec(context.Background(), `UPDATE chat.messages SET status = 'sent' WHERE id = @id`,
 		pgx.StrictNamedArgs{"id": late.ID()}); err != nil {
 		t.Fatal(err)
 	}

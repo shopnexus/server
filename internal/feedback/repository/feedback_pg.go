@@ -27,7 +27,7 @@ func NewStore(db *pgxpool.Pool) Store { return pgStore{db} }
 const columns = `f.id, f.account_id, coalesce(f.mood, 0), coalesce(f.kind, ''), coalesce(f.body, ''), f.photos,
        f.device_model IS NOT NULL, coalesce(f.device_model, ''), coalesce(f.device_os, ''), coalesce(f.app_version, ''),
        coalesce(f.screen, ''), f.contact, f.source, coalesce(f.page_url, ''), f.status, coalesce(f.status_note, ''), coalesce(f.shipped_version, ''), f.status_at,
-       coalesce(f.root_id, f.id), (SELECT count(*) FROM feedback g WHERE g.root_id = coalesce(f.root_id, f.id)),
+       coalesce(f.root_id, f.id), (SELECT count(*) FROM feedback.feedback g WHERE g.root_id = coalesce(f.root_id, f.id)),
        coalesce(f.reply_body, ''), f.replied_at, f.hearted, f.created_at`
 
 func scan(row pgx.CollectableRow) (Feedback, error) { return scanWith(row) }
@@ -84,7 +84,7 @@ func one(ctx context.Context, q batcher, where string, args pgx.StrictNamedArgs)
 // queueRead queues into b the feedback where selects; out holds it once b
 // is sent.
 func queueRead(b *pgx.Batch, where string, args pgx.StrictNamedArgs, out *[]Feedback) {
-	b.Queue(`SELECT `+columns+` FROM feedback f `+where, args).Query(func(rows pgx.Rows) error {
+	b.Queue(`SELECT `+columns+` FROM feedback.feedback f `+where, args).Query(func(rows pgx.Rows) error {
 		fs, err := pgx.CollectRows(rows, scan)
 		if err != nil {
 			return fmt.Errorf("read feedback: %w", err)
@@ -97,7 +97,7 @@ func queueRead(b *pgx.Batch, where string, args pgx.StrictNamedArgs, out *[]Feed
 // queueOne queues into b the read of the feedback id; out holds it once b
 // is sent, and b fails with domain.ErrNotFound for none.
 func queueOne(b *pgx.Batch, id uuid.UUID, out *Feedback) {
-	b.Queue(`SELECT `+columns+` FROM feedback f WHERE f.id = @id`, pgx.StrictNamedArgs{"id": id}).Query(func(rows pgx.Rows) error {
+	b.Queue(`SELECT `+columns+` FROM feedback.feedback f WHERE f.id = @id`, pgx.StrictNamedArgs{"id": id}).Query(func(rows pgx.Rows) error {
 		f, err := pgx.CollectOneRow(rows, scan)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return domain.ErrNotFound
@@ -137,7 +137,7 @@ func (s pgStore) Insert(ctx context.Context, f Feedback, key uuid.UUID, since ti
 		postgres.QueueLock(b, "feedback", f.AccountID)
 		queueRead(b, `WHERE f.account_id = @account AND f.request_key = @key`,
 			pgx.StrictNamedArgs{"account": f.AccountID, "key": key}, &prior)
-		b.Queue(`SELECT count(*) FROM feedback WHERE account_id = @account AND created_at > @since`,
+		b.Queue(`SELECT count(*) FROM feedback.feedback WHERE account_id = @account AND created_at > @since`,
 			pgx.StrictNamedArgs{"account": f.AccountID, "since": since}).QueryRow(func(row pgx.Row) error {
 			if err := row.Scan(&n); err != nil {
 				return fmt.Errorf("count feedback: %w", err)
@@ -170,7 +170,7 @@ func (s pgStore) Insert(ctx context.Context, f Feedback, key uuid.UUID, since ti
 			photos = []domain.Photo{}
 		}
 		b = &pgx.Batch{}
-		b.Queue(`INSERT INTO feedback (id, account_id, request_key, mood, kind, body, photos, device_model, device_os,
+		b.Queue(`INSERT INTO feedback.feedback (id, account_id, request_key, mood, kind, body, photos, device_model, device_os,
     app_version, screen, contact, source, page_url, status, status_at, hearted, created_at)
 VALUES (@id, @account, @key, @mood, @kind, @body, @photos, @model, @os, @version, @screen, @contact, @source, @page, 'sent', @at, false, @at)`,
 			pgx.StrictNamedArgs{
@@ -198,7 +198,7 @@ func (s pgStore) ByKey(ctx context.Context, account, key uuid.UUID) (Feedback, e
 
 func (s pgStore) SentSince(ctx context.Context, account uuid.UUID, since time.Time) (int, error) {
 	var n int
-	if err := s.db.QueryRow(ctx, `SELECT count(*) FROM feedback WHERE account_id = @account AND created_at > @since`,
+	if err := s.db.QueryRow(ctx, `SELECT count(*) FROM feedback.feedback WHERE account_id = @account AND created_at > @since`,
 		pgx.StrictNamedArgs{"account": account, "since": since}).Scan(&n); err != nil {
 		return 0, fmt.Errorf("count feedback: %w", err)
 	}
@@ -226,16 +226,16 @@ func (s pgStore) Group(ctx context.Context, root uuid.UUID, limit int) ([]Feedba
 }
 
 func (s pgStore) Groups(ctx context.Context, kind *domain.Kind, limit int, now time.Time) ([]Group, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+columns+`, g.size, g.moods, g.app, g.web, g.days FROM feedback f
+	rows, err := s.db.Query(ctx, `SELECT `+columns+`, g.size, g.moods, g.app, g.web, g.days FROM feedback.feedback f
 CROSS JOIN LATERAL (
     SELECT count(*) AS size,
            ARRAY[count(*) FILTER (WHERE m.mood = 1), count(*) FILTER (WHERE m.mood = 2), count(*) FILTER (WHERE m.mood = 3),
                  count(*) FILTER (WHERE m.mood = 4), count(*) FILTER (WHERE m.mood = 5)] AS moods,
            count(*) FILTER (WHERE m.source = 'app') AS app, count(*) FILTER (WHERE m.source = 'web') AS web,
            ARRAY(SELECT count(*) FILTER (WHERE m2.created_at >= @now::timestamptz - (d + 1) * interval '1 day' AND m2.created_at < @now::timestamptz - d * interval '1 day')
-                 FROM generate_series(6, 0, -1) AS d LEFT JOIN feedback m2 ON coalesce(m2.root_id, m2.id) = f.id
+                 FROM generate_series(6, 0, -1) AS d LEFT JOIN feedback.feedback m2 ON coalesce(m2.root_id, m2.id) = f.id
                  GROUP BY d ORDER BY d DESC) AS days
-    FROM feedback m WHERE coalesce(m.root_id, m.id) = f.id
+    FROM feedback.feedback m WHERE coalesce(m.root_id, m.id) = f.id
 ) g
 WHERE f.root_id IS NULL AND (@kind::text IS NULL OR f.kind = @kind)
 ORDER BY g.size DESC, f.id DESC LIMIT @limit`, pgx.StrictNamedArgs{"kind": kind, "limit": limit, "now": now})
@@ -277,10 +277,10 @@ func (s pgStore) Summary(ctx context.Context, since, now time.Time) (Summary, er
     count(*) FILTER (WHERE created_at >= @since AND kind = 'bug'),
     count(*) FILTER (WHERE created_at >= @since AND kind = 'idea'),
     count(*) FILTER (WHERE created_at >= @since AND kind = 'praise'),
-    (SELECT count(*) FROM feedback WHERE status = 'sent'),
-    (SELECT count(DISTINCT coalesce(root_id, id)) FROM feedback WHERE status = 'shipped' AND status_at >= @since AND status_at <= @now),
-    (SELECT count(*) FROM feedback WHERE status = 'shipped' AND status_at >= @since AND status_at <= @now)
-FROM feedback WHERE created_at >= @before AND created_at <= @now`, args).Scan(
+    (SELECT count(*) FROM feedback.feedback WHERE status = 'sent'),
+    (SELECT count(DISTINCT coalesce(root_id, id)) FROM feedback.feedback WHERE status = 'shipped' AND status_at >= @since AND status_at <= @now),
+    (SELECT count(*) FROM feedback.feedback WHERE status = 'shipped' AND status_at >= @since AND status_at <= @now)
+FROM feedback.feedback WHERE created_at >= @before AND created_at <= @now`, args).Scan(
 		&out.Mood, &out.MoodBefore, &out.Sent, &out.App, &out.Web, &out.Bugs, &out.Ideas, &out.Praise, &out.Waiting,
 		&out.ShippedGroups, &out.ShippedPeople)
 	if err != nil {
@@ -290,7 +290,7 @@ FROM feedback WHERE created_at >= @before AND created_at <= @now`, args).Scan(
 	rows, err := s.db.Query(ctx, `WITH n AS (SELECT ceil(extract(epoch FROM @now::timestamptz - @since::timestamptz) / 86400)::int AS days)
 SELECT coalesce(avg(f.mood), 0)::float8, count(f.id)
 FROM n CROSS JOIN generate_series(0, n.days - 1) AS d
-LEFT JOIN feedback f ON f.created_at >= @since::timestamptz + d * interval '1 day'
+LEFT JOIN feedback.feedback f ON f.created_at >= @since::timestamptz + d * interval '1 day'
   AND (f.created_at < @since::timestamptz + (d + 1) * interval '1 day' OR (d = n.days - 1 AND f.created_at <= @now::timestamptz))
 GROUP BY d ORDER BY d`, pgx.StrictNamedArgs{"since": since, "now": now})
 	if err != nil {
@@ -310,7 +310,7 @@ GROUP BY d ORDER BY d`, pgx.StrictNamedArgs{"since": since, "now": now})
 	if err = rows.Err(); err != nil {
 		return Summary{}, fmt.Errorf("read days: %w", err)
 	}
-	rows, err = s.db.Query(ctx, `SELECT screen, count(*) FROM feedback
+	rows, err = s.db.Query(ctx, `SELECT screen, count(*) FROM feedback.feedback
 WHERE created_at >= @since AND created_at <= @now AND screen IS NOT NULL
 GROUP BY screen ORDER BY count(*) DESC, screen LIMIT @screens`, pgx.StrictNamedArgs{"since": since, "now": now, "screens": summaryScreens})
 	if err != nil {
@@ -334,7 +334,7 @@ type groupRow struct {
 // queueLock queues into b the lock of the rows where selects; rows holds
 // them once b is sent.
 func queueLock(b *pgx.Batch, where string, args pgx.StrictNamedArgs, rows *[]groupRow) {
-	b.Queue(`SELECT id, status, coalesce(root_id, id) FROM feedback `+where+` FOR UPDATE`, args).Query(func(r pgx.Rows) error {
+	b.Queue(`SELECT id, status, coalesce(root_id, id) FROM feedback.feedback `+where+` FOR UPDATE`, args).Query(func(r pgx.Rows) error {
 		locked, err := pgx.CollectRows(r, pgx.RowToStructByPos[groupRow])
 		if err != nil {
 			return fmt.Errorf("lock the group: %w", err)
@@ -356,7 +356,7 @@ func queueMove(b *pgx.Batch, rows []groupRow, root uuid.UUID, c domain.StatusCha
 			evs = append(evs, events.Event{ID: uuid.NewV7(), Kind: events.FeedbackMoved, SubjectID: r.ID, OccurredAt: at})
 		}
 	}
-	b.Queue(`UPDATE feedback SET root_id = nullif(@root, id), status = @status, status_note = @note,
+	b.Queue(`UPDATE feedback.feedback SET root_id = nullif(@root, id), status = @status, status_note = @note,
     shipped_version = @version, status_at = CASE WHEN status <> @status THEN @at ELSE status_at END
 WHERE id = ANY(@ids)`, pgx.StrictNamedArgs{
 		"root": root, "status": c.Status, "note": orNull(c.Note), "version": orNull(c.Version), "at": at, "ids": ids,
@@ -372,8 +372,8 @@ func (s pgStore) SetStatus(ctx context.Context, id uuid.UUID, c domain.StatusCha
 		var rows []groupRow
 		b := &pgx.Batch{}
 		postgres.QueueLock(b, "feedback_groups")
-		queueLock(b, `WHERE id = (SELECT coalesce(root_id, id) FROM feedback WHERE id = @id)
-   OR root_id = (SELECT coalesce(root_id, id) FROM feedback WHERE id = @id)`, pgx.StrictNamedArgs{"id": id}, &rows)
+		queueLock(b, `WHERE id = (SELECT coalesce(root_id, id) FROM feedback.feedback WHERE id = @id)
+   OR root_id = (SELECT coalesce(root_id, id) FROM feedback.feedback WHERE id = @id)`, pgx.StrictNamedArgs{"id": id}, &rows)
 		if err := tx.SendBatch(ctx, b).Close(); err != nil {
 			return fmt.Errorf("lock the group: %w", err)
 		}
@@ -402,7 +402,7 @@ func (s pgStore) Reply(ctx context.Context, id uuid.UUID, text string, actor aud
 	var out Feedback
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var first bool
-		err := tx.QueryRow(ctx, `SELECT reply_body IS NULL FROM feedback WHERE id = @id FOR UPDATE`,
+		err := tx.QueryRow(ctx, `SELECT reply_body IS NULL FROM feedback.feedback WHERE id = @id FOR UPDATE`,
 			pgx.StrictNamedArgs{"id": id}).Scan(&first)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return domain.ErrNotFound
@@ -411,7 +411,7 @@ func (s pgStore) Reply(ctx context.Context, id uuid.UUID, text string, actor aud
 			return fmt.Errorf("lock feedback: %w", err)
 		}
 		b := &pgx.Batch{}
-		b.Queue(`UPDATE feedback SET reply_body = @text, replied_at = @at WHERE id = @id`,
+		b.Queue(`UPDATE feedback.feedback SET reply_body = @text, replied_at = @at WHERE id = @id`,
 			pgx.StrictNamedArgs{"id": id, "text": text, "at": at})
 		if first {
 			events.Queue(b, events.Event{ID: uuid.NewV7(), Kind: events.FeedbackReplied, SubjectID: id, OccurredAt: at})
@@ -438,7 +438,7 @@ func (s pgStore) Heart(ctx context.Context, id uuid.UUID, hearted bool, actor au
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var changed bool
 		b := &pgx.Batch{}
-		b.Queue(`UPDATE feedback SET hearted = @hearted WHERE id = @id AND hearted <> @hearted`,
+		b.Queue(`UPDATE feedback.feedback SET hearted = @hearted WHERE id = @id AND hearted <> @hearted`,
 			pgx.StrictNamedArgs{"id": id, "hearted": hearted}).Exec(func(t pgconn.CommandTag) error {
 			changed = t.RowsAffected() > 0
 			return nil
@@ -480,12 +480,12 @@ func (s pgStore) Join(ctx context.Context, id, other uuid.UUID, actor audit.Acto
 		)
 		b := &pgx.Batch{}
 		postgres.QueueLock(b, "feedback_groups")
-		b.Queue(`SELECT coalesce(root_id, id), root_id IS NULL FROM feedback WHERE id = @id`,
+		b.Queue(`SELECT coalesce(root_id, id), root_id IS NULL FROM feedback.feedback WHERE id = @id`,
 			pgx.StrictNamedArgs{"id": id}).QueryRow(func(row pgx.Row) error {
 			return scanGroup(row, &from, &isRoot)
 		})
 		b.Queue(`SELECT r.id, r.status, coalesce(r.status_note, ''), coalesce(r.shipped_version, '')
-FROM feedback f JOIN feedback r ON r.id = coalesce(f.root_id, f.id) WHERE f.id = @id`,
+FROM feedback.feedback f JOIN feedback.feedback r ON r.id = coalesce(f.root_id, f.id) WHERE f.id = @id`,
 			pgx.StrictNamedArgs{"id": other}).QueryRow(func(row pgx.Row) error {
 			return scanGroup(row, &to, &c.Status, &c.Note, &c.Version)
 		})
@@ -541,10 +541,10 @@ func scanGroup(row pgx.Row, dest ...any) error {
 // moveToHeirs hands each group the account's feedback is the root of to
 // the oldest of another's feedback in it.
 const moveToHeirs = `
-UPDATE feedback f SET root_id = nullif(h.heir, f.id)
+UPDATE feedback.feedback f SET root_id = nullif(h.heir, f.id)
 FROM (
     SELECT DISTINCT ON (g.root_id) g.root_id AS root, g.id AS heir
-    FROM feedback r JOIN feedback g ON g.root_id = r.id AND g.account_id <> @account
+    FROM feedback.feedback r JOIN feedback.feedback g ON g.root_id = r.id AND g.account_id <> @account
     WHERE r.account_id = @account AND r.root_id IS NULL ORDER BY g.root_id, g.id
 ) h
 WHERE f.root_id = h.root AND f.account_id <> @account`
@@ -553,7 +553,7 @@ func (s pgStore) Forget(ctx context.Context, account uuid.UUID) error {
 	b := &pgx.Batch{}
 	postgres.QueueLock(b, "feedback_groups")
 	b.Queue(moveToHeirs, pgx.StrictNamedArgs{"account": account})
-	b.Queue(`DELETE FROM feedback WHERE account_id = @account`, pgx.StrictNamedArgs{"account": account})
+	b.Queue(`DELETE FROM feedback.feedback WHERE account_id = @account`, pgx.StrictNamedArgs{"account": account})
 	if err := s.db.SendBatch(ctx, b).Close(); err != nil {
 		return fmt.Errorf("forget the account's feedback: %w", err)
 	}

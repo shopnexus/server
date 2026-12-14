@@ -27,20 +27,20 @@ func (s pgVectors) PriceSample(ctx context.Context, f PriceFilter) ([]domain.Pri
 	if f.Text != nil {
 		args["tq"], args["tv"], args["tmax"] = pgvec.Format(f.Text), f.TextVersion, 1-f.TextMin
 		lists = append(lists, `SELECT t.listing_id AS id, t.embedding <=> @tq::halfvec(1024) AS d
-FROM listing_text_vectors AS t JOIN candidates AS c ON c.id = t.listing_id
+FROM catalog.listing_text_vectors AS t JOIN candidates AS c ON c.id = t.listing_id
 WHERE t.model_version = @tv AND t.embedding <=> @tq::halfvec(1024) <= @tmax`)
 	}
 	if f.Photo != nil {
 		args["pq"], args["pv"], args["pmax"] = pgvec.Format(f.Photo), f.PhotoVersion, 1-f.PhotoMin
 		lists = append(lists, `SELECT p.listing_id AS id, p.embedding <=> @pq::halfvec(1152) AS d
-FROM listing_photo_vectors AS p JOIN candidates AS c ON c.id = p.listing_id
+FROM catalog.listing_photo_vectors AS p JOIN candidates AS c ON c.id = p.listing_id
 WHERE p.model_version = @pv AND p.embedding <=> @pq::halfvec(1152) <= @pmax`)
 	}
 	if len(lists) == 0 {
 		return nil, nil
 	}
 	rows, err := s.db.Query(ctx, `WITH candidates AS (
-SELECT id, price, sold_at IS NOT NULL AS sold, published_at, sold_at, lat, lng FROM listings
+SELECT id, price, sold_at IS NOT NULL AS sold, published_at, sold_at, lat, lng FROM catalog.listings
 WHERE category_code = @category AND condition = @condition AND seller_id <> @exclude
   AND ((status = ANY(@sold) AND sold_at >= @sold_since) OR (status = ANY(@on_sale) AND published_at >= @on_sale_since))),
 near AS (SELECT id, min(d) AS d FROM (`+strings.Join(lists, "\nUNION ALL\n")+`) v GROUP BY id)

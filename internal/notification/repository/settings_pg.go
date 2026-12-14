@@ -21,7 +21,7 @@ func NewSettings(db *pgxpool.Pool) Settings { return pgSettings{db} }
 func (s pgSettings) Get(ctx context.Context, account uuid.UUID) (domain.Settings, error) {
 	var out domain.Settings
 	err := s.db.QueryRow(ctx, `SELECT messages, offers, orders, price_cuts, followed, reviews, order_emails, quiet_on, quiet_from, quiet_to
-FROM notification_settings WHERE account_id = @account`, pgx.StrictNamedArgs{"account": account}).Scan(
+FROM notification.settings WHERE account_id = @account`, pgx.StrictNamedArgs{"account": account}).Scan(
 		&out.Messages, &out.Offers, &out.Orders, &out.PriceCuts, &out.Followed, &out.Reviews, &out.OrderEmails,
 		&out.Quiet.On, &out.Quiet.From, &out.Quiet.To)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -40,7 +40,7 @@ FROM notification_settings WHERE account_id = @account`, pgx.StrictNamedArgs{"ac
 func (s pgSettings) Put(ctx context.Context, account uuid.UUID, st domain.Settings) error {
 	b := &pgx.Batch{}
 	postgres.QueueLockLiving(b, account, accountdomain.ErrSessionRevoked)
-	b.Queue(`INSERT INTO notification_settings
+	b.Queue(`INSERT INTO notification.settings
     (account_id, messages, offers, orders, price_cuts, followed, reviews, order_emails, quiet_on, quiet_from, quiet_to)
 VALUES (@account, @messages, @offers, @orders, @price_cuts, @followed, @reviews, @order_emails, @quiet_on, @quiet_from, @quiet_to)
 ON CONFLICT (account_id) DO UPDATE SET messages = excluded.messages, offers = excluded.offers,

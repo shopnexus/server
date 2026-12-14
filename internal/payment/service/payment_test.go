@@ -80,7 +80,7 @@ func (e env) expire(t *testing.T, id uuid.UUID) {
 func (e env) events(t *testing.T, id uuid.UUID, kind string) int {
 	t.Helper()
 	var n int
-	if err := e.db.QueryRow(context.Background(), `SELECT count(*) FROM events WHERE subject_id = $1 AND kind = $2`, id, kind).Scan(&n); err != nil {
+	if err := e.db.QueryRow(context.Background(), `SELECT count(*) FROM platform.events WHERE subject_id = $1 AND kind = $2`, id, kind).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	return n

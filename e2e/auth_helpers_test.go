@@ -34,7 +34,7 @@ type signIn struct {
 func suspend(t *testing.T, accountID string) {
 	t.Helper()
 	if _, err := db.Exec(context.Background(),
-		`UPDATE accounts SET status = 'suspended', suspend_reason = 'e2e' WHERE id = @id`,
+		`UPDATE account.accounts SET status = 'suspended', suspend_reason = 'e2e' WHERE id = @id`,
 		pgx.StrictNamedArgs{"id": accountID}); err != nil {
 		t.Fatal(err)
 	}

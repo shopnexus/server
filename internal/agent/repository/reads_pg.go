@@ -15,7 +15,7 @@ type pgReads struct{ db *pgxpool.Pool }
 func NewReads(db *pgxpool.Pool) Reads { return pgReads{db} }
 
 func (s pgReads) Insert(ctx context.Context, r Read) error {
-	if _, err := s.db.Exec(ctx, `INSERT INTO console_agent_reads (id, member_id, tool_name, subject_kind, subject_ids, read_at)
+	if _, err := s.db.Exec(ctx, `INSERT INTO agent.console_agent_reads (id, member_id, tool_name, subject_kind, subject_ids, read_at)
 VALUES (@id, @member, @tool, @kind, @ids, @at) ON CONFLICT (id) DO NOTHING`,
 		pgx.StrictNamedArgs{
 			"id": r.ID, "member": r.MemberID, "tool": r.Tool, "kind": string(r.SubjectKind), "ids": r.SubjectIDs, "at": r.At,
@@ -26,8 +26,8 @@ VALUES (@id, @member, @tool, @kind, @ids, @at) ON CONFLICT (id) DO NOTHING`,
 }
 
 func (s pgReads) DeleteBefore(ctx context.Context, before time.Time, limit int) (int, error) {
-	tag, err := s.db.Exec(ctx, `DELETE FROM console_agent_reads WHERE id IN (
-    SELECT id FROM console_agent_reads WHERE read_at < @before LIMIT @limit)`,
+	tag, err := s.db.Exec(ctx, `DELETE FROM agent.console_agent_reads WHERE id IN (
+    SELECT id FROM agent.console_agent_reads WHERE read_at < @before LIMIT @limit)`,
 		pgx.StrictNamedArgs{"before": before, "limit": limit})
 	if err != nil {
 		return 0, fmt.Errorf("delete old agent reads: %w", err)

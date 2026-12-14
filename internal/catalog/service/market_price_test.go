@@ -3,7 +3,6 @@ package service_test
 import (
 	"context"
 	"testing"
-	"time"
 	"uuid"
 
 	"github.com/shopnexus/server/internal/catalog/catalogtest"
@@ -23,7 +22,7 @@ func TestMarketPrice(t *testing.T) {
 	text := embedtest.Axis(domain.TextDims, 0)
 	listing := func(seller uuid.UUID, price int64) uuid.UUID {
 		id := catalogtest.Listing(t, e.db, seller, func(d *domain.ListingInput, _ *domain.Refs) { d.Price = price })
-		if err := vs.PutText(ctx, id, "text-test", []byte{1}, text, time.Now()); err != nil {
+		if err := vs.PutText(ctx, id, "text-test", []byte{1}, text); err != nil {
 			t.Fatal(err)
 		}
 		return id

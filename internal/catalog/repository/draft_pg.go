@@ -34,7 +34,7 @@ func scanDraft(row pgx.CollectableRow) (domain.ListingDraft, error) {
 // deleteExpired deletes account's drafts that expired by now. Put and List
 // queue it first.
 func deleteExpired(b *pgx.Batch, account uuid.UUID, now time.Time) {
-	b.Queue(`DELETE FROM listing_drafts WHERE account_id = @account AND expires_at <= @now`,
+	b.Queue(`DELETE FROM catalog.listing_drafts WHERE account_id = @account AND expires_at <= @now`,
 		pgx.StrictNamedArgs{"account": account, "now": now})
 }
 
@@ -52,7 +52,7 @@ func (s pgDrafts) Put(ctx context.Context, account, id uuid.UUID, c domain.Draft
 		// the tombstone.
 		postgres.QueueLockLiving(b, account, accountdomain.ErrSessionRevoked)
 		deleteExpired(b, account, now)
-		b.Queue(`SELECT `+draftColumns+` FROM listing_drafts WHERE id = @id FOR UPDATE`,
+		b.Queue(`SELECT `+draftColumns+` FROM catalog.listing_drafts WHERE id = @id FOR UPDATE`,
 			pgx.StrictNamedArgs{"id": id}).Query(func(rows pgx.Rows) error {
 			found, err := pgx.CollectRows(rows, scanDraft)
 			if err != nil {
@@ -63,7 +63,7 @@ func (s pgDrafts) Put(ctx context.Context, account, id uuid.UUID, c domain.Draft
 			}
 			return nil
 		})
-		b.Queue(`SELECT count(*) FROM listing_drafts WHERE account_id = @account`,
+		b.Queue(`SELECT count(*) FROM catalog.listing_drafts WHERE account_id = @account`,
 			pgx.StrictNamedArgs{"account": account}).QueryRow(func(row pgx.Row) error {
 			if err := row.Scan(&count); err != nil {
 				return fmt.Errorf("count drafts: %w", err)
@@ -94,7 +94,7 @@ func (s pgDrafts) Put(ctx context.Context, account, id uuid.UUID, c domain.Draft
 			// Another account's create of the same ID is the only race left,
 			// since the lock is per account: the loser sees it as theirs.
 			var tag pgconn.CommandTag
-			tag, err = tx.Exec(ctx, `INSERT INTO listing_drafts (`+draftColumns+`)
+			tag, err = tx.Exec(ctx, `INSERT INTO catalog.listing_drafts (`+draftColumns+`)
 VALUES (@id, @account, @schema_version, @title, @price, @photos, @body, @created_at, @updated_at, @expires_at)
 ON CONFLICT (id) DO NOTHING`, a)
 			if err != nil {
@@ -105,7 +105,7 @@ ON CONFLICT (id) DO NOTHING`, a)
 			}
 			return nil
 		}
-		if _, err = tx.Exec(ctx, `UPDATE listing_drafts
+		if _, err = tx.Exec(ctx, `UPDATE catalog.listing_drafts
 SET schema_version = @schema_version, title = @title, price = @price, photos = @photos, body = @body,
     updated_at = @updated_at, expires_at = @expires_at
 WHERE id = @id AND account_id = @account`, a); err != nil {
@@ -124,7 +124,7 @@ func (s pgDrafts) List(ctx context.Context, account uuid.UUID, now time.Time) ([
 	// One implicit transaction on the pool: nothing in it aborts.
 	b := &pgx.Batch{}
 	deleteExpired(b, account, now)
-	b.Queue(`SELECT `+draftColumns+` FROM listing_drafts WHERE account_id = @account
+	b.Queue(`SELECT `+draftColumns+` FROM catalog.listing_drafts WHERE account_id = @account
 ORDER BY updated_at DESC, id DESC LIMIT @limit`, pgx.StrictNamedArgs{"account": account, "limit": domain.MaxDrafts}).
 		Query(func(rows pgx.Rows) error {
 			var err error
@@ -141,7 +141,7 @@ ORDER BY updated_at DESC, id DESC LIMIT @limit`, pgx.StrictNamedArgs{"account": 
 }
 
 func (s pgDrafts) Get(ctx context.Context, account, id uuid.UUID, now time.Time) (domain.ListingDraft, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+draftColumns+` FROM listing_drafts
+	rows, err := s.db.Query(ctx, `SELECT `+draftColumns+` FROM catalog.listing_drafts
 WHERE id = @id AND account_id = @account AND expires_at > @now`, pgx.StrictNamedArgs{"id": id, "account": account, "now": now})
 	if err != nil {
 		return domain.ListingDraft{}, fmt.Errorf("select draft: %w", err)
@@ -157,7 +157,7 @@ WHERE id = @id AND account_id = @account AND expires_at > @now`, pgx.StrictNamed
 }
 
 func (s pgDrafts) Delete(ctx context.Context, account, id uuid.UUID) error {
-	if _, err := s.db.Exec(ctx, `DELETE FROM listing_drafts WHERE id = @id AND account_id = @account`,
+	if _, err := s.db.Exec(ctx, `DELETE FROM catalog.listing_drafts WHERE id = @id AND account_id = @account`,
 		pgx.StrictNamedArgs{"id": id, "account": account}); err != nil {
 		return fmt.Errorf("delete draft: %w", err)
 	}
@@ -165,7 +165,7 @@ func (s pgDrafts) Delete(ctx context.Context, account, id uuid.UUID) error {
 }
 
 func (s pgDrafts) DeleteAll(ctx context.Context, account uuid.UUID) error {
-	if _, err := s.db.Exec(ctx, `DELETE FROM listing_drafts WHERE account_id = @account`,
+	if _, err := s.db.Exec(ctx, `DELETE FROM catalog.listing_drafts WHERE account_id = @account`,
 		pgx.StrictNamedArgs{"account": account}); err != nil {
 		return fmt.Errorf("delete drafts: %w", err)
 	}
@@ -174,7 +174,7 @@ func (s pgDrafts) DeleteAll(ctx context.Context, account uuid.UUID) error {
 
 func (s pgDrafts) CountLive(ctx context.Context, now time.Time) (int, error) {
 	var n int
-	if err := s.db.QueryRow(ctx, `SELECT count(*) FROM listing_drafts WHERE expires_at > @now`, pgx.StrictNamedArgs{"now": now}).
+	if err := s.db.QueryRow(ctx, `SELECT count(*) FROM catalog.listing_drafts WHERE expires_at > @now`, pgx.StrictNamedArgs{"now": now}).
 		Scan(&n); err != nil {
 		return 0, fmt.Errorf("count drafts: %w", err)
 	}

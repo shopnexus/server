@@ -72,7 +72,7 @@ func (s *Agent) SyncDocs(ctx context.Context) error {
 	now := s.d.Now().UTC()
 	size := int64(bundle.Len())
 	// The row first, so a sweep spares the object until the skill names it.
-	if err = s.d.Skills.KeepBundle(ctx, repository.SkillBundle{Digest: digest, SizeBytes: size, At: now}); err != nil {
+	if err = s.d.Skills.KeepBundle(ctx, repository.SkillBundle{Digest: digest, At: now}); err != nil {
 		return fmt.Errorf("keep the docs skill's bundle: %w", err)
 	}
 	if err = s.d.Objects.Put(ctx, skillKey(digest), "application/zstd", &bundle, size); err != nil {

@@ -26,13 +26,13 @@ func (s pgCodes) Issue(ctx context.Context, account uuid.UUID, c domain.Code, no
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		b := &pgx.Batch{}
 		postgres.QueueLockLiving(b, account, accountdomain.ErrSessionRevoked)
-		b.Queue(`INSERT INTO chotot_codes (account_id, code, expires_at) VALUES (@account, @code, @expires)
+		b.Queue(`INSERT INTO chotot.codes (account_id, code, expires_at) VALUES (@account, @code, @expires)
 ON CONFLICT (account_id) DO UPDATE SET code = excluded.code, expires_at = excluded.expires_at
-    WHERE chotot_codes.expires_at <= @now`,
+    WHERE codes.expires_at <= @now`,
 			pgx.StrictNamedArgs{"account": account, "code": c.Code, "expires": c.ExpiresAt, "now": now}).Exec(func(pgconn.CommandTag) error {
 			return nil
 		})
-		b.Queue(`SELECT code, expires_at FROM chotot_codes WHERE account_id = @account`,
+		b.Queue(`SELECT code, expires_at FROM chotot.codes WHERE account_id = @account`,
 			pgx.StrictNamedArgs{"account": account}).QueryRow(func(row pgx.Row) error {
 			return row.Scan(&out.Code, &out.ExpiresAt)
 		})
@@ -49,7 +49,7 @@ ON CONFLICT (account_id) DO UPDATE SET code = excluded.code, expires_at = exclud
 
 func (s pgCodes) Get(ctx context.Context, account uuid.UUID) (domain.Code, bool, error) {
 	var c domain.Code
-	err := s.db.QueryRow(ctx, `SELECT code, expires_at FROM chotot_codes WHERE account_id = @account`,
+	err := s.db.QueryRow(ctx, `SELECT code, expires_at FROM chotot.codes WHERE account_id = @account`,
 		pgx.StrictNamedArgs{"account": account}).Scan(&c.Code, &c.ExpiresAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Code{}, false, nil
@@ -86,14 +86,14 @@ func (s pgLinks) Link(ctx context.Context, l domain.Link, code string) (domain.L
 		// wait for each other, and two of one account too.
 		postgres.QueueLock(b, "chotot_link_oid", l.OID)
 		postgres.QueueLock(b, "chotot_link_account", l.AccountID)
-		b.Queue(`DELETE FROM chotot_codes WHERE account_id = @account AND code = @code`,
+		b.Queue(`DELETE FROM chotot.codes WHERE account_id = @account AND code = @code`,
 			pgx.StrictNamedArgs{"account": l.AccountID, "code": code}).Exec(func(tag pgconn.CommandTag) error {
 			if tag.RowsAffected() == 0 {
 				return errStaleCode
 			}
 			return nil
 		})
-		b.Queue(`SELECT auto_import, follow_updates, remind_hide FROM chotot_links WHERE account_id = @account AND oid = @oid`,
+		b.Queue(`SELECT auto_import, follow_updates, remind_hide FROM chotot.links WHERE account_id = @account AND oid = @oid`,
 			pgx.StrictNamedArgs{"account": l.AccountID, "oid": l.OID}).Query(func(rows pgx.Rows) error {
 			for rows.Next() {
 				if err := rows.Scan(&l.AutoImport, &l.FollowUpdates, &l.RemindHide); err != nil {
@@ -102,12 +102,12 @@ func (s pgLinks) Link(ctx context.Context, l domain.Link, code string) (domain.L
 			}
 			return rows.Err()
 		})
-		b.Queue(`DELETE FROM chotot_links WHERE account_id = @account OR oid = @oid`,
+		b.Queue(`DELETE FROM chotot.links WHERE account_id = @account OR oid = @oid`,
 			pgx.StrictNamedArgs{"account": l.AccountID, "oid": l.OID}).Exec(func(pgconn.CommandTag) error { return nil })
 		if err := tx.SendBatch(ctx, b).Close(); err != nil {
 			return err //nolint:wrapcheck // wrapped below
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO chotot_links (`+linkColumns+`)
+		_, err := tx.Exec(ctx, `INSERT INTO chotot.links (`+linkColumns+`)
 VALUES (@id, @account, @oid, @chotot_account, @name, @avatar, @auto_import, @follow_updates, @remind_hide,
     @seen_through, @waiting, @linked_at, NULL)`, pgx.StrictNamedArgs{
 			"id": l.ID, "account": l.AccountID, "oid": l.OID, "chotot_account": l.ChototAccount, "name": l.Name,
@@ -129,7 +129,7 @@ VALUES (@id, @account, @oid, @chotot_account, @name, @avatar, @auto_import, @fol
 }
 
 func (s pgLinks) one(ctx context.Context, where string, arg any) (domain.Link, bool, error) {
-	l, err := scanLink(s.db.QueryRow(ctx, `SELECT `+linkColumns+` FROM chotot_links WHERE `+where+` = @arg`,
+	l, err := scanLink(s.db.QueryRow(ctx, `SELECT `+linkColumns+` FROM chotot.links WHERE `+where+` = @arg`,
 		pgx.StrictNamedArgs{"arg": arg}))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Link{}, false, nil
@@ -149,7 +149,7 @@ func (s pgLinks) ByID(ctx context.Context, id uuid.UUID) (domain.Link, bool, err
 }
 
 func (s pgLinks) Update(ctx context.Context, account uuid.UUID, p domain.SettingsPatch) (domain.Link, bool, error) {
-	l, err := scanLink(s.db.QueryRow(ctx, `UPDATE chotot_links SET
+	l, err := scanLink(s.db.QueryRow(ctx, `UPDATE chotot.links SET
     auto_import = coalesce(@auto_import, auto_import), follow_updates = coalesce(@follow_updates, follow_updates),
     remind_hide = coalesce(@remind_hide, remind_hide)
 WHERE account_id = @account RETURNING `+linkColumns, pgx.StrictNamedArgs{
@@ -165,7 +165,7 @@ WHERE account_id = @account RETURNING `+linkColumns, pgx.StrictNamedArgs{
 }
 
 func (s pgLinks) Checked(ctx context.Context, id uuid.UUID, at time.Time, waiting int, seenThrough int64) error {
-	if _, err := s.db.Exec(ctx, `UPDATE chotot_links SET checked_at = @at, waiting = @waiting,
+	if _, err := s.db.Exec(ctx, `UPDATE chotot.links SET checked_at = @at, waiting = @waiting,
     seen_through = greatest(seen_through, @seen) WHERE id = @id`,
 		pgx.StrictNamedArgs{"id": id, "at": at, "waiting": waiting, "seen": seenThrough}); err != nil {
 		return fmt.Errorf("record check: %w", err)
@@ -176,7 +176,7 @@ func (s pgLinks) Checked(ctx context.Context, id uuid.UUID, at time.Time, waitin
 func (s pgLinks) Imported(ctx context.Context, id uuid.UUID, count int, event uuid.UUID, at time.Time) error {
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var found bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM chotot_links WHERE id = @id FOR SHARE)`,
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM chotot.links WHERE id = @id FOR SHARE)`,
 			pgx.StrictNamedArgs{"id": id}).Scan(&found); err != nil || !found {
 			return err //nolint:wrapcheck // wrapped below
 		}
@@ -193,7 +193,7 @@ func (s pgLinks) Imported(ctx context.Context, id uuid.UUID, count int, event uu
 }
 
 func (s pgLinks) Delete(ctx context.Context, account uuid.UUID) error {
-	if _, err := s.db.Exec(ctx, `DELETE FROM chotot_links WHERE account_id = @account`,
+	if _, err := s.db.Exec(ctx, `DELETE FROM chotot.links WHERE account_id = @account`,
 		pgx.StrictNamedArgs{"account": account}); err != nil {
 		return fmt.Errorf("unlink: %w", err)
 	}
@@ -202,7 +202,7 @@ func (s pgLinks) Delete(ctx context.Context, account uuid.UUID) error {
 
 func (s pgLinks) DeleteAccount(ctx context.Context, account uuid.UUID) error {
 	b := &pgx.Batch{}
-	for _, table := range []string{"chotot_codes", "chotot_links", "chotot_imports"} {
+	for _, table := range []string{"chotot.codes", "chotot.links", "chotot.imports"} {
 		b.Queue(`DELETE FROM `+table+` WHERE account_id = @account`, pgx.StrictNamedArgs{"account": account}).
 			Exec(func(pgconn.CommandTag) error { return nil })
 	}

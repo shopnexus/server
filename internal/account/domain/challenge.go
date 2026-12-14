@@ -3,7 +3,6 @@ package domain
 import (
 	"crypto/hmac"
 	"encoding/json"
-	"net/netip"
 	"time"
 	"uuid"
 
@@ -36,7 +35,6 @@ type ChallengeState struct {
 	AccountID  *uuid.UUID      `json:"account_id,omitempty"`
 	CodeHash   []byte          `json:"code_hash"`
 	Attempts   int             `json:"attempts"`
-	IP         netip.Addr      `json:"ip"`
 	ExpiresAt  time.Time       `json:"expires_at"`
 	CreatedAt  time.Time       `json:"created_at"`
 	ConsumedAt *time.Time      `json:"consumed_at,omitempty"`
@@ -46,9 +44,9 @@ type ChallengeState struct {
 // NewChallenge starts a challenge that expires CodeTTL after now. An
 // add_identity challenge names the account that asked for it, a sign_in one
 // nil. Its first write ID is its id.
-func NewChallenge(id uuid.UUID, purpose Purpose, dest contact.Address, accountID *uuid.UUID, ip netip.Addr, codeHash []byte, now time.Time) Challenge {
+func NewChallenge(id uuid.UUID, purpose Purpose, dest contact.Address, accountID *uuid.UUID, codeHash []byte, now time.Time) Challenge {
 	return Challenge{s: ChallengeState{
-		ID: id, Purpose: purpose, Dest: dest, AccountID: accountID, CodeHash: codeHash, IP: ip,
+		ID: id, Purpose: purpose, Dest: dest, AccountID: accountID, CodeHash: codeHash,
 		ExpiresAt: now.Add(CodeTTL), CreatedAt: now, WriteID: id,
 	}}
 }
@@ -73,7 +71,6 @@ func (c *Challenge) Destination() contact.Address { return c.s.Dest }
 func (c *Challenge) AccountID() *uuid.UUID        { return c.s.AccountID }
 func (c *Challenge) CodeHash() []byte             { return c.s.CodeHash }
 func (c *Challenge) Attempts() int                { return c.s.Attempts }
-func (c *Challenge) IP() netip.Addr               { return c.s.IP }
 func (c *Challenge) ExpiresAt() time.Time         { return c.s.ExpiresAt }
 func (c *Challenge) CreatedAt() time.Time         { return c.s.CreatedAt }
 func (c *Challenge) ConsumedAt() *time.Time       { return c.s.ConsumedAt }

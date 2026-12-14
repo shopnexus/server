@@ -32,7 +32,7 @@ func (r *run) vectors(ctx context.Context) error {
 		s := &r.pl.sales[i]
 		rows = append(rows, s.row)
 	}
-	there, err := existing(ctx, r.d.Pool, "listings", idsOf(rows, func(x row) uuid.UUID { return x.id }))
+	there, err := existing(ctx, r.d.Pool, "catalog.listings", idsOf(rows, func(x row) uuid.UUID { return x.id }))
 	if err != nil {
 		return err
 	}
@@ -63,7 +63,6 @@ func (r *run) vectors(ctx context.Context) error {
 	vectors := catalogrepo.NewVectors(r.d.Pool)
 	var mu sync.Mutex
 	var refresh []uuid.UUID
-	now := r.d.Now()
 	err = stage(ctx, r.prog, "vectors", max(r.pl.opts.Workers, 1), rows, func(ctx context.Context, x row) error {
 		have, stateErr := vectors.State(ctx, x.id, r.d.TextVersion, r.d.ImageVersion)
 		if stateErr != nil {
@@ -81,7 +80,7 @@ func (r *run) vectors(ctx context.Context) error {
 			if v == nil {
 				needs = true
 			} else {
-				if putErr := vectors.PutText(ctx, x.id, r.d.TextVersion, hash, v, now); putErr != nil {
+				if putErr := vectors.PutText(ctx, x.id, r.d.TextVersion, hash, v); putErr != nil {
 					return fmt.Errorf("text vector of %s: %w", x.Key, putErr)
 				}
 				r.counted(&r.res.Vectors.Text)
@@ -108,7 +107,7 @@ func (r *run) vectors(ctx context.Context) error {
 				needs = true
 				continue
 			}
-			if putErr := vectors.PutPhoto(ctx, x.id, key, r.d.ImageVersion, v, now); putErr != nil {
+			if putErr := vectors.PutPhoto(ctx, x.id, key, r.d.ImageVersion, v); putErr != nil {
 				return fmt.Errorf("photo vector of %s: %w", x.Key, putErr)
 			}
 			r.counted(&r.res.Vectors.Photo)

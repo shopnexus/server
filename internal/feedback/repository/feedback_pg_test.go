@@ -40,7 +40,7 @@ func send(t *testing.T, s repository.Store, account uuid.UUID, text string) repo
 
 func actions(t *testing.T, db *pgxpool.Pool, target uuid.UUID) []string {
 	t.Helper()
-	rows, err := db.Query(context.Background(), `SELECT action_kind FROM console_actions WHERE target_id = @id ORDER BY id`,
+	rows, err := db.Query(context.Background(), `SELECT action_kind FROM platform.console_actions WHERE target_id = @id ORDER BY id`,
 		pgx.StrictNamedArgs{"id": target})
 	if err != nil {
 		t.Fatal(err)
@@ -111,7 +111,7 @@ func TestInsertLimitAndTombstone(t *testing.T) {
 		t.Fatalf("a later day: %v", err)
 	}
 	gone := accounttest.New(t, db)
-	if _, err = db.Exec(ctx, `UPDATE accounts
+	if _, err = db.Exec(ctx, `UPDATE account.accounts
 SET status = 'deleted', deleted_at = now(), display_name = NULL, bio = NULL, avatar_key = NULL WHERE id = @id`,
 		pgx.StrictNamedArgs{"id": gone}); err != nil {
 		t.Fatal(err)

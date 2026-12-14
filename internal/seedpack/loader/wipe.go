@@ -39,7 +39,7 @@ func (l *Loader) PlanWipe(ctx context.Context, p *seedpack.Pack) (*WipePlan, err
 		a := &accounts[i]
 		ids[i] = p.Manifest.AccountID(a)
 	}
-	there, err := existing(ctx, l.d.Pool, "accounts", ids)
+	there, err := existing(ctx, l.d.Pool, "account.accounts", ids)
 	if err != nil {
 		return nil, err
 	}
@@ -51,10 +51,10 @@ func (l *Loader) PlanWipe(ctx context.Context, p *seedpack.Pack) (*WipePlan, err
 	}
 	w.People = len(w.ids)
 	err = l.d.Pool.QueryRow(ctx, `SELECT
-    (SELECT count(*) FROM listings WHERE seller_id = ANY(@ids)),
-    (SELECT count(*) FROM uploads WHERE owner_id = ANY(@ids)),
-    (SELECT count(*) FROM deals WHERE buyer_id = ANY(@ids) OR seller_id = ANY(@ids)),
-    (SELECT count(*) FROM messages m JOIN conversations c ON c.id = m.conversation_id
+    (SELECT count(*) FROM catalog.listings WHERE seller_id = ANY(@ids)),
+    (SELECT count(*) FROM media.uploads WHERE owner_id = ANY(@ids)),
+    (SELECT count(*) FROM deal.deals WHERE buyer_id = ANY(@ids) OR seller_id = ANY(@ids)),
+    (SELECT count(*) FROM chat.messages m JOIN chat.conversations c ON c.id = m.conversation_id
      WHERE c.account_a = ANY(@ids) OR c.account_b = ANY(@ids))`,
 		pgx.StrictNamedArgs{"ids": w.ids}).Scan(&w.Listings, &w.Uploads, &w.Deals, &w.Messages)
 	if err != nil {
@@ -78,7 +78,7 @@ func (l *Loader) Wipe(ctx context.Context, w *WipePlan, prog seedpack.Progress) 
 		return res, nil
 	}
 	// Every object of the people's uploads: originals, photos, thumbnails.
-	rows, err := l.d.Pool.Query(ctx, `SELECT id, coalesce(photo_key, ''), coalesce(thumb_key, '') FROM uploads WHERE owner_id = ANY(@ids)`,
+	rows, err := l.d.Pool.Query(ctx, `SELECT id, coalesce(photo_key, ''), coalesce(thumb_key, '') FROM media.uploads WHERE owner_id = ANY(@ids)`,
 		pgx.StrictNamedArgs{"ids": w.ids})
 	if err != nil {
 		return res, fmt.Errorf("read the uploads: %w", err)
@@ -111,7 +111,7 @@ func (l *Loader) Wipe(ctx context.Context, w *WipePlan, prog seedpack.Progress) 
 	}
 	bar := prog.Stage("rows", 0)
 	err = pgx.BeginFunc(ctx, l.d.Pool, func(tx pgx.Tx) error {
-		n, delErr := deleteFrom(ctx, tx, fks, "accounts", "id = ANY(@ids)", w.ids, nil)
+		n, delErr := deleteFrom(ctx, tx, fks, "account.accounts", "id = ANY(@ids)", w.ids, nil)
 		res.Rows = n
 		bar.Add(n)
 		return delErr

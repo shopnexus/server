@@ -31,7 +31,7 @@ func (s pgQueryVectors) Get(ctx context.Context, model, text string, now time.Ti
 		used time.Time
 	)
 	args := pgx.StrictNamedArgs{"model": model, "hash": textHash(text)}
-	err = s.db.QueryRow(ctx, `SELECT embedding::text, last_used_at FROM search_text_vectors
+	err = s.db.QueryRow(ctx, `SELECT embedding::text, last_used_at FROM discovery.search_text_vectors
 WHERE model_version = @model AND text_hash = @hash`, args).Scan(&v, &used)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, false, nil
@@ -44,7 +44,7 @@ WHERE model_version = @model AND text_hash = @hash`, args).Scan(&v, &used)
 	}
 	if now.Sub(used) >= domain.VectorTouchEvery {
 		args["now"] = now
-		if _, err = s.db.Exec(ctx, `UPDATE search_text_vectors SET last_used_at = @now, hits = hits + 1
+		if _, err = s.db.Exec(ctx, `UPDATE discovery.search_text_vectors SET last_used_at = @now, hits = hits + 1
 WHERE model_version = @model AND text_hash = @hash`, args); err != nil {
 			return nil, false, fmt.Errorf("count a use of the text vector: %w", err)
 		}
@@ -53,8 +53,8 @@ WHERE model_version = @model AND text_hash = @hash`, args); err != nil {
 }
 
 func (s pgQueryVectors) Put(ctx context.Context, model, text string, v []float32, now time.Time) error {
-	_, err := s.db.Exec(ctx, `INSERT INTO search_text_vectors (model_version, text_hash, embedding, created_at, last_used_at)
-VALUES (@model, @hash, @v::halfvec, @now, @now)
+	_, err := s.db.Exec(ctx, `INSERT INTO discovery.search_text_vectors (model_version, text_hash, embedding, last_used_at)
+VALUES (@model, @hash, @v::halfvec, @now)
 ON CONFLICT (model_version, text_hash) DO UPDATE SET embedding = excluded.embedding`,
 		pgx.StrictNamedArgs{"model": model, "hash": textHash(text), "v": pgvec.Format(v), "now": now})
 	if err != nil {
@@ -70,12 +70,12 @@ func (s pgQueryVectors) Sweep(ctx context.Context, now time.Time, keepUnused, ke
 		return nil
 	}
 	b := &pgx.Batch{}
-	b.Queue(`DELETE FROM search_text_vectors
+	b.Queue(`DELETE FROM discovery.search_text_vectors
 WHERE last_used_at < @used OR (hits = 0 AND last_used_at < @unused)`,
 		pgx.StrictNamedArgs{"used": now.Add(-keepUsed), "unused": now.Add(-keepUnused)}).Exec(count)
-	b.Queue(`DELETE FROM search_text_vectors WHERE ctid IN (
-	SELECT ctid FROM search_text_vectors ORDER BY hits, last_used_at
-	LIMIT greatest((SELECT count(*) FROM search_text_vectors) - @max, 0))`, pgx.StrictNamedArgs{"max": limit}).Exec(count)
+	b.Queue(`DELETE FROM discovery.search_text_vectors WHERE ctid IN (
+	SELECT ctid FROM discovery.search_text_vectors ORDER BY hits, last_used_at
+	LIMIT greatest((SELECT count(*) FROM discovery.search_text_vectors) - @max, 0))`, pgx.StrictNamedArgs{"max": limit}).Exec(count)
 	if err := s.db.SendBatch(ctx, b).Close(); err != nil {
 		return 0, fmt.Errorf("sweep text vectors: %w", err)
 	}
@@ -88,7 +88,7 @@ func NewPhotoVectors(db *pgxpool.Pool) PhotoVectors { return pgPhotoVectors{db} 
 
 func (s pgPhotoVectors) Get(ctx context.Context, upload uuid.UUID, model string, now time.Time) (vec []float32, found bool, err error) {
 	var text string
-	err = s.db.QueryRow(ctx, `SELECT embedding::text FROM search_photo_vectors
+	err = s.db.QueryRow(ctx, `SELECT embedding::text FROM discovery.search_photo_vectors
 WHERE upload_id = @id AND model_version = @model AND expires_at > @now`,
 		pgx.StrictNamedArgs{"id": upload, "model": model, "now": now}).Scan(&text)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -105,8 +105,8 @@ WHERE upload_id = @id AND model_version = @model AND expires_at > @now`,
 
 func (s pgPhotoVectors) Put(ctx context.Context, upload uuid.UUID, model string, v []float32, expires, now time.Time) error {
 	b := &pgx.Batch{}
-	b.Queue(`DELETE FROM search_photo_vectors WHERE expires_at <= @now`, pgx.StrictNamedArgs{"now": now})
-	b.Queue(`INSERT INTO search_photo_vectors (upload_id, model_version, embedding, expires_at)
+	b.Queue(`DELETE FROM discovery.search_photo_vectors WHERE expires_at <= @now`, pgx.StrictNamedArgs{"now": now})
+	b.Queue(`INSERT INTO discovery.search_photo_vectors (upload_id, model_version, embedding, expires_at)
 VALUES (@id, @model, @v::halfvec(1152), @expires)
 ON CONFLICT (upload_id) DO UPDATE SET model_version = excluded.model_version, embedding = excluded.embedding, expires_at = excluded.expires_at`,
 		pgx.StrictNamedArgs{"id": upload, "model": model, "v": pgvec.Format(v), "expires": expires})

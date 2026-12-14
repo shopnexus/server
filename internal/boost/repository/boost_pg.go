@@ -42,7 +42,7 @@ type querier interface {
 }
 
 func read(ctx context.Context, q querier, where string, args pgx.StrictNamedArgs) ([]domain.Boost, error) {
-	rows, err := q.Query(ctx, `SELECT `+columns+` FROM boosts `+where, args)
+	rows, err := q.Query(ctx, `SELECT `+columns+` FROM boost.boosts `+where, args)
 	if err != nil {
 		return nil, fmt.Errorf("select boosts: %w", err)
 	}
@@ -104,7 +104,7 @@ func (s pgStore) Insert(ctx context.Context, b domain.Boost) (domain.Boost, bool
 				return domain.ErrPending.WithBoost(c.ID())
 			}
 		}
-		if _, err = tx.Exec(ctx, `INSERT INTO boosts (id, listing_id, seller_id, request_key, package_code, run_days, price, status,
+		if _, err = tx.Exec(ctx, `INSERT INTO boost.boosts (id, listing_id, seller_id, request_key, package_code, run_days, price, status,
     payment_id, bumps, created_at, write_id)
 VALUES (@id, @listing, @seller, @key, @package, @days, @price, @status, @payment, 0, @created_at, @write_id)`, pgx.StrictNamedArgs{
 			"id": st.ID, "listing": st.ListingID, "seller": st.SellerID, "key": st.RequestKey, "package": st.Package,
@@ -164,7 +164,7 @@ func (s pgStore) Save(ctx context.Context, b *domain.Boost, writeID uuid.UUID, e
 func save(ctx context.Context, tx pgx.Tx, b *domain.Boost, writeID uuid.UUID, evs ...events.Event) error {
 	st := b.State()
 	batch := &pgx.Batch{}
-	batch.Queue(`UPDATE boosts SET status = @status, bumps = @bumps, started_at = @started_at, ends_at = @ends_at,
+	batch.Queue(`UPDATE boost.boosts SET status = @status, bumps = @bumps, started_at = @started_at, ends_at = @ends_at,
     next_tick_at = @next_tick_at, last_bump_at = @last_bump_at, ended_at = @ended_at, write_id = @write_id
 WHERE id = @id AND write_id = @read_write_id`, pgx.StrictNamedArgs{
 		"id": st.ID, "status": st.Status, "bumps": st.Bumps, "started_at": st.StartedAt, "ends_at": st.EndsAt,

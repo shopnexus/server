@@ -145,7 +145,7 @@ func TestSitemapAreas(t *testing.T) {
 	}
 	put(t, db, item{title: "iPhone", cat: "phones.iphone", price: 5_000_000, point: hn, status: domain.StatusReserved})
 	var latest time.Time
-	if err := db.QueryRow(ctx, `SELECT updated_at FROM listings WHERE id = $1`, newest).Scan(&latest); err != nil {
+	if err := db.QueryRow(ctx, `SELECT updated_at FROM catalog.listings WHERE id = $1`, newest).Scan(&latest); err != nil {
 		t.Fatal(err)
 	}
 	got, err := repository.NewListings(db).SitemapAreas(ctx, 5)

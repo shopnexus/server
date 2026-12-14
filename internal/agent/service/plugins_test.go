@@ -116,11 +116,11 @@ func TestPluginInstall(t *testing.T) {
 		entries.Items[1].Why == "" || entries.Items[0].Source.Path != "plugins/tickets" {
 		t.Fatalf("the entries %+v %v", entries.Items, err)
 	}
-	if _, err = s.ReviewPlugin(ctx, admin, NewPluginReview{MarketplaceID: mk.ID, Plugin: "elsewhere"}); !errors.Is(err, domain.ErrPluginNotInstallable) {
+	if _, err = s.ReviewPlugin(ctx, NewPluginReview{MarketplaceID: mk.ID, Plugin: "elsewhere"}); !errors.Is(err, domain.ErrPluginNotInstallable) {
 		t.Fatalf("a plugin not on GitHub: %v", err)
 	}
 
-	r, err := s.ReviewPlugin(ctx, admin, NewPluginReview{MarketplaceID: mk.ID, Plugin: "tickets"})
+	r, err := s.ReviewPlugin(ctx, NewPluginReview{MarketplaceID: mk.ID, Plugin: "tickets"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +229,7 @@ func TestPluginInstall(t *testing.T) {
 	}
 
 	// A new review of the name replaces it and keeps its secret.
-	r2, err := s.ReviewPlugin(ctx, admin, NewPluginReview{MarketplaceID: mk.ID, Plugin: "tickets"})
+	r2, err := s.ReviewPlugin(ctx, NewPluginReview{MarketplaceID: mk.ID, Plugin: "tickets"})
 	if err != nil || r2.Replaces == nil || r2.Replaces.ID != p.ID {
 		t.Fatalf("the second review %+v %v", r2.Replaces, err)
 	}

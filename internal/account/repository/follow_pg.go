@@ -33,10 +33,10 @@ func (s pgFollows) Follow(ctx context.Context, id, follower, followed uuid.UUID,
 			n                  int
 		)
 		b.Queue(`SELECT
-    EXISTS (SELECT 1 FROM account_blocks
+    EXISTS (SELECT 1 FROM account.blocks
             WHERE (blocker_id = @a AND blocked_id = @b) OR (blocker_id = @b AND blocked_id = @a)),
-    EXISTS (SELECT 1 FROM account_follows WHERE follower_id = @a AND followed_id = @b),
-    (SELECT count(*) FROM account_follows WHERE follower_id = @a)`,
+    EXISTS (SELECT 1 FROM account.follows WHERE follower_id = @a AND followed_id = @b),
+    (SELECT count(*) FROM account.follows WHERE follower_id = @a)`,
 			pgx.StrictNamedArgs{"a": follower, "b": followed}).QueryRow(func(row pgx.Row) error {
 			if err := row.Scan(&blocked, &following, &n); err != nil {
 				return fmt.Errorf("read the follow's facts: %w", err)
@@ -54,7 +54,7 @@ func (s pgFollows) Follow(ctx context.Context, id, follower, followed uuid.UUID,
 		case n >= domain.MaxFollows:
 			return domain.ErrFollowLimit
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO account_follows (id, follower_id, followed_id, created_at)
+		if _, err := tx.Exec(ctx, `INSERT INTO account.follows (id, follower_id, followed_id, created_at)
 VALUES (@id, @follower, @followed, @at)`,
 			pgx.StrictNamedArgs{"id": id, "follower": follower, "followed": followed, "at": at}); err != nil {
 			return fmt.Errorf("insert follow: %w", err)
@@ -68,7 +68,7 @@ VALUES (@id, @follower, @followed, @at)`,
 }
 
 func (s pgFollows) Unfollow(ctx context.Context, follower, followed uuid.UUID) error {
-	if _, err := s.db.Exec(ctx, `DELETE FROM account_follows WHERE follower_id = @follower AND followed_id = @followed`,
+	if _, err := s.db.Exec(ctx, `DELETE FROM account.follows WHERE follower_id = @follower AND followed_id = @followed`,
 		pgx.StrictNamedArgs{"follower": follower, "followed": followed}); err != nil {
 		return fmt.Errorf("delete follow: %w", err)
 	}
@@ -77,7 +77,7 @@ func (s pgFollows) Unfollow(ctx context.Context, follower, followed uuid.UUID) e
 
 func (s pgFollows) Following(ctx context.Context, follower, followed uuid.UUID) (bool, error) {
 	var following bool
-	if err := s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM account_follows
+	if err := s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM account.follows
 WHERE follower_id = @follower AND followed_id = @followed)`,
 		pgx.StrictNamedArgs{"follower": follower, "followed": followed}).Scan(&following); err != nil {
 		return false, fmt.Errorf("check follow: %w", err)
@@ -87,7 +87,7 @@ WHERE follower_id = @follower AND followed_id = @followed)`,
 
 func (s pgFollows) FollowerCount(ctx context.Context, followed uuid.UUID) (int, error) {
 	var n int
-	if err := s.db.QueryRow(ctx, `SELECT count(*) FROM account_follows WHERE followed_id = @followed`,
+	if err := s.db.QueryRow(ctx, `SELECT count(*) FROM account.follows WHERE followed_id = @followed`,
 		pgx.StrictNamedArgs{"followed": followed}).Scan(&n); err != nil {
 		return 0, fmt.Errorf("count followers: %w", err)
 	}
@@ -95,12 +95,12 @@ func (s pgFollows) FollowerCount(ctx context.Context, followed uuid.UUID) (int, 
 }
 
 func (s pgFollows) ListFollows(ctx context.Context, follower uuid.UUID, p page.Request) ([]Follow, error) {
-	return s.query(ctx, `SELECT id, followed_id, created_at FROM account_follows
+	return s.query(ctx, `SELECT id, followed_id, created_at FROM account.follows
 WHERE follower_id = @account AND id < @before ORDER BY id DESC LIMIT @limit`, follower, p)
 }
 
 func (s pgFollows) ListFollowers(ctx context.Context, followed uuid.UUID, p page.Request) ([]Follow, error) {
-	return s.query(ctx, `SELECT id, follower_id, created_at FROM account_follows
+	return s.query(ctx, `SELECT id, follower_id, created_at FROM account.follows
 WHERE followed_id = @account AND id < @before ORDER BY id DESC LIMIT @limit`, followed, p)
 }
 

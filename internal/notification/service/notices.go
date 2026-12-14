@@ -84,7 +84,7 @@ func (s *Notification) PutToken(ctx context.Context, session, account uuid.UUID,
 		return domain.ErrInvalidToken
 	}
 	// E4: an account deleted meanwhile is accountdomain.ErrSessionRevoked.
-	if err := s.d.Notices.PutToken(ctx, session, account, token, s.d.Now()); err != nil {
+	if err := s.d.Notices.PutToken(ctx, session, account, token); err != nil {
 		return fmt.Errorf("store token: %w", err)
 	}
 	return nil

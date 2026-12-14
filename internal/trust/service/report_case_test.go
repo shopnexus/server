@@ -22,7 +22,7 @@ func (e env) member(t *testing.T, name string) audit.Actor {
 	t.Helper()
 	id := uuid.NewV7()
 	if _, err := e.db.Exec(context.Background(), `
-INSERT INTO console_members (id, email, display_name, console_role, status, password_hash, must_change_password,
+INSERT INTO console.members (id, email, display_name, console_role, status, password_hash, must_change_password,
                              credentials_version, totp_last_step, created_at, updated_at, write_id)
 VALUES (@id, @email, @name, 'moderator', 'active', 'x', false, 1, 0, @at, @at, @id)`,
 		pgx.StrictNamedArgs{"id": id, "email": id.String() + "@console.test", "name": name, "at": time.Now()}); err != nil {
@@ -89,7 +89,7 @@ func TestReportCase(t *testing.T) {
 		t.Fatalf("dismiss again: %+v %v", d, err)
 	}
 	var resolutions int
-	if err = e.db.QueryRow(ctx, `SELECT count(*) FROM report_resolutions WHERE account_id = @account`,
+	if err = e.db.QueryRow(ctx, `SELECT count(*) FROM trust.report_resolutions WHERE account_id = @account`,
 		pgx.StrictNamedArgs{"account": seller}).Scan(&resolutions); err != nil || resolutions != 1 {
 		t.Fatalf("resolutions: %d %v", resolutions, err)
 	}

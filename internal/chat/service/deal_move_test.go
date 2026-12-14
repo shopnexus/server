@@ -23,7 +23,7 @@ import (
 func dealIn(t *testing.T, db *pgxpool.Pool, conversation, buyer, seller uuid.UUID) uuid.UUID {
 	t.Helper()
 	id := uuid.NewV7()
-	if _, err := db.Exec(context.Background(), `INSERT INTO deals (id, conversation_id, listing_id, buyer_id, seller_id, status,
+	if _, err := db.Exec(context.Background(), `INSERT INTO deal.deals (id, conversation_id, listing_id, buyer_id, seller_id, status,
     listed_price, write_id, created_at, updated_at)
 VALUES (@id, @conversation, @listing, @buyer, @seller, 'negotiating', 1500000, @id, now(), now())`, pgx.StrictNamedArgs{
 		"id": id, "conversation": conversation, "listing": catalogtest.Listing(t, db, seller), "buyer": buyer, "seller": seller,

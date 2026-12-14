@@ -69,7 +69,6 @@ type PluginReview struct {
 	FileCount   int
 	Plugin      plugin.Plugin
 	Origin      PluginOrigin
-	CreatedBy   uuid.UUID
 	CreatedAt   time.Time
 }
 
@@ -186,7 +185,7 @@ func scanMarketplace(r pgx.CollectableRow) (Marketplace, error) {
 }
 
 func (s pgPlugins) Marketplaces(ctx context.Context) ([]Marketplace, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+marketplaceColumns+` FROM agent_plugin_marketplaces ORDER BY repo`)
+	rows, err := s.db.Query(ctx, `SELECT `+marketplaceColumns+` FROM agent.plugin_marketplaces ORDER BY repo`)
 	if err != nil {
 		return nil, fmt.Errorf("select plugin marketplaces: %w", err)
 	}
@@ -198,7 +197,7 @@ func (s pgPlugins) Marketplaces(ctx context.Context) ([]Marketplace, error) {
 }
 
 func (s pgPlugins) Marketplace(ctx context.Context, id uuid.UUID) (Marketplace, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+marketplaceColumns+` FROM agent_plugin_marketplaces WHERE id = @id`,
+	rows, err := s.db.Query(ctx, `SELECT `+marketplaceColumns+` FROM agent.plugin_marketplaces WHERE id = @id`,
 		pgx.StrictNamedArgs{"id": id})
 	if err != nil {
 		return Marketplace{}, fmt.Errorf("select plugin marketplace: %w", err)
@@ -224,7 +223,7 @@ func marketplaceArgs(m Marketplace) pgx.StrictNamedArgs {
 func (s pgPlugins) AddMarketplace(ctx context.Context, m Marketplace, e audit.Entry) error {
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		b := &pgx.Batch{}
-		b.Queue(`INSERT INTO agent_plugin_marketplaces (`+marketplaceColumns+`)
+		b.Queue(`INSERT INTO agent.plugin_marketplaces (`+marketplaceColumns+`)
 VALUES (@id, @repo, @name, @description, @sha, @entries, @added_by, @added_at, @refreshed_by, @refreshed_at, @write_id)
 ON CONFLICT (id) DO NOTHING`, marketplaceArgs(m)).Fn = taken("insert plugin marketplace")
 		audit.Queue(b, e)
@@ -244,7 +243,7 @@ func (s pgPlugins) SaveMarketplace(ctx context.Context, m Marketplace, readWrite
 	args["read_write_id"] = readWriteID
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		b := &pgx.Batch{}
-		b.Queue(`UPDATE agent_plugin_marketplaces SET display_name = @name, description = @description, commit_sha = @sha,
+		b.Queue(`UPDATE agent.plugin_marketplaces SET display_name = @name, description = @description, commit_sha = @sha,
     entries = @entries, refreshed_by = @refreshed_by, refreshed_at = @refreshed_at, write_id = @write_id
 WHERE id = @id AND (write_id = @read_write_id OR write_id = @write_id)`, args).Fn = postgres.ExecAs("update plugin marketplace", ErrConflict)
 		audit.Queue(b, e)
@@ -257,14 +256,14 @@ WHERE id = @id AND (write_id = @read_write_id OR write_id = @write_id)`, args).F
 }
 
 func (s pgPlugins) RemoveMarketplace(ctx context.Context, id uuid.UUID, e func(Marketplace) audit.Entry) error {
-	return deleteRow(ctx, s.db, "plugin marketplace", `SELECT `+marketplaceColumns+` FROM agent_plugin_marketplaces WHERE id = @id FOR UPDATE`,
-		`DELETE FROM agent_plugin_marketplaces WHERE id = @id`, id, scanMarketplace, e)
+	return deleteRow(ctx, s.db, "plugin marketplace", `SELECT `+marketplaceColumns+` FROM agent.plugin_marketplaces WHERE id = @id FOR UPDATE`,
+		`DELETE FROM agent.plugin_marketplaces WHERE id = @id`, id, scanMarketplace, e)
 }
 
 func (s pgPlugins) KeepBundle(ctx context.Context, x SkillBundle) error {
-	if _, err := s.db.Exec(ctx, `INSERT INTO agent_plugin_bundles (digest, size_bytes, created_at) VALUES (@digest, @size, @at)
+	if _, err := s.db.Exec(ctx, `INSERT INTO agent.plugin_bundles (digest, created_at) VALUES (@digest, @at)
 ON CONFLICT (digest) DO UPDATE SET created_at = excluded.created_at`, pgx.StrictNamedArgs{
-		"digest": x.Digest, "size": x.SizeBytes, "at": x.At,
+		"digest": x.Digest, "at": x.At,
 	}); err != nil {
 		return fmt.Errorf("upsert plugin bundle: %w", err)
 	}
@@ -272,12 +271,12 @@ ON CONFLICT (digest) DO UPDATE SET created_at = excluded.created_at`, pgx.Strict
 }
 
 func (s pgPlugins) KeepReview(ctx context.Context, r PluginReview) error {
-	if _, err := s.db.Exec(ctx, `INSERT INTO agent_plugin_reviews (id, name, plugin_version, description, digest, size_bytes,
-    file_count, plugin, plugin_source, created_by, created_at)
-VALUES (@id, @name, @version, @description, @digest, @size, @files, @plugin, @source, @by, @at)
+	if _, err := s.db.Exec(ctx, `INSERT INTO agent.plugin_reviews (id, name, plugin_version, description, digest, size_bytes,
+    file_count, plugin, plugin_source, created_at)
+VALUES (@id, @name, @version, @description, @digest, @size, @files, @plugin, @source, @at)
 ON CONFLICT (id) DO NOTHING`, pgx.StrictNamedArgs{
 		"id": r.ID, "name": r.Name, "version": r.Version, "description": r.Description, "digest": r.Digest,
-		"size": r.SizeBytes, "files": r.FileCount, "plugin": r.Plugin, "source": r.Origin, "by": r.CreatedBy, "at": r.CreatedAt,
+		"size": r.SizeBytes, "files": r.FileCount, "plugin": r.Plugin, "source": r.Origin, "at": r.CreatedAt,
 	}); err != nil {
 		return fmt.Errorf("insert plugin review: %w", err)
 	}
@@ -287,9 +286,9 @@ ON CONFLICT (id) DO NOTHING`, pgx.StrictNamedArgs{
 func (s pgPlugins) Review(ctx context.Context, id uuid.UUID) (PluginReview, error) {
 	var r PluginReview
 	err := s.db.QueryRow(ctx, `SELECT id, name, plugin_version, description, digest, size_bytes, file_count, plugin,
-    plugin_source, created_by, created_at FROM agent_plugin_reviews WHERE id = @id`, pgx.StrictNamedArgs{"id": id}).
+    plugin_source, created_at FROM agent.plugin_reviews WHERE id = @id`, pgx.StrictNamedArgs{"id": id}).
 		Scan(&r.ID, &r.Name, &r.Version, &r.Description, &r.Digest, &r.SizeBytes, &r.FileCount, &r.Plugin, &r.Origin,
-			&r.CreatedBy, &r.CreatedAt)
+			&r.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return PluginReview{}, ErrNotFound
 	}
@@ -300,7 +299,7 @@ func (s pgPlugins) Review(ctx context.Context, id uuid.UUID) (PluginReview, erro
 }
 
 func (s pgPlugins) DeleteReview(ctx context.Context, id uuid.UUID) error {
-	tag, err := s.db.Exec(ctx, `DELETE FROM agent_plugin_reviews WHERE id = @id`, pgx.StrictNamedArgs{"id": id})
+	tag, err := s.db.Exec(ctx, `DELETE FROM agent.plugin_reviews WHERE id = @id`, pgx.StrictNamedArgs{"id": id})
 	if err != nil {
 		return fmt.Errorf("delete plugin review: %w", err)
 	}
@@ -313,10 +312,10 @@ func (s pgPlugins) DeleteReview(ctx context.Context, id uuid.UUID) error {
 const pluginColumns = `p.id, p.name, p.plugin_version, p.description, p.digest, p.size_bytes, p.file_count, p.plugin,
     p.plugin_source, p.allowed_hosts, p.setting_values, p.context_on, p.catalog_bytes, p.context_bytes,
     COALESCE((SELECT jsonb_agg(jsonb_build_object('name', x.name, 'sealed', encode(x.value_sealed, 'base64'),
-        'hint', x.value_hint) ORDER BY x.name) FROM agent_plugin_secrets AS x WHERE x.plugin_id = p.id), '[]'),
+        'hint', x.value_hint) ORDER BY x.name) FROM agent.plugin_secrets AS x WHERE x.plugin_id = p.id), '[]'),
     p.installed_by, p.installed_at, p.updated_by, p.updated_at, p.write_id,
     COALESCE((SELECT jsonb_agg(jsonb_build_object('id', a.id, 'name', a.display_name) ORDER BY a.display_name)
-        FROM ai_agent_plugins AS x JOIN ai_agents AS a ON a.id = x.agent_id WHERE x.plugin_id = p.id), '[]')`
+        FROM agent.ai_agent_plugins AS x JOIN agent.ai_agents AS a ON a.id = x.agent_id WHERE x.plugin_id = p.id), '[]')`
 
 func scanPlugin(r pgx.CollectableRow) (Plugin, error) {
 	var p Plugin
@@ -326,7 +325,7 @@ func scanPlugin(r pgx.CollectableRow) (Plugin, error) {
 }
 
 func (s pgPlugins) list(ctx context.Context, where string, args pgx.StrictNamedArgs) ([]Plugin, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+pluginColumns+` FROM agent_plugins AS p `+where+` ORDER BY p.name`, args)
+	rows, err := s.db.Query(ctx, `SELECT `+pluginColumns+` FROM agent.plugins AS p `+where+` ORDER BY p.name`, args)
 	if err != nil {
 		return nil, fmt.Errorf("select agent plugins: %w", err)
 	}
@@ -361,7 +360,7 @@ func (s pgPlugins) PluginNamed(ctx context.Context, name string) (Plugin, error)
 }
 
 func (s pgPlugins) AgentPlugins(ctx context.Context, agent uuid.UUID) ([]Plugin, error) {
-	return s.list(ctx, "JOIN ai_agent_plugins AS on_ ON on_.plugin_id = p.id AND on_.agent_id = @agent",
+	return s.list(ctx, "JOIN agent.ai_agent_plugins AS on_ ON on_.plugin_id = p.id AND on_.agent_id = @agent",
 		pgx.StrictNamedArgs{"agent": agent})
 }
 
@@ -381,8 +380,8 @@ func queueSecrets(b *pgx.Batch, owner uuid.UUID, secrets []PluginSecret) {
 	for _, x := range secrets {
 		names, sealed, hints = append(names, x.Name), append(sealed, x.Sealed), append(hints, x.Hint)
 	}
-	b.Queue(`DELETE FROM agent_plugin_secrets WHERE plugin_id = @plugin`, pgx.StrictNamedArgs{"plugin": owner}).Fn = postgres.ExecAs("delete plugin secrets", nil)
-	b.Queue(`INSERT INTO agent_plugin_secrets (plugin_id, name, value_sealed, value_hint)
+	b.Queue(`DELETE FROM agent.plugin_secrets WHERE plugin_id = @plugin`, pgx.StrictNamedArgs{"plugin": owner}).Fn = postgres.ExecAs("delete plugin secrets", nil)
+	b.Queue(`INSERT INTO agent.plugin_secrets (plugin_id, name, value_sealed, value_hint)
 SELECT @plugin, n, v, h FROM unnest(@names::text[], @sealed::bytea[], @hints::text[]) AS x (n, v, h)`,
 		pgx.StrictNamedArgs{"plugin": owner, "names": names, "sealed": sealed, "hints": hints}).Fn = postgres.ExecAs("insert plugin secrets", nil)
 }
@@ -392,7 +391,7 @@ func (s pgPlugins) Install(ctx context.Context, review uuid.UUID, p Plugin, read
 ) error {
 	return inTx(ctx, s.db, "install agent plugin", func(tx pgx.Tx) error {
 		var name string
-		if err := tx.QueryRow(ctx, `DELETE FROM agent_plugin_reviews WHERE id = @review RETURNING name`,
+		if err := tx.QueryRow(ctx, `DELETE FROM agent.plugin_reviews WHERE id = @review RETURNING name`,
 			pgx.StrictNamedArgs{"review": review}).Scan(&name); errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		} else if err != nil {
@@ -405,7 +404,7 @@ func (s pgPlugins) Install(ctx context.Context, review uuid.UUID, p Plugin, read
 			return err
 		}
 		var clash bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM agent_skills WHERE name = @name)`,
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM agent.skills WHERE name = @name)`,
 			pgx.StrictNamedArgs{"name": p.Name}).Scan(&clash); err != nil {
 			return fmt.Errorf("read the skills' names: %w", err)
 		}
@@ -413,14 +412,14 @@ func (s pgPlugins) Install(ctx context.Context, review uuid.UUID, p Plugin, read
 			return ErrNameTaken
 		}
 		args := pluginArgs(p)
-		q := `INSERT INTO agent_plugins (id, name, plugin_version, description, digest, size_bytes, file_count, plugin,
+		q := `INSERT INTO agent.plugins (id, name, plugin_version, description, digest, size_bytes, file_count, plugin,
     plugin_source, allowed_hosts, setting_values, context_on, catalog_bytes, context_bytes, installed_by, installed_at,
     updated_by, updated_at, write_id)
 VALUES (@id, @name, @version, @description, @digest, @size, @files, @plugin, @source, @hosts, @settings, @context_on,
     @catalog_bytes, @context_bytes, @installed_by, @installed_at, @updated_by, @updated_at, @write_id)
 ON CONFLICT DO NOTHING`
 		if readWriteID != nil {
-			q = `UPDATE agent_plugins SET plugin_version = @version, description = @description, digest = @digest,
+			q = `UPDATE agent.plugins SET plugin_version = @version, description = @description, digest = @digest,
     size_bytes = @size, file_count = @files, plugin = @plugin, plugin_source = @source, allowed_hosts = @hosts,
     setting_values = @settings, context_on = @context_on, catalog_bytes = @catalog_bytes,
     context_bytes = @context_bytes, installed_by = @installed_by, installed_at = @installed_at,
@@ -442,12 +441,12 @@ WHERE id = @id AND name = @name AND write_id = @read_write_id`
 }
 
 // pluginAgents is the agents that have the plugin @plugin on.
-const pluginAgents = `SELECT agent_id FROM ai_agent_plugins WHERE plugin_id = @plugin`
+const pluginAgents = `SELECT agent_id FROM agent.ai_agent_plugins WHERE plugin_id = @plugin`
 
 // lockPluginAgents locks the agents with the plugin id on, as a turn-on
 // does, so the sums of their lists hold until commit.
 func lockPluginAgents(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
-	rows, err := tx.Query(ctx, `SELECT a.id FROM ai_agents AS a WHERE a.id IN (`+pluginAgents+`) ORDER BY a.id FOR UPDATE OF a`,
+	rows, err := tx.Query(ctx, `SELECT a.id FROM agent.ai_agents AS a WHERE a.id IN (`+pluginAgents+`) ORDER BY a.id FOR UPDATE OF a`,
 		pgx.StrictNamedArgs{"plugin": id})
 	if err != nil {
 		return fmt.Errorf("lock the plugin's agents: %w", err)
@@ -467,12 +466,12 @@ func queueConnectors(b *pgx.Batch, owner uuid.UUID, connectors []Connector) {
 	for i := range connectors {
 		sources = append(sources, connectors[i].Source)
 	}
-	b.Queue(`DELETE FROM agent_connectors WHERE plugin_id = @plugin AND NOT source_name = ANY(@sources)`,
+	b.Queue(`DELETE FROM agent.connectors WHERE plugin_id = @plugin AND NOT source_name = ANY(@sources)`,
 		pgx.StrictNamedArgs{"plugin": owner, "sources": sources}).Fn = postgres.ExecAs("delete plugin connectors", nil)
 	for i := range connectors {
 		args := connectorArgs(connectors[i])
 		args["plugin"], args["headers"] = owner, nonNil(connectors[i].Headers)
-		b.Queue(`INSERT INTO agent_connectors (id, display_name, source_name, url, transport, token_sealed, token_hint,
+		b.Queue(`INSERT INTO agent.connectors (id, display_name, source_name, url, transport, token_sealed, token_hint,
     header_name, tools, skipped, tools_off, tools_background, connect_status, connect_error, checked_at, created_by,
     created_at, updated_by, updated_at, write_id, plugin_id, headers)
 VALUES (@id, @name, @source, @url, @transport, @token, @hint, @header, @tools, @skipped, @off, @background, @status,
@@ -483,7 +482,7 @@ ON CONFLICT (source_name) DO UPDATE SET display_name = excluded.display_name, ur
     connect_status = excluded.connect_status, connect_error = excluded.connect_error,
     checked_at = excluded.checked_at, updated_by = excluded.updated_by, updated_at = excluded.updated_at,
     write_id = excluded.write_id
-WHERE agent_connectors.plugin_id = excluded.plugin_id`, args).Fn = postgres.ExecAs("write plugin connector", ErrTaken)
+WHERE connectors.plugin_id = excluded.plugin_id`, args).Fn = postgres.ExecAs("write plugin connector", ErrTaken)
 	}
 }
 
@@ -497,7 +496,7 @@ func (s pgPlugins) SavePlugin(ctx context.Context, p Plugin, readWriteID uuid.UU
 			return err
 		}
 		b := &pgx.Batch{}
-		b.Queue(`UPDATE agent_plugins SET allowed_hosts = @hosts, setting_values = @settings, context_on = @context_on,
+		b.Queue(`UPDATE agent.plugins SET allowed_hosts = @hosts, setting_values = @settings, context_on = @context_on,
     context_bytes = @context_bytes, updated_by = @updated_by, updated_at = @updated_at, write_id = @write_id
 WHERE id = @id AND (write_id = @read_write_id OR write_id = @write_id)`, pgx.StrictNamedArgs{
 			"id": args["id"], "hosts": args["hosts"], "settings": args["settings"], "context_on": args["context_on"],
@@ -520,27 +519,27 @@ WHERE id = @id AND (write_id = @read_write_id OR write_id = @write_id)`, pgx.Str
 }
 
 func (s pgPlugins) RemovePlugin(ctx context.Context, id uuid.UUID, e func(Plugin) audit.Entry) error {
-	return deleteRow(ctx, s.db, "agent plugin", `SELECT `+pluginColumns+` FROM agent_plugins AS p WHERE p.id = @id FOR UPDATE OF p`,
-		`DELETE FROM agent_plugins WHERE id = @id`, id, scanPlugin, e)
+	return deleteRow(ctx, s.db, "agent plugin", `SELECT `+pluginColumns+` FROM agent.plugins AS p WHERE p.id = @id FOR UPDATE OF p`,
+		`DELETE FROM agent.plugins WHERE id = @id`, id, scanPlugin, e)
 }
 
 func (s pgPlugins) SetAgentPlugin(ctx context.Context, agent, id uuid.UUID, on bool, budget Budget, e audit.Entry) (bool, error) {
-	return setAgentLink(ctx, s.db, "plugin", "agent_plugins", "ai_agent_plugins", "plugin_id", agent, id, on,
+	return setAgentLink(ctx, s.db, "plugin", "agent.plugins", "agent.ai_agent_plugins", "plugin_id", agent, id, on,
 		func(tx pgx.Tx) error {
 			return overBudget(ctx, tx, `@agent::uuid`, pgx.StrictNamedArgs{"agent": agent}, budget)
 		}, e)
 }
 
 // pluginBundleUnnamed is the condition that nothing names the bundle b.
-const pluginBundleUnnamed = `NOT EXISTS (SELECT 1 FROM agent_plugins AS p WHERE p.digest = b.digest)
-    AND NOT EXISTS (SELECT 1 FROM agent_plugin_reviews AS r WHERE r.digest = b.digest)
-    AND NOT EXISTS (SELECT 1 FROM agent_conversation_skills AS c
+const pluginBundleUnnamed = `NOT EXISTS (SELECT 1 FROM agent.plugins AS p WHERE p.digest = b.digest)
+    AND NOT EXISTS (SELECT 1 FROM agent.plugin_reviews AS r WHERE r.digest = b.digest)
+    AND NOT EXISTS (SELECT 1 FROM agent.conversation_skills AS c
         WHERE c.plugins @> jsonb_build_array(jsonb_build_object('digest', b.digest)))`
 
 func (s pgPlugins) Sweep(ctx context.Context, reviews, bundles time.Time, drop func(context.Context, string) error) ([]string, error) {
-	if _, err := s.db.Exec(ctx, `DELETE FROM agent_plugin_reviews WHERE created_at < @before`,
+	if _, err := s.db.Exec(ctx, `DELETE FROM agent.plugin_reviews WHERE created_at < @before`,
 		pgx.StrictNamedArgs{"before": reviews}); err != nil {
 		return nil, fmt.Errorf("delete old plugin reviews: %w", err)
 	}
-	return sweepBundles(ctx, s.db, "agent_plugin_bundles", pluginBundleUnnamed, bundles, drop)
+	return sweepBundles(ctx, s.db, "agent.plugin_bundles", pluginBundleUnnamed, bundles, drop)
 }

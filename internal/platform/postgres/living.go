@@ -16,7 +16,7 @@ import (
 // tombstone. The rest of the batch has run by then, so gone must abort the
 // tx; a write that skips quietly maps gone to nil after the rollback.
 func QueueLockLiving(b *pgx.Batch, account uuid.UUID, gone error) {
-	b.Queue(`SELECT status = 'deleted' FROM accounts WHERE id = @id FOR SHARE`,
+	b.Queue(`SELECT status = 'deleted' FROM account.public_accounts WHERE id = @id FOR SHARE`,
 		pgx.StrictNamedArgs{"id": account}).QueryRow(func(row pgx.Row) error {
 		var deleted bool
 		err := row.Scan(&deleted)

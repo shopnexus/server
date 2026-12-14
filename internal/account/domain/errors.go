@@ -1,8 +1,6 @@
 package domain
 
 import (
-	"errors"
-
 	"github.com/shopnexus/server/internal/platform/apperr"
 )
 
@@ -34,7 +32,6 @@ var (
 
 	ErrIdentityTaken     = apperr.New(apperr.KindConflict, "identity_taken", "this sign-in method belongs to another account")
 	ErrIdentityKindTaken = apperr.New(apperr.KindConflict, "identity_kind_taken", "the account has a sign-in method of this kind already")
-	ErrUnknownIdentity   = errors.New("credentials: no such identity")
 
 	ErrInvalidRefreshToken = apperr.New(apperr.KindUnauthenticated, "invalid_refresh_token", "the refresh token is not valid")
 	ErrSessionRevoked      = apperr.New(apperr.KindUnauthenticated, "session_revoked", "the session was signed out")

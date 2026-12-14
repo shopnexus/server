@@ -175,7 +175,7 @@ func TestSaveWritesItsAuditEntryOrNothing(t *testing.T) {
 	entry := audit.Entry{Actor: audit.ByCLI("test"), Action: audit.AccountSuspend, Target: audit.Account(id), At: now}
 	count := func() int {
 		var n int
-		if err := db.QueryRow(ctx, `SELECT count(*) FROM console_actions WHERE target_id = @id`, pgx.StrictNamedArgs{"id": id}).Scan(&n); err != nil {
+		if err := db.QueryRow(ctx, `SELECT count(*) FROM platform.console_actions WHERE target_id = @id`, pgx.StrictNamedArgs{"id": id}).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
 		return n
@@ -393,19 +393,19 @@ func TestErase(t *testing.T) {
 	s := repository.NewAccounts(db)
 	me, other := seed(t, s), seed(t, s)
 	for _, q := range []string{
-		`INSERT INTO credentials (account_id, write_id) VALUES (@id, @id)`,
-		`INSERT INTO identities (id, account_id, kind, identifier) VALUES (uuidv7(), @id::uuid, 'phone', '+8499' || substr(md5(@id::text), 1, 7))`,
-		`INSERT INTO identities (id, account_id, kind, identifier) VALUES (uuidv7(), @id::uuid, 'email', @id::text || '@example.com')`,
+		`INSERT INTO account.credentials (account_id, write_id) VALUES (@id, @id)`,
+		`INSERT INTO account.identities (id, account_id, kind, identifier) VALUES (uuidv7(), @id::uuid, 'phone', '+8499' || substr(md5(@id::text), 1, 7))`,
+		`INSERT INTO account.identities (id, account_id, kind, identifier) VALUES (uuidv7(), @id::uuid, 'email', @id::text || '@example.com')`,
 		// A sign-in code to the account's email, an add-email code it asked
 		// for, and the email's send quota.
-		`INSERT INTO otp_challenges (id, purpose, kind, destination, code_hash, ip, expires_at, created_at, write_id)
-VALUES (uuidv7(), 'sign_in', 'email', @id::text || '@example.com', '\x00', '127.0.0.1', now() + interval '5 minutes', now(), uuidv7())`,
-		`INSERT INTO otp_challenges (id, purpose, kind, destination, account_id, code_hash, ip, expires_at, created_at, write_id)
-VALUES (uuidv7(), 'add_identity', 'email', 'other-' || @id::text || '@example.com', @id::uuid, '\x00', '127.0.0.1', now() + interval '5 minutes', now(), uuidv7())`,
-		`INSERT INTO otp_quotas (subject, sent_at, write_id) VALUES ('dest:' || @id::text || '@example.com', ARRAY[now()], uuidv7())`,
-		`INSERT INTO addresses (id, account_id, recipient_name, phone, street, commune_code, kind, is_default, request_key, write_id, created_at)
-VALUES (uuidv7(), @id, 'Linh', '0912345678', '1 Lê Lợi', (SELECT code FROM communes ORDER BY code LIMIT 1), 'home', true, gen_random_uuid(), uuidv7(), now())`,
-		`INSERT INTO sessions (id, account_id, refresh_hash, auth_time, created_at, last_used_at, expires_at, write_id)
+		`INSERT INTO account.otp_challenges (id, purpose, kind, destination, code_hash, expires_at, created_at, write_id)
+VALUES (uuidv7(), 'sign_in', 'email', @id::text || '@example.com', '\x00', now() + interval '5 minutes', now(), uuidv7())`,
+		`INSERT INTO account.otp_challenges (id, purpose, kind, destination, account_id, code_hash, expires_at, created_at, write_id)
+VALUES (uuidv7(), 'add_identity', 'email', 'other-' || @id::text || '@example.com', @id::uuid, '\x00', now() + interval '5 minutes', now(), uuidv7())`,
+		`INSERT INTO account.otp_quotas (subject, sent_at, write_id) VALUES ('dest:' || @id::text || '@example.com', ARRAY[now()], uuidv7())`,
+		`INSERT INTO account.addresses (id, account_id, recipient_name, phone, street, commune_code, kind, is_default, request_key, write_id, created_at)
+VALUES (uuidv7(), @id, 'Linh', '0912345678', '1 Lê Lợi', (SELECT code FROM region.communes ORDER BY code LIMIT 1), 'home', true, gen_random_uuid(), uuidv7(), now())`,
+		`INSERT INTO account.sessions (id, account_id, refresh_hash, auth_time, created_at, last_used_at, expires_at, write_id)
 VALUES (uuidv7(), @id, decode(md5(random()::text), 'hex'), now(), current_timestamp, transaction_timestamp(), now() + interval '30 days', uuidv7())`,
 	} {
 		if _, err := db.Exec(ctx, q, pgx.StrictNamedArgs{"id": me}); err != nil {
@@ -415,7 +415,7 @@ VALUES (uuidv7(), @id, decode(md5(random()::text), 'hex'), now(), current_timest
 	if err := s.Block(ctx, uuid.NewV7(), other, me, now); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(ctx, `INSERT INTO account_follows (id, follower_id, followed_id, created_at) VALUES (uuidv7(), @id, @other, now())`,
+	if _, err := db.Exec(ctx, `INSERT INTO account.follows (id, follower_id, followed_id, created_at) VALUES (uuidv7(), @id, @other, now())`,
 		pgx.StrictNamedArgs{"id": me, "other": other}); err != nil {
 		t.Fatal(err)
 	}
@@ -436,15 +436,15 @@ VALUES (uuidv7(), @id, decode(md5(random()::text), 'hex'), now(), current_timest
 		t.Fatalf("stored: %+v %v", got, err)
 	}
 	for q, want := range map[string]int{
-		`SELECT count(*) FROM credentials WHERE account_id = @id`:                                                 0,
-		`SELECT count(*) FROM identities WHERE account_id = @id`:                                                  0,
-		`SELECT count(*) FROM addresses WHERE account_id = @id`:                                                   0,
-		`SELECT count(*) FROM account_blocks WHERE blocker_id = @id OR blocked_id = @id`:                          0,
-		`SELECT count(*) FROM account_follows WHERE follower_id = @id OR followed_id = @id`:                       0,
-		`SELECT count(*) FROM sessions WHERE account_id = @id AND revoked_at IS NULL`:                             0,
-		`SELECT count(*) FROM events WHERE subject_id = @id AND kind = 'account.deleted'`:                         1,
-		`SELECT count(*) FROM otp_challenges WHERE account_id = @id OR destination = @id::text || '@example.com'`: 0,
-		`SELECT count(*) FROM otp_quotas WHERE subject = 'dest:' || @id::text || '@example.com'`:                  0,
+		`SELECT count(*) FROM account.credentials WHERE account_id = @id`:                                                 0,
+		`SELECT count(*) FROM account.identities WHERE account_id = @id`:                                                  0,
+		`SELECT count(*) FROM account.addresses WHERE account_id = @id`:                                                   0,
+		`SELECT count(*) FROM account.blocks WHERE blocker_id = @id OR blocked_id = @id`:                                  0,
+		`SELECT count(*) FROM account.follows WHERE follower_id = @id OR followed_id = @id`:                               0,
+		`SELECT count(*) FROM account.sessions WHERE account_id = @id AND revoked_at IS NULL`:                             0,
+		`SELECT count(*) FROM platform.events WHERE subject_id = @id AND kind = 'account.deleted'`:                        1,
+		`SELECT count(*) FROM account.otp_challenges WHERE account_id = @id OR destination = @id::text || '@example.com'`: 0,
+		`SELECT count(*) FROM account.otp_quotas WHERE subject = 'dest:' || @id::text || '@example.com'`:                  0,
 	} {
 		if n := count(t, db, q, me); n != want {
 			t.Errorf("%s: %d, want %d", q, n, want)
@@ -496,7 +496,7 @@ func TestCountWithPhone(t *testing.T) {
 	if n, err := s.CountWithPhone(ctx); err != nil || n != 2 {
 		t.Fatalf("%d %v", n, err)
 	}
-	if _, err := db.Exec(ctx, `UPDATE accounts
+	if _, err := db.Exec(ctx, `UPDATE account.accounts
 SET status = 'deleted', deleted_at = now(), display_name = NULL, bio = NULL, avatar_key = NULL WHERE id = @id`,
 		pgx.StrictNamedArgs{"id": gone}); err != nil {
 		t.Fatal(err)
@@ -518,8 +518,8 @@ func TestMailbox(t *testing.T) {
 		t.Fatalf("new account: %q %q %v", addr, loc, err)
 	}
 	for _, q := range []string{
-		`INSERT INTO credentials (account_id, write_id) VALUES (@id, @id)`,
-		`INSERT INTO identities (id, account_id, kind, identifier) VALUES (@id, @id, 'email', 'linh@example.com')`,
+		`INSERT INTO account.credentials (account_id, write_id) VALUES (@id, @id)`,
+		`INSERT INTO account.identities (id, account_id, kind, identifier) VALUES (@id, @id, 'email', 'linh@example.com')`,
 	} {
 		if _, err := db.Exec(ctx, q, pgx.StrictNamedArgs{"id": id}); err != nil {
 			t.Fatal(err)

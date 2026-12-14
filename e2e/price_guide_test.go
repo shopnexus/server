@@ -57,14 +57,14 @@ func TestPriceGuide(t *testing.T) {
 	}
 	for i, days := range []int{2, 6, 10} {
 		expectStatus(t, call(t, "POST", "/v1/listings/"+ids[i]+"/mark-sold", nil, bearer(seller.AccessToken)), http.StatusOK)
-		if _, err := db.Exec(context.Background(), `UPDATE listings SET published_at = sold_at - make_interval(days => @days)
+		if _, err := db.Exec(context.Background(), `UPDATE catalog.listings SET published_at = sold_at - make_interval(days => @days)
 WHERE id = @id`, pgx.StrictNamedArgs{"id": ids[i], "days": days}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	testenv.Eventually(t, 30*time.Second, func() error {
 		var n int
-		if err := db.QueryRow(context.Background(), `SELECT count(*) FROM listing_text_vectors WHERE listing_id = ANY(@ids::uuid[])`,
+		if err := db.QueryRow(context.Background(), `SELECT count(*) FROM catalog.listing_text_vectors WHERE listing_id = ANY(@ids::uuid[])`,
 			pgx.StrictNamedArgs{"ids": ids}).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
@@ -76,7 +76,7 @@ WHERE id = @id`, pgx.StrictNamedArgs{"id": ids[i], "days": days}); err != nil {
 	w := expect[searchWatch](t, call(t, "POST", "/v1/search/watches",
 		map[string]any{"q": "ghế " + word, "price_max": 1_250_000}, bearer(buyer.AccessToken)), http.StatusCreated)
 	// The model's phrases for an unknown word are not this test's subject.
-	if _, err := db.Exec(context.Background(), `UPDATE search_watches SET phrases = jsonb_build_array(@word::text) WHERE id = @id`,
+	if _, err := db.Exec(context.Background(), `UPDATE discovery.search_watches SET phrases = jsonb_build_array(@word::text) WHERE id = @id`,
 		pgx.StrictNamedArgs{"word": word, "id": w.ID}); err != nil {
 		t.Fatal(err)
 	}

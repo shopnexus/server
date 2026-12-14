@@ -61,7 +61,7 @@ func TestCodes(t *testing.T) {
 		t.Fatalf("get: %+v", c)
 	}
 	gone := accounttest.New(t, db)
-	if _, err = db.Exec(ctx, `UPDATE accounts
+	if _, err = db.Exec(ctx, `UPDATE account.accounts
 SET status = 'deleted', deleted_at = now(), display_name = NULL, bio = NULL, avatar_key = NULL WHERE id = $1`, gone); err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +139,7 @@ func TestLinks(t *testing.T) {
 	if err = links.Imported(ctx, first.ID, 2, uuid.NewV7(), now); err != nil {
 		t.Fatal(err)
 	}
-	if n := count(t, db, `SELECT count(*) FROM events WHERE kind = 'chotot_link.imported' AND subject_id = ANY(@ids)`,
+	if n := count(t, db, `SELECT count(*) FROM platform.events WHERE kind = 'chotot_link.imported' AND subject_id = ANY(@ids)`,
 		pgx.StrictNamedArgs{"ids": []uuid.UUID{moved.ID, first.ID}}); n != 1 {
 		t.Fatalf("%d events", n)
 	}
@@ -246,7 +246,7 @@ func TestImports(t *testing.T) {
 	if err = imports.Sold(ctx, a.ID, uuid.NewV7(), now); err != nil {
 		t.Fatal(err)
 	}
-	if n := count(t, db, `SELECT count(*) FROM events WHERE kind = 'chotot_import.sold' AND subject_id = @id`,
+	if n := count(t, db, `SELECT count(*) FROM platform.events WHERE kind = 'chotot_import.sold' AND subject_id = @id`,
 		pgx.StrictNamedArgs{"id": a.ID}); n != 1 {
 		t.Fatalf("%d events", n)
 	}
@@ -262,7 +262,7 @@ func TestImports(t *testing.T) {
 	if err = repository.NewLinks(db).DeleteAccount(ctx, me); err != nil {
 		t.Fatal(err)
 	}
-	for _, table := range []string{"chotot_codes", "chotot_links", "chotot_imports"} {
+	for _, table := range []string{"chotot.codes", "chotot.links", "chotot.imports"} {
 		if n := count(t, db, `SELECT count(*) FROM `+table+` WHERE account_id = @id`, pgx.StrictNamedArgs{"id": me}); n != 0 {
 			t.Fatalf("%s kept %d rows", table, n)
 		}

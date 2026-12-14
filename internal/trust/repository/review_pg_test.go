@@ -75,7 +75,7 @@ func TestReviews(t *testing.T) {
 	r1 := review(t, s, o1, seller, one, l1, 4)
 	r2 := review(t, s, o2, seller, two, l2, 2)
 	var posted int
-	if err := db.QueryRow(ctx, `SELECT count(*) FROM events WHERE kind = 'review.posted' AND id = ANY(@ids)`,
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM platform.events WHERE kind = 'review.posted' AND id = ANY(@ids)`,
 		pgx.StrictNamedArgs{"ids": []uuid.UUID{r1.ID(), r2.ID()}}).Scan(&posted); err != nil || posted != 2 {
 		t.Fatalf("one review.posted per review: %d %v", posted, err)
 	}
@@ -299,7 +299,7 @@ func TestRevealAndReply(t *testing.T) {
 		t.Fatalf("reply: %+v %v", got.State(), err)
 	}
 	var replied int
-	if err = db.QueryRow(ctx, `SELECT count(*) FROM events WHERE kind = 'review.replied' AND subject_id = @id`,
+	if err = db.QueryRow(ctx, `SELECT count(*) FROM platform.events WHERE kind = 'review.replied' AND subject_id = @id`,
 		pgx.StrictNamedArgs{"id": first.ID()}).Scan(&replied); err != nil || replied != 1 {
 		t.Fatalf("review.replied: %d %v", replied, err)
 	}
@@ -327,7 +327,7 @@ func TestReviewPhotosAndHelpfulMarks(t *testing.T) {
 		t.Fatalf("%+v %v", got.Photos(), err)
 	}
 	for _, who := range []uuid.UUID{reader, reader, buyer} {
-		if err = s.MarkHelpful(ctx, r.ID(), who, now); err != nil {
+		if err = s.MarkHelpful(ctx, r.ID(), who); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -361,7 +361,7 @@ func TestHelpfulMarksOfADeletedReview(t *testing.T) {
 	o, l := order(t, db, buyer, seller)
 	r := review(t, s, o, seller, buyer, l, 4)
 	for _, who := range []uuid.UUID{reader, gone} {
-		if err := s.MarkHelpful(ctx, r.ID(), who, now); err != nil {
+		if err := s.MarkHelpful(ctx, r.ID(), who); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -381,7 +381,7 @@ func TestHelpfulMarksOfADeletedReview(t *testing.T) {
 		t.Fatalf("after the delete: %+v %v", marks, err)
 	}
 	for name, id := range map[string]uuid.UUID{"deleted": r.ID(), "unknown": uuid.NewV7()} {
-		if err := s.MarkHelpful(ctx, id, reader, now); !errors.Is(err, repository.ErrNotFound) {
+		if err := s.MarkHelpful(ctx, id, reader); !errors.Is(err, repository.ErrNotFound) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}

@@ -58,7 +58,7 @@ func TestPaymentInsertOncePerProductAndSave(t *testing.T) {
 		t.Fatalf("saved %+v", st)
 	}
 	var n int
-	if err = db.QueryRow(ctx, `SELECT count(*) FROM events WHERE subject_id = $1 AND kind = 'payment.succeeded'`, got.ID()).Scan(&n); err != nil || n != 1 {
+	if err = db.QueryRow(ctx, `SELECT count(*) FROM platform.events WHERE subject_id = $1 AND kind = 'payment.succeeded'`, got.ID()).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("events %d %v", n, err)
 	}
 }

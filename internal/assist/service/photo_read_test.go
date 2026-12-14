@@ -105,7 +105,7 @@ func TestPhotoReadOfAPostedPhoto(t *testing.T) {
 	if _, err := e.reads.Insert(ctx, r, uuid.Nil()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.db.Exec(ctx, `UPDATE uploads SET status = 'attached', holder_id = gen_random_uuid(), shape = 'photo' WHERE id = @id`,
+	if _, err := e.db.Exec(ctx, `UPDATE media.uploads SET status = 'attached', holder_id = gen_random_uuid(), shape = 'photo' WHERE id = @id`,
 		pgx.StrictNamedArgs{"id": photo}); err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestPhotoReadRefusals(t *testing.T) {
 		}
 	}
 	var n int
-	if err := e.db.QueryRow(context.Background(), `SELECT count(*) FROM listing_reads WHERE account_id = @a`,
+	if err := e.db.QueryRow(context.Background(), `SELECT count(*) FROM assist.listing_reads WHERE account_id = @a`,
 		pgx.StrictNamedArgs{"a": seller}).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("%d refused reads kept: %v", n, err)
 	}

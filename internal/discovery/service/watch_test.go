@@ -40,7 +40,7 @@ func (s *sweeps) Schedule(_ context.Context, id uuid.UUID) error {
 func (e env) matched(t *testing.T, watch uuid.UUID) int {
 	t.Helper()
 	var n int
-	if err := e.db.QueryRow(context.Background(), `SELECT count(*) FROM events WHERE kind = 'search_watch.matched' AND subject_id = $1`, watch).Scan(&n); err != nil {
+	if err := e.db.QueryRow(context.Background(), `SELECT count(*) FROM platform.events WHERE kind = 'search_watch.matched' AND subject_id = $1`, watch).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	return n
@@ -169,7 +169,7 @@ func TestWatchRefusals(t *testing.T) {
 		t.Fatalf("a GPS point becomes its commune: %+v %v", v, err)
 	}
 	var stored string
-	if err = e.db.QueryRow(ctx, `SELECT coalesce(commune_code, '') FROM search_watches WHERE id = $1`, v.ID).Scan(&stored); err != nil || stored != v.Area.CommuneCode {
+	if err = e.db.QueryRow(ctx, `SELECT coalesce(commune_code, '') FROM discovery.search_watches WHERE id = $1`, v.ID).Scan(&stored); err != nil || stored != v.Area.CommuneCode {
 		t.Fatalf("%q %v", stored, err)
 	}
 	other := accounttest.New(t, e.db)

@@ -166,7 +166,7 @@ type Service interface {
 	// UC-MOD-08
 	Hold(ctx context.Context, turn authn.Turn, op domain.Operation, req Request) (Approval, error)
 	// RecordCall records an API call a turn's token made.
-	RecordCall(ctx context.Context, turn authn.Turn, op domain.Operation, method, path string, status int, took time.Duration)
+	RecordCall(ctx context.Context, turn authn.Turn, op domain.Operation, status int, took time.Duration)
 	// Approvals lists the approvals of the conversations caller may open,
 	// or of turn's conversation when turn is set.
 	//
@@ -253,7 +253,7 @@ type Service interface {
 	//
 	// UC-MOD-12 · UC-SHR-02
 	Skills(ctx context.Context) (SkillList, error)
-	UploadSkill(ctx context.Context, caller authn.ConsoleMember, file string, body io.Reader) (SkillUploadView, error)
+	UploadSkill(ctx context.Context, file string, body io.Reader) (SkillUploadView, error)
 	DiscardSkillUpload(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID) error
 	InstallSkill(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID) (SkillView, error)
 	RemoveSkill(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID) error
@@ -300,8 +300,8 @@ type Service interface {
 	// admin's choices.
 	//
 	// UC-MOD-12 · UC-SHR-02
-	ReviewPlugin(ctx context.Context, caller authn.ConsoleMember, in NewPluginReview) (PluginReviewView, error)
-	UploadPlugin(ctx context.Context, caller authn.ConsoleMember, file string, body io.Reader) (PluginReviewView, error)
+	ReviewPlugin(ctx context.Context, in NewPluginReview) (PluginReviewView, error)
+	UploadPlugin(ctx context.Context, file string, body io.Reader) (PluginReviewView, error)
 	GetPluginReview(ctx context.Context, id uuid.UUID) (PluginReviewView, error)
 	DiscardPluginReview(ctx context.Context, caller authn.ConsoleMember, id uuid.UUID) error
 	InstallPlugin(ctx context.Context, caller authn.ConsoleMember, review uuid.UUID, in PluginChoices) (PluginView, error)

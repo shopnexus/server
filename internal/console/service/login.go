@@ -38,10 +38,10 @@ func (s *Console) Login(ctx context.Context, in LoginInput) (SignedIn, error) {
 	// A1. The temporary password is replaced first; E4 for a weak one.
 	if m.Next() == domain.StepChangePassword {
 		if in.NewPassword == "" {
-			return SignedIn{}, s.refund(ctx, key, now, domain.ErrPasswordChangeRequired)
+			return SignedIn{}, s.refund(ctx, key, domain.ErrPasswordChangeRequired)
 		}
 		if policyErr := m.CheckNewPassword(in.NewPassword); policyErr != nil {
-			return SignedIn{}, s.refund(ctx, key, now, policyErr)
+			return SignedIn{}, s.refund(ctx, key, policyErr)
 		}
 		m.SetPassword(s.d.Keys.Hasher.Hash(in.NewPassword), now)
 		if err = s.d.Members.Save(ctx, &m, uuid.NewV7(), nil); err != nil {
@@ -55,7 +55,7 @@ func (s *Console) Login(ctx context.Context, in LoginInput) (SignedIn, error) {
 			return SignedIn{}, err
 		}
 	}
-	if err = s.d.Locks.Clear(ctx, key, now); err != nil {
+	if err = s.d.Locks.Clear(ctx, key); err != nil {
 		return SignedIn{}, fmt.Errorf("clear login lock: %w", err)
 	}
 	if r := []rune(in.UserAgent); len(r) > maxUserAgent {
@@ -78,9 +78,9 @@ func (s *Console) Login(ctx context.Context, in LoginInput) (SignedIn, error) {
 func (s *Console) acceptCode(ctx context.Context, m *domain.Member, key []byte, code string, now time.Time) error {
 	switch {
 	case m.Next() == domain.StepEnrollTOTP && !m.Enrolling():
-		return s.refund(ctx, key, now, domain.ErrTOTPEnrollmentRequired)
+		return s.refund(ctx, key, domain.ErrTOTPEnrollmentRequired)
 	case code == "":
-		return s.refund(ctx, key, now, domain.ErrTOTPRequired)
+		return s.refund(ctx, key, domain.ErrTOTPRequired)
 	}
 	if m.AcceptCode(code, now) != nil {
 		if err := s.d.Locks.Fail(ctx, key, now); err != nil {
@@ -124,8 +124,8 @@ func (s *Console) checkPassword(ctx context.Context, email, password string, now
 
 // refund takes back the charge of an attempt whose password was right and
 // returns refusal.
-func (s *Console) refund(ctx context.Context, key []byte, now time.Time, refusal error) error {
-	if err := s.d.Locks.Refund(ctx, key, now); err != nil {
+func (s *Console) refund(ctx context.Context, key []byte, refusal error) error {
+	if err := s.d.Locks.Refund(ctx, key); err != nil {
 		return fmt.Errorf("refund login lock: %w", err)
 	}
 	return refusal

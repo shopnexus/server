@@ -173,8 +173,8 @@ func (b *Bus) Run(ctx context.Context) error {
 func (b *Bus) deleteDispatched(ctx context.Context) {
 	for {
 		tag, err := b.db.Exec(ctx, `
-DELETE FROM events WHERE id IN (
-    SELECT id FROM events WHERE dispatched_at < @before LIMIT @limit)`,
+DELETE FROM platform.events WHERE id IN (
+    SELECT id FROM platform.events WHERE dispatched_at < @before LIMIT @limit)`,
 			pgx.StrictNamedArgs{"before": b.now().Add(-keepFor), "limit": deleteBatch})
 		if err != nil {
 			if ctx.Err() == nil {
@@ -192,9 +192,9 @@ DELETE FROM events WHERE id IN (
 // pushing their next try to @until, so no other bus takes them while the
 // round sends them outside any transaction.
 const claimPending = `
-UPDATE events SET next_attempt_at = @until
+UPDATE platform.events SET next_attempt_at = @until
 WHERE id IN (
-    SELECT id FROM events
+    SELECT id FROM platform.events
     WHERE dispatched_at IS NULL AND (next_attempt_at IS NULL OR next_attempt_at <= @now)
     ORDER BY id LIMIT @limit
     FOR UPDATE SKIP LOCKED)
@@ -202,7 +202,7 @@ RETURNING id, kind, subject_id, payload, occurred_at`
 
 // backOff makes refused events wait 1 s, 2 s, 4 s and so on, up to an hour.
 const backOff = `
-UPDATE events SET attempts = attempts + 1,
+UPDATE platform.events SET attempts = attempts + 1,
        next_attempt_at = @now::timestamptz + least(interval '1 second' * power(2, attempts), interval '1 hour')
 WHERE id = ANY(@ids)`
 
@@ -269,14 +269,14 @@ func (b *Bus) dispatch(ctx context.Context) (int, error) {
 	at := b.now()
 	marks := &pgx.Batch{}
 	if len(sent) > 0 {
-		marks.Queue(`UPDATE events SET dispatched_at = @at WHERE id = ANY(@ids)`,
+		marks.Queue(`UPDATE platform.events SET dispatched_at = @at WHERE id = ANY(@ids)`,
 			pgx.StrictNamedArgs{"at": at, "ids": sent})
 	}
 	if len(refused) > 0 {
 		marks.Queue(backOff, pgx.StrictNamedArgs{"now": at, "ids": refused})
 	}
 	if len(free) > 0 {
-		marks.Queue(`UPDATE events SET next_attempt_at = NULL WHERE id = ANY(@ids)`,
+		marks.Queue(`UPDATE platform.events SET next_attempt_at = NULL WHERE id = ANY(@ids)`,
 			pgx.StrictNamedArgs{"ids": free})
 	}
 	if err = b.db.SendBatch(markCtx, marks).Close(); err != nil {

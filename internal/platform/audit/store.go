@@ -57,9 +57,9 @@ func NewPGStore(db *pgxpool.Pool) Store { return pgStore{db} }
 const listActions = `
 SELECT a.id, a.acted_at, a.actor_kind, a.member_id, coalesce(m.display_name, a.actor_name), coalesce(host(a.ip), ''),
        a.action_kind, a.target_kind, a.target_id, coalesce(t.display_name, ''), a.details
-FROM console_actions a
-LEFT JOIN console_members m ON m.id = a.member_id
-LEFT JOIN console_members t ON a.target_kind = 'member' AND t.id = a.target_id
+FROM platform.console_actions a
+LEFT JOIN console.member_names m ON m.id = a.member_id
+LEFT JOIN console.member_names t ON a.target_kind = 'member' AND t.id = a.target_id
 WHERE a.id < @before
   AND (@member_id::uuid IS NULL OR a.member_id = @member_id)
   AND (@target_id::uuid IS NULL OR a.target_id = @target_id)

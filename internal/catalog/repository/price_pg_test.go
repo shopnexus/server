@@ -30,12 +30,12 @@ func priced(t *testing.T, db *pgxpool.Pool, seller uuid.UUID, price int64, text,
 	}, change...)...)
 	vs := repository.NewVectors(db)
 	if text != nil {
-		if err := vs.PutText(ctx, id, "t1", []byte{1}, text, time.Now()); err != nil {
+		if err := vs.PutText(ctx, id, "t1", []byte{1}, text); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if photo != nil {
-		if err := vs.PutPhoto(ctx, id, "media/a.jpg", "p1", photo, time.Now()); err != nil {
+		if err := vs.PutPhoto(ctx, id, "media/a.jpg", "p1", photo); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -77,25 +77,25 @@ func TestPriceSample(t *testing.T) {
 	priced(t, db, seller, 1_200_000, off, photo)                                      // through its photo
 	priced(t, db, seller, 1_300_000, embedtest.Near(domain.TextDims, 0, 1, 0.3), nil) // under the floor
 	sold := priced(t, db, seller, 1_400_000, axis, nil)
-	exec(t, db, `UPDATE listings SET status = 'sold', sold_at = now() - interval '10 days',
+	exec(t, db, `UPDATE catalog.listings SET status = 'sold', sold_at = now() - interval '10 days',
     published_at = now() - interval '10 days' - interval '36 hours' WHERE id = $1`, sold)
 	soldDeleted := priced(t, db, seller, 1_450_000, axis, nil)
-	exec(t, db, `UPDATE listings SET status = 'deleted', sold_at = now() - interval '5 days', deleted_at = now() WHERE id = $1`, soldDeleted)
+	exec(t, db, `UPDATE catalog.listings SET status = 'deleted', sold_at = now() - interval '5 days', deleted_at = now() WHERE id = $1`, soldDeleted)
 	deleted := priced(t, db, seller, 1_460_000, axis, nil)
-	exec(t, db, `UPDATE listings SET status = 'deleted', deleted_at = now() WHERE id = $1`, deleted)
+	exec(t, db, `UPDATE catalog.listings SET status = 'deleted', deleted_at = now() WHERE id = $1`, deleted)
 	soldLongAgo := priced(t, db, seller, 1_500_000, axis, nil)
-	exec(t, db, `UPDATE listings SET status = 'sold', sold_at = now() - interval '200 days' WHERE id = $1`, soldLongAgo)
+	exec(t, db, `UPDATE catalog.listings SET status = 'sold', sold_at = now() - interval '200 days' WHERE id = $1`, soldLongAgo)
 	old := priced(t, db, seller, 1_600_000, axis, nil)
-	exec(t, db, `UPDATE listings SET published_at = now() - interval '100 days' WHERE id = $1`, old)
+	exec(t, db, `UPDATE catalog.listings SET published_at = now() - interval '100 days' WHERE id = $1`, old)
 	hidden := priced(t, db, seller, 1_700_000, axis, nil)
-	exec(t, db, `UPDATE listings SET status = 'hidden' WHERE id = $1`, hidden)
+	exec(t, db, `UPDATE catalog.listings SET status = 'hidden' WHERE id = $1`, hidden)
 	reserved := priced(t, db, seller, 1_800_000, embedtest.Near(domain.TextDims, 0, 1, 0.9), nil)
-	exec(t, db, `UPDATE listings SET status = 'reserved', reserved_for = gen_random_uuid() WHERE id = $1`, reserved)
+	exec(t, db, `UPDATE catalog.listings SET status = 'reserved', reserved_for = gen_random_uuid() WHERE id = $1`, reserved)
 	priced(t, db, seller, 1_900_000, axis, nil, func(d *domain.ListingInput, _ *domain.Refs) { d.Condition = domain.ConditionLikeNew })
 	priced(t, db, seller, 2_000_000, axis, nil, func(d *domain.ListingInput, _ *domain.Refs) { d.CategoryCode = "phones.iphone" })
 	priced(t, db, me, 2_100_000, axis, nil)
 	stale := priced(t, db, seller, 2_200_000, nil, nil)
-	if err := vs.PutText(ctx, stale, "t0", []byte{1}, axis, time.Now()); err != nil {
+	if err := vs.PutText(ctx, stale, "t0", []byte{1}, axis); err != nil {
 		t.Fatal(err)
 	}
 

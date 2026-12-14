@@ -255,7 +255,7 @@ func TestImportNotYours(t *testing.T) {
 	var imp domain.Import
 	testenv.Eventually(t, time.Minute, func() error {
 		var err error
-		if err = e.db.QueryRow(context.Background(), `SELECT import_state, coalesce(reason, '') FROM chotot_imports
+		if err = e.db.QueryRow(context.Background(), `SELECT import_state, coalesce(reason, '') FROM chotot.imports
 WHERE account_id = @a AND list_id = @l`, pgx.StrictNamedArgs{"a": me, "l": theirs}).Scan(&imp.State, &imp.Reason); err != nil {
 			t.Fatal(err)
 		}
@@ -295,7 +295,7 @@ func TestSync(t *testing.T) {
 	if listings[kept] == nil || listings[gone] == nil {
 		t.Fatalf("the new listings were not imported: %+v", ads.Items)
 	}
-	if n := e.count(t, `SELECT count(*) FROM events e JOIN chotot_links l ON l.id = e.subject_id
+	if n := e.count(t, `SELECT count(*) FROM platform.events e JOIN chotot.links l ON l.id = e.subject_id
 WHERE e.kind = 'chotot_link.imported' AND l.account_id = @a AND (e.payload->>'count')::int = 2`, pgx.StrictNamedArgs{"a": me}); n != 1 {
 		t.Fatalf("%d import events", n)
 	}
@@ -325,11 +325,11 @@ WHERE e.kind = 'chotot_link.imported' AND l.account_id = @a AND (e.payload->>'co
 	if err = e.svc.ListingSold(ctx, *listings[kept], ev, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if n := e.count(t, `SELECT count(*) FROM events WHERE id = @id AND kind = 'chotot_import.sold'`, pgx.StrictNamedArgs{"id": ev}); n != 1 {
+	if n := e.count(t, `SELECT count(*) FROM platform.events WHERE id = @id AND kind = 'chotot_import.sold'`, pgx.StrictNamedArgs{"id": ev}); n != 1 {
 		t.Fatalf("%d sold events", n)
 	}
 	var imp uuid.UUID
-	if err = e.db.QueryRow(ctx, `SELECT id FROM chotot_imports WHERE listing_id = $1`, *listings[kept]).Scan(&imp); err != nil {
+	if err = e.db.QueryRow(ctx, `SELECT id FROM chotot.imports WHERE listing_id = $1`, *listings[kept]).Scan(&imp); err != nil {
 		t.Fatal(err)
 	}
 	if f, ok, factsErr := e.svc.SaleFacts(ctx, imp); factsErr != nil || !ok || f.Account != me || f.ListID != kept || f.Title == "" {

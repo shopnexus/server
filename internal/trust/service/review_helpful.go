@@ -40,7 +40,7 @@ func (s *Trust) MarkHelpful(ctx context.Context, caller, id uuid.UUID) error {
 		return domain.ErrOwnReview
 	}
 	// 2. A second mark changes nothing.
-	err = s.d.Reviews.MarkHelpful(ctx, id, caller, now)
+	err = s.d.Reviews.MarkHelpful(ctx, id, caller)
 	if errors.Is(err, repository.ErrNotFound) {
 		return domain.ErrNotFound
 	}

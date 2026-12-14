@@ -21,14 +21,14 @@ type Locks interface {
 	// locked, or domain.MaxFailures attempts are counted already, it counts nothing
 	// and returns domain.ErrLoginLocked with the seconds to wait.
 	Charge(ctx context.Context, key []byte, now time.Time) error
-	Refund(ctx context.Context, key []byte, now time.Time) error
+	Refund(ctx context.Context, key []byte) error
 	// Fail keeps the charge and, once domain.MaxFailures are counted, locks the
 	// email for domain.LockFor.
 	Fail(ctx context.Context, key []byte, now time.Time) error
-	Clear(ctx context.Context, key []byte, now time.Time) error
+	Clear(ctx context.Context, key []byte) error
 	// Unlock is Clear for an admin or the CLI, recorded as e in the same
 	// transaction.
-	Unlock(ctx context.Context, key []byte, now time.Time, e audit.Entry) error
+	Unlock(ctx context.Context, key []byte, e audit.Entry) error
 	// LockedUntil is a query: for each of keys locked at now, the end of the
 	// lock, keyed by string(key).
 	LockedUntil(ctx context.Context, keys [][]byte, now time.Time) (map[string]time.Time, error)

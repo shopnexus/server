@@ -24,16 +24,16 @@ func NewListingReads(db *pgxpool.Pool) ListingReads { return pgListingReads{db} 
 // insertRead takes in the transcript waiting under the read's account and
 // request key, for a video read only.
 const insertRead = `
-INSERT INTO listing_reads (id, account_id, source, media_id, transcript,
+INSERT INTO assist.listing_reads (id, account_id, source, media_id, transcript,
     status, failure, failure_reason, photos, draft, created_at, expires_at, write_id, request_key)
 VALUES (@id, @account_id, @source, @media_id,
-    (SELECT text FROM listing_read_transcripts
+    (SELECT text FROM assist.listing_read_transcripts
      WHERE account_id = @account_id AND request_key = @transcript_key AND @source::text = 'video'),
     @status, NULLIF(@failure, ''), NULLIF(@failure_reason, ''), @photos, @draft, @created_at,
     @expires_at, @write_id, @request_key)`
 
 const saveRead = `
-UPDATE listing_reads SET status = @status, failure = NULLIF(@failure, ''),
+UPDATE assist.listing_reads SET status = @status, failure = NULLIF(@failure, ''),
     failure_reason = NULLIF(@failure_reason, ''), photos = @photos,
     draft = @draft, write_id = @write_id,
     transcript = CASE WHEN @status::text = 'reading' THEN transcript END
@@ -78,7 +78,7 @@ func (s pgListingReads) Insert(ctx context.Context, r domain.ListingRead, key uu
 		a["request_key"] = key
 	}
 	// Stale waits go outside the transaction, so a refused insert prunes them too.
-	if _, err = s.db.Exec(ctx, `DELETE FROM listing_read_transcripts WHERE created_at < @stale`,
+	if _, err = s.db.Exec(ctx, `DELETE FROM assist.listing_read_transcripts WHERE created_at < @stale`,
 		pgx.StrictNamedArgs{"stale": st.CreatedAt.Add(-domain.TranscriptWait)}); err != nil {
 		return uuid.Nil(), fmt.Errorf("delete stale transcripts: %w", err)
 	}
@@ -93,8 +93,8 @@ func (s pgListingReads) Insert(ctx context.Context, r domain.ListingRead, key uu
 		// Erase waits for it and sees the tombstone.
 		postgres.QueueLockLiving(b, st.AccountID, accountdomain.ErrSessionRevoked)
 		postgres.QueueLock(b, "listing_reads", st.Source, st.AccountID)
-		b.Queue(`SELECT (SELECT id FROM listing_reads WHERE id = @id OR (account_id = @account AND request_key = @key) LIMIT 1),
-       (SELECT count(*) FROM listing_reads WHERE account_id = @account AND source = @source AND created_at > @since)`,
+		b.Queue(`SELECT (SELECT id FROM assist.listing_reads WHERE id = @id OR (account_id = @account AND request_key = @key) LIMIT 1),
+       (SELECT count(*) FROM assist.listing_reads WHERE account_id = @account AND source = @source AND created_at > @since)`,
 			pgx.StrictNamedArgs{
 				"id": st.ID, "account": st.AccountID, "key": a["request_key"], "source": string(st.Source),
 				"since": st.CreatedAt.Add(-domain.ReadWindow),
@@ -118,7 +118,7 @@ func (s pgListingReads) Insert(ctx context.Context, r domain.ListingRead, key uu
 		}
 		b = &pgx.Batch{}
 		b.Queue(insertRead, a)
-		b.Queue(`DELETE FROM listing_read_transcripts WHERE account_id = @account AND request_key = @key`,
+		b.Queue(`DELETE FROM assist.listing_read_transcripts WHERE account_id = @account AND request_key = @key`,
 			pgx.StrictNamedArgs{"account": st.AccountID, "key": key.String()})
 		stream.Queue(b, []uuid.UUID{st.AccountID}, stream.Hint{Kind: stream.KindListingRead, ListingReadID: &id})
 		return tx.SendBatch(ctx, b).Close()
@@ -131,7 +131,7 @@ func (s pgListingReads) Insert(ctx context.Context, r domain.ListingRead, key uu
 
 func (s pgListingReads) ByKey(ctx context.Context, account, key uuid.UUID) (uuid.UUID, error) {
 	var id uuid.UUID
-	err := s.db.QueryRow(ctx, `SELECT id FROM listing_reads WHERE account_id = @account AND request_key = @key`,
+	err := s.db.QueryRow(ctx, `SELECT id FROM assist.listing_reads WHERE account_id = @account AND request_key = @key`,
 		pgx.StrictNamedArgs{"account": account, "key": key}).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return uuid.Nil(), domain.ErrNotFound
@@ -188,7 +188,7 @@ func (s pgListingReads) Get(ctx context.Context, id uuid.UUID) (domain.ListingRe
 	)
 	err := s.db.QueryRow(ctx, `SELECT id, account_id, source, media_id,
        status, coalesce(failure, ''), coalesce(failure_reason, ''), photos, draft, created_at, expires_at, write_id
-FROM listing_reads WHERE id = @id`, pgx.StrictNamedArgs{"id": id}).
+FROM assist.listing_reads WHERE id = @id`, pgx.StrictNamedArgs{"id": id}).
 		Scan(&st.ID, &st.AccountID, &st.Source, &st.Media,
 			&st.Status, &st.Failure, &st.FailureReason, &photos, &draft, &st.CreatedAt, &st.ExpiresAt, &st.WriteID)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -214,7 +214,7 @@ FROM listing_reads WHERE id = @id`, pgx.StrictNamedArgs{"id": id}).
 
 func (s pgListingReads) Transcript(ctx context.Context, id uuid.UUID) (string, error) {
 	var text string
-	err := s.db.QueryRow(ctx, `SELECT coalesce(transcript, '') FROM listing_reads WHERE id = @id`, pgx.StrictNamedArgs{"id": id}).Scan(&text)
+	err := s.db.QueryRow(ctx, `SELECT coalesce(transcript, '') FROM assist.listing_reads WHERE id = @id`, pgx.StrictNamedArgs{"id": id}).Scan(&text)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", domain.ErrNotFound
 	}
@@ -225,7 +225,7 @@ func (s pgListingReads) Transcript(ctx context.Context, id uuid.UUID) (string, e
 }
 
 func (s pgListingReads) PutTranscript(ctx context.Context, account uuid.UUID, requestKey, text string, at time.Time) error {
-	if _, err := s.db.Exec(ctx, `INSERT INTO listing_read_transcripts (account_id, request_key, text, created_at)
+	if _, err := s.db.Exec(ctx, `INSERT INTO assist.listing_read_transcripts (account_id, request_key, text, created_at)
 VALUES (@account, @key, @text, @at)
 ON CONFLICT (account_id, request_key) DO UPDATE SET text = excluded.text, created_at = excluded.created_at`,
 		pgx.StrictNamedArgs{"account": account, "key": requestKey, "text": text, "at": at}); err != nil {
@@ -235,7 +235,7 @@ ON CONFLICT (account_id, request_key) DO UPDATE SET text = excluded.text, create
 }
 
 func (s pgListingReads) DeleteTranscript(ctx context.Context, account uuid.UUID, requestKey string) error {
-	if _, err := s.db.Exec(ctx, `DELETE FROM listing_read_transcripts WHERE account_id = @account AND request_key = @key`,
+	if _, err := s.db.Exec(ctx, `DELETE FROM assist.listing_read_transcripts WHERE account_id = @account AND request_key = @key`,
 		pgx.StrictNamedArgs{"account": account, "key": requestKey}); err != nil {
 		return fmt.Errorf("delete waiting transcript: %w", err)
 	}
@@ -243,7 +243,7 @@ func (s pgListingReads) DeleteTranscript(ctx context.Context, account uuid.UUID,
 }
 
 func (s pgListingReads) Delete(ctx context.Context, id uuid.UUID) error {
-	if _, err := s.db.Exec(ctx, `DELETE FROM listing_reads WHERE id = @id`, pgx.StrictNamedArgs{"id": id}); err != nil {
+	if _, err := s.db.Exec(ctx, `DELETE FROM assist.listing_reads WHERE id = @id`, pgx.StrictNamedArgs{"id": id}); err != nil {
 		return fmt.Errorf("delete listing read: %w", err)
 	}
 	return nil
@@ -251,8 +251,8 @@ func (s pgListingReads) Delete(ctx context.Context, id uuid.UUID) error {
 
 func (s pgListingReads) DeleteAccount(ctx context.Context, account uuid.UUID) error {
 	b := &pgx.Batch{}
-	b.Queue(`DELETE FROM listing_reads WHERE account_id = @account`, pgx.StrictNamedArgs{"account": account})
-	b.Queue(`DELETE FROM listing_read_transcripts WHERE account_id = @account`, pgx.StrictNamedArgs{"account": account})
+	b.Queue(`DELETE FROM assist.listing_reads WHERE account_id = @account`, pgx.StrictNamedArgs{"account": account})
+	b.Queue(`DELETE FROM assist.listing_read_transcripts WHERE account_id = @account`, pgx.StrictNamedArgs{"account": account})
 	if err := s.db.SendBatch(ctx, b).Close(); err != nil {
 		return fmt.Errorf("delete the account's reads: %w", err)
 	}

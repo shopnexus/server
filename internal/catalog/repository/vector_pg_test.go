@@ -22,25 +22,24 @@ func TestVectorState(t *testing.T) {
 	ctx := context.Background()
 	vs := repository.NewVectors(db)
 	id := catalogtest.Listing(t, db, accounttest.New(t, db))
-	now := time.Now()
 
 	st, err := vs.State(ctx, id, "t1", "p1")
 	if err != nil || st.TextHash != nil || len(st.Photos) != 0 {
 		t.Fatalf("fresh listing: %+v %v", st, err)
 	}
 	hash := domain.TextHash("t1", "x")
-	if err = vs.PutText(ctx, id, "t1", hash, embedtest.Axis(domain.TextDims, 0), now); err != nil {
+	if err = vs.PutText(ctx, id, "t1", hash, embedtest.Axis(domain.TextDims, 0)); err != nil {
 		t.Fatal(err)
 	}
-	if err = vs.PutText(ctx, id, "t1", hash, embedtest.Axis(domain.TextDims, 1), now); err != nil {
+	if err = vs.PutText(ctx, id, "t1", hash, embedtest.Axis(domain.TextDims, 1)); err != nil {
 		t.Fatalf("a second put replaces: %v", err)
 	}
 	for _, k := range []string{"media/a.jpg", "media/b.jpg"} {
-		if err = vs.PutPhoto(ctx, id, k, "p1", embedtest.Axis(domain.PhotoDims, 0), now); err != nil {
+		if err = vs.PutPhoto(ctx, id, k, "p1", embedtest.Axis(domain.PhotoDims, 0)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err = vs.PutPhoto(ctx, id, "media/c.jpg", "p0", embedtest.Axis(domain.PhotoDims, 0), now); err != nil {
+	if err = vs.PutPhoto(ctx, id, "media/c.jpg", "p0", embedtest.Axis(domain.PhotoDims, 0)); err != nil {
 		t.Fatal(err)
 	}
 	st, _ = vs.State(ctx, id, "t1", "p1")
@@ -65,13 +64,12 @@ func TestVectorSource(t *testing.T) {
 	ctx := context.Background()
 	vs := repository.NewVectors(db)
 	id := catalogtest.Listing(t, db, accounttest.New(t, db))
-	now := time.Now()
 	if text, photo, err := vs.Source(ctx, id, "t1", "p1"); err != nil || text != nil || photo != nil {
 		t.Fatalf("no vectors: %v %v %v", text, photo, err)
 	}
-	_ = vs.PutText(ctx, id, "t1", []byte{1}, embedtest.Axis(domain.TextDims, 2), now)
-	_ = vs.PutPhoto(ctx, id, "media/a.jpg", "p1", embedtest.Axis(domain.PhotoDims, 0), now)
-	_ = vs.PutPhoto(ctx, id, "media/b.jpg", "p1", embedtest.Axis(domain.PhotoDims, 1), now)
+	_ = vs.PutText(ctx, id, "t1", []byte{1}, embedtest.Axis(domain.TextDims, 2))
+	_ = vs.PutPhoto(ctx, id, "media/a.jpg", "p1", embedtest.Axis(domain.PhotoDims, 0))
+	_ = vs.PutPhoto(ctx, id, "media/b.jpg", "p1", embedtest.Axis(domain.PhotoDims, 1))
 	text, photo, err := vs.Source(ctx, id, "t1", "p1")
 	if err != nil || len(text) != domain.TextDims || text[2] != 1 || len(photo) != domain.PhotoDims {
 		t.Fatalf("%v %v", len(text), err)

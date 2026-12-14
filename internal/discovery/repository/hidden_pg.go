@@ -20,13 +20,13 @@ func NewHidden(db *pgxpool.Pool) Hidden { return pgHidden{db} }
 // trimHidden keeps an account's newest domain.MaxHidden hides; the IDs are
 // UUIDv7s taken at the write, so they order by it.
 const trimHidden = `
-DELETE FROM hidden_listings WHERE account_id = @account AND id NOT IN (
-    SELECT id FROM hidden_listings WHERE account_id = @account ORDER BY id DESC LIMIT @keep)`
+DELETE FROM discovery.hidden_listings WHERE account_id = @account AND id NOT IN (
+    SELECT id FROM discovery.hidden_listings WHERE account_id = @account ORDER BY id DESC LIMIT @keep)`
 
 func (s pgHidden) Hide(ctx context.Context, account, listing uuid.UUID) error {
 	b := &pgx.Batch{}
 	postgres.QueueLockLiving(b, account, accountdomain.ErrSessionRevoked)
-	b.Queue(`INSERT INTO hidden_listings (id, account_id, listing_id) VALUES (@id, @account, @listing)
+	b.Queue(`INSERT INTO discovery.hidden_listings (id, account_id, listing_id) VALUES (@id, @account, @listing)
 ON CONFLICT (account_id, listing_id) DO UPDATE SET id = excluded.id`,
 		pgx.StrictNamedArgs{"id": uuid.NewV7(), "account": account, "listing": listing})
 	b.Queue(trimHidden, pgx.StrictNamedArgs{"account": account, "keep": domain.MaxHidden})
@@ -40,7 +40,7 @@ ON CONFLICT (account_id, listing_id) DO UPDATE SET id = excluded.id`,
 }
 
 func (s pgHidden) Unhide(ctx context.Context, account, listing uuid.UUID) error {
-	if _, err := s.db.Exec(ctx, `DELETE FROM hidden_listings WHERE account_id = @account AND listing_id = @listing`,
+	if _, err := s.db.Exec(ctx, `DELETE FROM discovery.hidden_listings WHERE account_id = @account AND listing_id = @listing`,
 		pgx.StrictNamedArgs{"account": account, "listing": listing}); err != nil {
 		return fmt.Errorf("unhide listing: %w", err)
 	}
@@ -48,7 +48,7 @@ func (s pgHidden) Unhide(ctx context.Context, account, listing uuid.UUID) error 
 }
 
 func (s pgHidden) List(ctx context.Context, account uuid.UUID) ([]uuid.UUID, error) {
-	rows, err := s.db.Query(ctx, `SELECT listing_id FROM hidden_listings WHERE account_id = @account ORDER BY id DESC`,
+	rows, err := s.db.Query(ctx, `SELECT listing_id FROM discovery.hidden_listings WHERE account_id = @account ORDER BY id DESC`,
 		pgx.StrictNamedArgs{"account": account})
 	if err != nil {
 		return nil, fmt.Errorf("select hides: %w", err)
@@ -61,7 +61,7 @@ func (s pgHidden) List(ctx context.Context, account uuid.UUID) ([]uuid.UUID, err
 }
 
 func (s pgHidden) Clear(ctx context.Context, account uuid.UUID) error {
-	if _, err := s.db.Exec(ctx, `DELETE FROM hidden_listings WHERE account_id = @account`,
+	if _, err := s.db.Exec(ctx, `DELETE FROM discovery.hidden_listings WHERE account_id = @account`,
 		pgx.StrictNamedArgs{"account": account}); err != nil {
 		return fmt.Errorf("clear hides: %w", err)
 	}

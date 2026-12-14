@@ -127,10 +127,10 @@ func TestStoreAVideo(t *testing.T) {
 	if err != nil || !same(got.State(), u.State()) {
 		t.Fatalf("%+v %v", got.State(), err)
 	}
-	if _, err = db.Exec(ctx, `UPDATE uploads SET status = 'consumed' WHERE id = $1`, u.ID()); err != nil {
+	if _, err = db.Exec(ctx, `UPDATE media.uploads SET status = 'consumed' WHERE id = $1`, u.ID()); err != nil {
 		t.Fatalf("consumed: %v", err)
 	}
-	if _, err = db.Exec(ctx, `UPDATE uploads SET size = 15728641, content_type = 'image/jpeg', shape = 'photo' WHERE id = $1`,
+	if _, err = db.Exec(ctx, `UPDATE media.uploads SET size = 15728641, content_type = 'image/jpeg', shape = 'photo' WHERE id = $1`,
 		u.ID()); err == nil {
 		t.Fatal("a photo over 15 MB was stored")
 	}
@@ -144,7 +144,7 @@ func TestInsertWithoutOriginIsTheApps(t *testing.T) {
 	ctx := context.Background()
 	owner, id := accounttest.New(t, db), uuid.NewV7()
 	if _, err := db.Exec(ctx, `
-INSERT INTO uploads (id, owner_id, content_type, size, status, write_id, created_at, updated_at)
+INSERT INTO media.uploads (id, owner_id, content_type, size, status, write_id, created_at, updated_at)
 VALUES (@id, @owner, 'image/jpeg', 100, 'waiting', @id, now(), now())`, pgx.StrictNamedArgs{"id": id, "owner": owner}); err != nil {
 		t.Fatalf("an insert without origin: %v", err)
 	}

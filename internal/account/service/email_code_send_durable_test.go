@@ -247,7 +247,7 @@ func TestEmailCodeSendRetryOfTheKeyAnswersTheFirst(t *testing.T) {
 		t.Fatalf("%+v, mails %+v", got, e.mail.all())
 	}
 	var n int
-	if err := e.db.QueryRow(context.Background(), `SELECT cardinality(sent_at) FROM otp_quotas WHERE subject = 'ip:203.0.113.7'`).
+	if err := e.db.QueryRow(context.Background(), `SELECT cardinality(sent_at) FROM account.otp_quotas WHERE subject = 'ip:203.0.113.7'`).
 		Scan(&n); err != nil || n != 1 {
 		t.Fatalf("client sends %d %v", n, err)
 	}

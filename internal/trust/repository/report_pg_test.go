@@ -110,7 +110,7 @@ func TestReportConversation(t *testing.T) {
 	reporter, seller := accounttest.New(t, db), accounttest.New(t, db)
 	lo, hi := min(reporter.String(), seller.String()), max(reporter.String(), seller.String())
 	conversation := uuid.NewV7()
-	if _, err := db.Exec(ctx, `INSERT INTO conversations (id, account_a, account_b, kind, created_at) VALUES (@id, @a, @b, 'pair', now())`,
+	if _, err := db.Exec(ctx, `INSERT INTO chat.conversations (id, account_a, account_b, kind, created_at) VALUES (@id, @a, @b, 'pair', now())`,
 		pgx.StrictNamedArgs{"id": conversation, "a": lo, "b": hi}); err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func TestDeletedAccountWritesNothing(t *testing.T) {
 	seller, buyer, gone := accounttest.New(t, db), accounttest.New(t, db), accounttest.New(t, db)
 	o, l := order(t, db, buyer, seller)
 	rv := review(t, reviews, o, seller, buyer, l, 5)
-	if _, err := db.Exec(ctx, `UPDATE accounts
+	if _, err := db.Exec(ctx, `UPDATE account.accounts
 SET status = 'deleted', deleted_at = now(), display_name = NULL, bio = NULL, avatar_key = NULL WHERE id = @id`,
 		pgx.StrictNamedArgs{"id": gone}); err != nil {
 		t.Fatal(err)
@@ -208,11 +208,11 @@ SET status = 'deleted', deleted_at = now(), display_name = NULL, bio = NULL, ava
 	if _, _, err = reports.Open(ctx, r); !errors.Is(err, accountdomain.ErrSessionRevoked) {
 		t.Errorf("report: %v", err)
 	}
-	if err = reviews.MarkHelpful(ctx, rv.ID(), gone, now); !errors.Is(err, accountdomain.ErrSessionRevoked) {
+	if err = reviews.MarkHelpful(ctx, rv.ID(), gone); !errors.Is(err, accountdomain.ErrSessionRevoked) {
 		t.Errorf("mark: %v", err)
 	}
 	var n int
-	if err = db.QueryRow(ctx, `SELECT (SELECT count(*) FROM reports WHERE reporter_id = @id) + (SELECT count(*) FROM review_helpful WHERE account_id = @id)`,
+	if err = db.QueryRow(ctx, `SELECT (SELECT count(*) FROM trust.reports WHERE reporter_id = @id) + (SELECT count(*) FROM trust.review_helpful WHERE account_id = @id)`,
 		pgx.StrictNamedArgs{"id": gone}).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("rows: %d %v", n, err)
 	}

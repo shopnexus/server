@@ -27,7 +27,7 @@ func TestSettings(t *testing.T) {
 		t.Fatalf("defaults: %+v %v", got, err)
 	}
 	var rows int
-	if err = db.QueryRow(ctx, `SELECT count(*) FROM notification_settings`).Scan(&rows); err != nil || rows != 0 {
+	if err = db.QueryRow(ctx, `SELECT count(*) FROM notification.settings`).Scan(&rows); err != nil || rows != 0 {
 		t.Fatalf("a read wrote %d rows: %v", rows, err)
 	}
 	want := domain.Settings{Offers: true, Reviews: true, Quiet: domain.Quiet{On: true, From: "23:30", To: "06:15"}}
@@ -60,7 +60,7 @@ func TestSettingsOfADeletedAccount(t *testing.T) {
 	ctx := context.Background()
 	db := pgtest.New(t)
 	gone := accounttest.New(t, db)
-	if _, err := db.Exec(ctx, `UPDATE accounts
+	if _, err := db.Exec(ctx, `UPDATE account.accounts
 SET status = 'deleted', deleted_at = now(), display_name = NULL, bio = NULL, avatar_key = NULL WHERE id = @id`,
 		pgx.StrictNamedArgs{"id": gone}); err != nil {
 		t.Fatal(err)

@@ -47,7 +47,7 @@ func created(t *testing.T, s repository.Members, m domain.Member) {
 func actions(t *testing.T, db *pgxpool.Pool, id uuid.UUID) int {
 	t.Helper()
 	var n int
-	if err := db.QueryRow(context.Background(), `SELECT count(*) FROM console_actions WHERE target_id = @id`,
+	if err := db.QueryRow(context.Background(), `SELECT count(*) FROM platform.console_actions WHERE target_id = @id`,
 		pgx.StrictNamedArgs{"id": id}).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func TestSecretsAreSealed(t *testing.T) {
 		t.Fatal(err)
 	}
 	var raw []byte
-	if err := db.QueryRow(ctx, `SELECT totp_pending_secret FROM console_members WHERE id = @id`, pgx.StrictNamedArgs{"id": m.ID()}).Scan(&raw); err != nil {
+	if err := db.QueryRow(ctx, `SELECT totp_pending_secret FROM console.members WHERE id = @id`, pgx.StrictNamedArgs{"id": m.ID()}).Scan(&raw); err != nil {
 		t.Fatal(err)
 	}
 	if bytes.Contains(raw, totp) || len(raw) <= len(totp) {

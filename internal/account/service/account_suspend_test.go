@@ -31,7 +31,7 @@ func TestSuspendRecordsTheChange(t *testing.T) {
 	}
 	var action string
 	var details map[string]any
-	if scanErr := db.QueryRow(ctx, `SELECT action_kind, details FROM console_actions WHERE target_id = @id`, pgx.StrictNamedArgs{"id": id}).
+	if scanErr := db.QueryRow(ctx, `SELECT action_kind, details FROM platform.console_actions WHERE target_id = @id`, pgx.StrictNamedArgs{"id": id}).
 		Scan(&action, &details); scanErr != nil {
 		t.Fatal(scanErr)
 	}
@@ -39,7 +39,7 @@ func TestSuspendRecordsTheChange(t *testing.T) {
 		t.Fatalf("%s %v", action, details)
 	}
 	var carried string
-	if scanErr := db.QueryRow(ctx, `SELECT payload->>'until' FROM events WHERE subject_id = @id AND kind = 'account.suspended'`,
+	if scanErr := db.QueryRow(ctx, `SELECT payload->>'until' FROM platform.events WHERE subject_id = @id AND kind = 'account.suspended'`,
 		pgx.StrictNamedArgs{"id": id}).Scan(&carried); scanErr != nil || carried != until.Format(time.RFC3339) {
 		t.Fatalf("account.suspended carries until: %q %v", carried, scanErr)
 	}
@@ -116,7 +116,7 @@ func TestUnsuspendWithoutASuspension(t *testing.T) {
 		t.Fatalf("%+v %v", r, err)
 	}
 	var n int
-	if err = db.QueryRow(ctx, `SELECT (SELECT count(*) FROM console_actions WHERE target_id = @id) + (SELECT count(*) FROM events WHERE subject_id = @id)`,
+	if err = db.QueryRow(ctx, `SELECT (SELECT count(*) FROM platform.console_actions WHERE target_id = @id) + (SELECT count(*) FROM platform.events WHERE subject_id = @id)`,
 		pgx.StrictNamedArgs{"id": id}).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("rows %d %v", n, err)
 	}

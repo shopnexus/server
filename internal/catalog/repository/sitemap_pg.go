@@ -12,11 +12,11 @@ import (
 )
 
 func (s pgListings) ListingParts(ctx context.Context, size int) ([]SitemapPart, error) {
-	return s.parts(ctx, `SELECT id AS key, updated_at FROM listings WHERE status = ANY(@public)`, size)
+	return s.parts(ctx, `SELECT id AS key, updated_at FROM catalog.listings WHERE status = ANY(@public)`, size)
 }
 
 func (s pgListings) SellerParts(ctx context.Context, size int) ([]SitemapPart, error) {
-	return s.parts(ctx, `SELECT seller_id AS key, max(updated_at) AS updated_at FROM listings
+	return s.parts(ctx, `SELECT seller_id AS key, max(updated_at) AS updated_at FROM catalog.listings
 WHERE status = ANY(@public) GROUP BY seller_id`, size)
 }
 
@@ -51,7 +51,7 @@ func (s pgListings) SitemapListings(ctx context.Context, before uuid.UUID, size 
 	rows, err := s.db.Query(ctx, `SELECT title, code, updated_at,
        ARRAY(SELECT p -> 'keys' ->> 'photo' FROM jsonb_array_elements(photos) WITH ORDINALITY AS e (p, n)
              WHERE p -> 'keys' ->> 'photo' <> '' ORDER BY n)
-FROM listings WHERE status = ANY(@public) AND id < @before ORDER BY id DESC LIMIT @size`,
+FROM catalog.listings WHERE status = ANY(@public) AND id < @before ORDER BY id DESC LIMIT @size`,
 		pgx.StrictNamedArgs{"public": domain.Public, "before": before, "size": size})
 	if err != nil {
 		return nil, fmt.Errorf("select sitemap listings: %w", err)
@@ -64,7 +64,7 @@ FROM listings WHERE status = ANY(@public) AND id < @before ORDER BY id DESC LIMI
 }
 
 func (s pgListings) SitemapSellers(ctx context.Context, before uuid.UUID, size int) ([]SitemapSeller, error) {
-	rows, err := s.db.Query(ctx, `SELECT seller_id, max(updated_at) FROM listings
+	rows, err := s.db.Query(ctx, `SELECT seller_id, max(updated_at) FROM catalog.listings
 WHERE status = ANY(@public) AND seller_id < @before GROUP BY seller_id ORDER BY seller_id DESC LIMIT @size`,
 		pgx.StrictNamedArgs{"public": domain.Public, "before": before, "size": size})
 	if err != nil {
@@ -79,7 +79,7 @@ WHERE status = ANY(@public) AND seller_id < @before GROUP BY seller_id ORDER BY 
 
 func (s pgListings) SitemapAreas(ctx context.Context, least int) ([]SitemapArea, error) {
 	rows, err := s.db.Query(ctx, `SELECT l.category_root, c.province_code, count(*), max(l.updated_at)
-FROM listings AS l JOIN communes AS c ON c.code = l.commune_code
+FROM catalog.listings AS l JOIN region.communes AS c ON c.code = l.commune_code
 WHERE l.status = @active GROUP BY 1, 2 HAVING count(*) >= @min ORDER BY 1, 2`,
 		pgx.StrictNamedArgs{"active": domain.StatusActive, "min": least})
 	if err != nil {
@@ -93,7 +93,7 @@ WHERE l.status = @active GROUP BY 1, 2 HAVING count(*) >= @min ORDER BY 1, 2`,
 }
 
 func (s pgListings) SitemapCategories(ctx context.Context, least int) ([]SitemapCategory, error) {
-	rows, err := s.db.Query(ctx, `SELECT category_code, max(updated_at) FROM listings
+	rows, err := s.db.Query(ctx, `SELECT category_code, max(updated_at) FROM catalog.listings
 WHERE status = @active GROUP BY 1 HAVING count(*) >= @min ORDER BY 1`,
 		pgx.StrictNamedArgs{"active": domain.StatusActive, "min": least})
 	if err != nil {
@@ -107,7 +107,7 @@ WHERE status = @active GROUP BY 1 HAVING count(*) >= @min ORDER BY 1`,
 }
 
 func (s pgListings) WebAddresses(ctx context.Context, ids []uuid.UUID) ([]WebAddress, error) {
-	rows, err := s.db.Query(ctx, `SELECT title, code FROM listings WHERE id = ANY(@ids) AND published_at IS NOT NULL ORDER BY id`,
+	rows, err := s.db.Query(ctx, `SELECT title, code FROM catalog.listings WHERE id = ANY(@ids) AND published_at IS NOT NULL ORDER BY id`,
 		pgx.StrictNamedArgs{"ids": ids})
 	if err != nil {
 		return nil, fmt.Errorf("select web addresses: %w", err)

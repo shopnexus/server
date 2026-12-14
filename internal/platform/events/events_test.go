@@ -36,7 +36,7 @@ func TestInsertCommitsWithItsTransaction(t *testing.T) {
 		t.Fatal(err)
 	}
 	var n int
-	if err := db.QueryRow(ctx, `SELECT count(*) FROM events`).Scan(&n); err != nil || n != 0 {
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM platform.events`).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("after rollback: %d %v", n, err)
 	}
 	conn, err := db.Acquire(ctx)
@@ -56,7 +56,7 @@ func TestInsertCommitsWithItsTransaction(t *testing.T) {
 		t.Fatalf("no notification after commit: %v", err)
 	}
 	var kind string
-	if err = db.QueryRow(ctx, `SELECT kind FROM events WHERE id = @id AND dispatched_at IS NULL`,
+	if err = db.QueryRow(ctx, `SELECT kind FROM platform.events WHERE id = @id AND dispatched_at IS NULL`,
 		pgx.StrictNamedArgs{"id": e.ID}).Scan(&kind); err != nil || kind != "account.updated" {
 		t.Fatalf("%q %v", kind, err)
 	}
@@ -71,7 +71,7 @@ func TestInsertStoresEmptyData(t *testing.T) {
 		t.Fatal(err)
 	}
 	var data string
-	if err := db.QueryRow(context.Background(), `SELECT payload::text FROM events`).Scan(&data); err != nil || data != "{}" {
+	if err := db.QueryRow(context.Background(), `SELECT payload::text FROM platform.events`).Scan(&data); err != nil || data != "{}" {
 		t.Fatalf("%q %v", data, err)
 	}
 }
@@ -88,7 +88,7 @@ func TestInsertTwiceKeepsOne(t *testing.T) {
 		}
 	}
 	var n int
-	if err := db.QueryRow(context.Background(), `SELECT count(*) FROM events`).Scan(&n); err != nil || n != 1 {
+	if err := db.QueryRow(context.Background(), `SELECT count(*) FROM platform.events`).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("%d %v", n, err)
 	}
 }
@@ -116,7 +116,7 @@ func TestQueueWritesEveryEvent(t *testing.T) {
 	}
 	var n int
 	var price float64
-	if err := db.QueryRow(ctx, `SELECT count(*), sum((payload->>'price')::numeric) FROM events WHERE subject_id = @id`,
+	if err := db.QueryRow(ctx, `SELECT count(*), sum((payload->>'price')::numeric) FROM platform.events WHERE subject_id = @id`,
 		pgx.StrictNamedArgs{"id": subject}).Scan(&n, &price); err != nil || n != 2 || price != 5 {
 		t.Fatalf("%d %v %v", n, price, err)
 	}

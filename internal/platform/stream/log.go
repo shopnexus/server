@@ -50,7 +50,7 @@ var _ UpdateLog = PGLog{}
 
 func (l PGLog) Current(ctx context.Context, account uuid.UUID) (int64, error) {
 	var seq int64
-	if err := l.DB.QueryRow(ctx, `SELECT coalesce(max(seq), 0) FROM account_update_seqs WHERE account_id = @account`,
+	if err := l.DB.QueryRow(ctx, `SELECT coalesce(max(seq), 0) FROM platform.account_update_seqs WHERE account_id = @account`,
 		pgx.StrictNamedArgs{"account": account}).Scan(&seq); err != nil {
 		return 0, fmt.Errorf("read the current seq: %w", err)
 	}
@@ -71,7 +71,7 @@ func (l PGLog) Since(ctx context.Context, account uuid.UUID, since int64, limit 
 		return Page{Updates: []Update{}, Seq: current}, nil
 	}
 	rows, err := l.DB.Query(ctx, `
-SELECT seq, kind, conversation_id, message_id, deal_id, notification_id, listing_read_id FROM account_updates
+SELECT seq, kind, conversation_id, message_id, deal_id, notification_id, listing_read_id FROM platform.account_updates
 WHERE account_id = @account AND seq > @since AND seq <= @current
 ORDER BY seq LIMIT @limit`,
 		pgx.StrictNamedArgs{"account": account, "since": since, "current": current, "limit": limit + 1})
@@ -106,7 +106,7 @@ func (l PGLog) Append(ctx context.Context, account uuid.UUID, h Hint) (Update, e
 	u := Update{Hint: h}
 	b := &pgx.Batch{}
 	Queue(b, []uuid.UUID{account}, h)
-	b.Queue(`SELECT seq FROM account_update_seqs WHERE account_id = @account`, pgx.StrictNamedArgs{"account": account}).
+	b.Queue(`SELECT seq FROM platform.account_update_seqs WHERE account_id = @account`, pgx.StrictNamedArgs{"account": account}).
 		QueryRow(func(r pgx.Row) error { return r.Scan(&u.Seq) })
 	if err := l.DB.SendBatch(ctx, b).Close(); err != nil {
 		return Update{}, fmt.Errorf("append the update: %w", err)
@@ -118,8 +118,8 @@ func (l PGLog) Prune(ctx context.Context, before time.Time) (int64, error) {
 	var total int64
 	for {
 		tag, err := l.DB.Exec(ctx, `
-DELETE FROM account_updates WHERE (account_id, seq) IN (
-    SELECT account_id, seq FROM account_updates WHERE created_at < @before LIMIT @limit)`,
+DELETE FROM platform.account_updates WHERE (account_id, seq) IN (
+    SELECT account_id, seq FROM platform.account_updates WHERE created_at < @before LIMIT @limit)`,
 			pgx.StrictNamedArgs{"before": before, "limit": pruneBatch})
 		if err != nil {
 			return total, fmt.Errorf("prune updates: %w", err)

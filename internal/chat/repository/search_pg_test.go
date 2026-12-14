@@ -92,7 +92,7 @@ func TestSearchMessages(t *testing.T) {
 	if slices.Contains(messageIDs(got), photo.ID()) {
 		t.Fatal("a processing message matched")
 	}
-	if _, err = db.Exec(ctx, `INSERT INTO account_blocks (id, blocker_id, blocked_id, created_at) VALUES (@id, @a, @b, now())`,
+	if _, err = db.Exec(ctx, `INSERT INTO account.blocks (id, blocker_id, blocked_id, created_at) VALUES (@id, @a, @b, now())`,
 		pgx.StrictNamedArgs{"id": uuid.NewV7(), "a": a, "b": b}); err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestSearchThreads(t *testing.T) {
 	byTitle, seller := pairWith(t, db, s, viewer)
 	deleted, gone := pairWith(t, db, s, viewer)
 	for id, name := range map[uuid.UUID]string{hanh: "Ngọc Hân", seller: "Shop Đồ Cũ", gone: "Trần Hân"} {
-		if _, err := db.Exec(ctx, `UPDATE accounts SET display_name = @n WHERE id = @id`, pgx.StrictNamedArgs{"n": name, "id": id}); err != nil {
+		if _, err := db.Exec(ctx, `UPDATE account.accounts SET display_name = @n WHERE id = @id`, pgx.StrictNamedArgs{"n": name, "id": id}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -127,7 +127,7 @@ func TestSearchThreads(t *testing.T) {
 		t.Fatal(err)
 	}
 	send(t, s, deleted, gone, "Alo")
-	if _, err = db.Exec(ctx, `UPDATE accounts SET status = 'deleted', deleted_at = now(), display_name = NULL, bio = NULL,
+	if _, err = db.Exec(ctx, `UPDATE account.accounts SET status = 'deleted', deleted_at = now(), display_name = NULL, bio = NULL,
     avatar_key = NULL WHERE id = @id`, pgx.StrictNamedArgs{"id": gone}); err != nil {
 		t.Fatal(err)
 	}

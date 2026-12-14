@@ -17,7 +17,7 @@ import (
 // markDeleted turns id into a tombstone, as Erase leaves it.
 func markDeleted(t *testing.T, db *pgxpool.Pool, id uuid.UUID) {
 	t.Helper()
-	if _, err := db.Exec(context.Background(), `UPDATE accounts
+	if _, err := db.Exec(context.Background(), `UPDATE account.accounts
 SET status = 'deleted', deleted_at = now(), display_name = NULL, bio = NULL, avatar_key = NULL WHERE id = @id`,
 		pgx.StrictNamedArgs{"id": id}); err != nil {
 		t.Fatal(err)
@@ -44,7 +44,7 @@ func TestDeletedAccountKeepsNoNewRows(t *testing.T) {
 	if err = accounts.Block(ctx, uuid.NewV7(), gone, other, now); !errors.Is(err, domain.ErrSessionRevoked) {
 		t.Fatalf("a block by a deleted account: %v", err)
 	}
-	if n := count(t, db, `SELECT (SELECT count(*) FROM addresses WHERE account_id = @id) + (SELECT count(*) FROM account_blocks WHERE blocker_id = @id)`, gone); n != 0 {
+	if n := count(t, db, `SELECT (SELECT count(*) FROM account.addresses WHERE account_id = @id) + (SELECT count(*) FROM account.blocks WHERE blocker_id = @id)`, gone); n != 0 {
 		t.Fatalf("rows on the tombstone: %d", n)
 	}
 }
@@ -91,8 +91,8 @@ func TestDeletedAccountGetsNoTies(t *testing.T) {
 	if err := follows.Follow(ctx, uuid.NewV7(), other, uuid.NewV7(), now); !errors.Is(err, domain.ErrAccountDeleted) {
 		t.Fatalf("a follow of a missing account: %v", err)
 	}
-	if n := count(t, db, `SELECT (SELECT count(*) FROM account_follows WHERE follower_id = @id OR followed_id = @id)
-    + (SELECT count(*) FROM account_blocks WHERE blocker_id = @id OR blocked_id = @id)`, gone); n != 0 {
+	if n := count(t, db, `SELECT (SELECT count(*) FROM account.follows WHERE follower_id = @id OR followed_id = @id)
+    + (SELECT count(*) FROM account.blocks WHERE blocker_id = @id OR blocked_id = @id)`, gone); n != 0 {
 		t.Fatalf("ties of the tombstone: %d", n)
 	}
 }

@@ -269,7 +269,7 @@ func TestSearchAllWordsAndExclusions(t *testing.T) {
 		t.Fatalf("exclude listings: %v", got)
 	}
 	var seller uuid.UUID
-	if err := db.QueryRow(ctx, `SELECT seller_id FROM listings WHERE id = $1`, motor).Scan(&seller); err != nil {
+	if err := db.QueryRow(ctx, `SELECT seller_id FROM catalog.listings WHERE id = $1`, motor).Scan(&seller); err != nil {
 		t.Fatal(err)
 	}
 	ex = domain.Search{Filters: domain.Filters{IDs: all}, Phrases: []domain.Phrase{{Text: "xe", Weight: 1}}, ExcludeSellers: []uuid.UUID{seller}}
@@ -408,7 +408,7 @@ func TestSearchProvince(t *testing.T) {
 	const td = domain.TextDims
 	vs := repository.NewVectors(db)
 	for _, id := range []uuid.UUID{bikeHN, bikeHCM} {
-		if err := vs.PutText(ctx, id, "t", []byte{1}, embedtest.Axis(td, 0), time.Now()); err != nil {
+		if err := vs.PutText(ctx, id, "t", []byte{1}, embedtest.Axis(td, 0)); err != nil {
 			t.Fatal(err)
 		}
 	}

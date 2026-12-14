@@ -464,13 +464,13 @@ func TestConsoleAgentSkills(t *testing.T) {
 	// The agent's skill list holds 8 KB.
 	ctx := context.Background()
 	digest := "sha256:" + strings.Repeat("a", 64)
-	if _, err := db.Exec(ctx, `INSERT INTO agent_skill_bundles (digest, size_bytes, created_at) VALUES (@d, 1, now())
+	if _, err := db.Exec(ctx, `INSERT INTO agent.skill_bundles (digest, created_at) VALUES (@d, now())
 ON CONFLICT DO NOTHING`, pgx.StrictNamedArgs{"d": digest}); err != nil {
 		t.Fatal(err)
 	}
 	for i := range 40 {
 		id := newID()
-		if _, err := db.Exec(ctx, `INSERT INTO agent_skills (id, name, skill_version, description, use_when, requires, digest,
+		if _, err := db.Exec(ctx, `INSERT INTO agent.skills (id, name, skill_version, description, use_when, requires, digest,
     size_bytes, file_count, skill_source, installed_by, installed_at, updated_at)
 VALUES (@id, @name, '', 'Filler.', @when, '{}', @d, 1, 1, 'upload', @by, now(), now());
 `, pgx.StrictNamedArgs{"id": id, "name": fmt.Sprintf("filler-%s-%d", suffix, i), "when": strings.Repeat("w", 190), "d": digest, "by": minh.ID}); err != nil {
@@ -496,7 +496,7 @@ VALUES (@id, @name, '', 'Filler.', @when, '{}', @d, 1, 1, 'upload', @by, now(), 
 	pad := "pad-" + suffix
 	if room := 8<<10 - used - len("- "+pad+": \n") - 10; room > 0 {
 		id := newID()
-		if _, err := db.Exec(ctx, `INSERT INTO agent_skills (id, name, skill_version, description, use_when, requires, digest,
+		if _, err := db.Exec(ctx, `INSERT INTO agent.skills (id, name, skill_version, description, use_when, requires, digest,
     size_bytes, file_count, skill_source, installed_by, installed_at, updated_at)
 VALUES (@id, @name, '', 'Filler.', @when, '{}', @d, 1, 1, 'upload', @by, now(), now())`,
 			pgx.StrictNamedArgs{"id": id, "name": pad, "when": strings.Repeat("w", room), "d": digest, "by": minh.ID}); err != nil {
@@ -510,7 +510,7 @@ VALUES (@id, @name, '', 'Filler.', @when, '{}', @d, 1, 1, 'upload', @by, now(), 
 		t.Fatalf("a refused version installed: %+v", still)
 	}
 	expectStatus(t, consoleCall(t, minh, "DELETE", settings+"/skills/uploads/"+longer.ID, nil), 204)
-	if _, err := db.Exec(ctx, `DELETE FROM agent_skills WHERE name LIKE @like OR name = @pad`,
+	if _, err := db.Exec(ctx, `DELETE FROM agent.skills WHERE name LIKE @like OR name = @pad`,
 		pgx.StrictNamedArgs{"like": "filler-" + suffix + "-%", "pad": pad}); err != nil {
 		t.Fatal(err)
 	}
@@ -532,7 +532,7 @@ VALUES (@id, @name, '', 'Filler.', @when, '{}', @d, 1, 1, 'upload', @by, now(), 
 	expectStatus(t, consoleCall(t, minh, "DELETE", settings+"/skills/"+installed.ID, nil), 204)
 	check(t, "a removed skill", consoleCall(t, minh, "DELETE", settings+"/skills/"+installed.ID, nil), 404, "ai_skill_not_found")
 	var kinds []string
-	if err := db.QueryRow(ctx, `SELECT array_agg(action_kind ORDER BY acted_at) FROM console_actions
+	if err := db.QueryRow(ctx, `SELECT array_agg(action_kind ORDER BY acted_at) FROM platform.console_actions
 WHERE target_kind = 'ai_skill' AND details ->> 'name' = @name`, pgx.StrictNamedArgs{"name": name}).Scan(&kinds); err != nil {
 		t.Fatal(err)
 	}
@@ -608,18 +608,18 @@ func TestDocsSkill(t *testing.T) {
 	// The sweep keeps a bundle a conversation names, and deletes an old one
 	// nothing names.
 	old := "sha256:" + fmt.Sprintf("%064x", time.Now().UnixNano())
-	if _, err := db.Exec(context.Background(), `INSERT INTO agent_skill_bundles (digest, size_bytes, created_at)
-VALUES (@d, 1, now() - interval '2 hours')`, pgx.StrictNamedArgs{"d": old}); err != nil {
+	if _, err := db.Exec(context.Background(), `INSERT INTO agent.skill_bundles (digest, created_at)
+VALUES (@d, now() - interval '2 hours')`, pgx.StrictNamedArgs{"d": old}); err != nil {
 		t.Fatal(err)
 	}
 	runJob(t, worker.JobSkills)
 	var left int
-	if err := db.QueryRow(context.Background(), `SELECT count(*) FROM agent_skill_bundles WHERE digest = @d`,
+	if err := db.QueryRow(context.Background(), `SELECT count(*) FROM agent.skill_bundles WHERE digest = @d`,
 		pgx.StrictNamedArgs{"d": old}).Scan(&left); err != nil || left != 0 {
 		t.Fatalf("an old bundle nothing names after the sweep: %d %v", left, err)
 	}
 	var n int
-	if err := db.QueryRow(context.Background(), `SELECT count(*) FROM agent_skill_bundles WHERE digest = @d`,
+	if err := db.QueryRow(context.Background(), `SELECT count(*) FROM agent.skill_bundles WHERE digest = @d`,
 		pgx.StrictNamedArgs{"d": changed.Digest}).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("the docs bundle after the sweep: %d %v", n, err)
 	}

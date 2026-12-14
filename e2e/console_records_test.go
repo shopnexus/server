@@ -81,7 +81,7 @@ func TestConsoleRecordPages(t *testing.T) {
 	check(t, "an unknown listing", consoleCall(t, lan, "GET", "/v1/console/listings/"+newID(), nil), 404, "listing_not_found")
 	expectStatus(t, consoleCall(t, consoleSession{}, "GET", "/v1/console/listings/"+l.ID, nil), 401)
 
-	counts, err := postgres.Counts[string](db.Query(context.Background(), `SELECT tool_name, count(*) FROM console_agent_reads
+	counts, err := postgres.Counts[string](db.Query(context.Background(), `SELECT tool_name, count(*) FROM agent.console_agent_reads
 WHERE member_id = @member GROUP BY tool_name`, pgx.StrictNamedArgs{"member": lan.ID}))
 	if err != nil || counts["console_order"] != 1 || counts["console_listing"] != 1 {
 		t.Errorf("reads %v %v", counts, err)

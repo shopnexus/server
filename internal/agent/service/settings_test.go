@@ -62,7 +62,7 @@ func settingsOn(t *testing.T) (*service.Agent, *bifrosttest.Fake, *pgxpool.Pool,
 	db := pgtest.New(t)
 	admin := authn.ConsoleMember{MemberID: uuid.NewV7(), SessionID: uuid.Nil(), Role: "admin"}
 	if _, err := db.Exec(context.Background(), `
-INSERT INTO console_members (id, email, display_name, console_role, status, password_hash, must_change_password,
+INSERT INTO console.members (id, email, display_name, console_role, status, password_hash, must_change_password,
                            credentials_version, totp_last_step, created_at, updated_at, write_id)
 VALUES (@id, @email, 'Minh', 'admin', 'active', 'x', false, 1, 0, @at, @at, @id)`,
 		pgx.StrictNamedArgs{"id": admin.MemberID, "email": admin.MemberID.String() + "@console.test", "at": settingsNow}); err != nil {
@@ -96,15 +96,15 @@ func seedRuns(t *testing.T, db *pgxpool.Pool, admin uuid.UUID) {
 		args pgx.StrictNamedArgs
 	}{
 		{
-			`INSERT INTO console_members (id, email, display_name, console_role, status, password_hash, must_change_password,
+			`INSERT INTO console.members (id, email, display_name, console_role, status, password_hash, must_change_password,
                            credentials_version, totp_last_step, created_at, updated_at, write_id)
 VALUES (@mod, 'lan@console.test', 'Lan', 'moderator', 'active', 'x', false, 1, 0, @at, @at, @mod)`,
 			pgx.StrictNamedArgs{"mod": moderator, "at": at},
 		},
-		{`INSERT INTO agent_conversations (id, member_id, created_at, updated_at, last_activity_at)
-VALUES (@c, @mod, @at, @at, @at)`, pgx.StrictNamedArgs{"c": conversation, "mod": moderator, "at": at}},
+		{`INSERT INTO agent.agent_conversations (id, member_id, created_at, last_activity_at)
+VALUES (@c, @mod, @at, @at)`, pgx.StrictNamedArgs{"c": conversation, "mod": moderator, "at": at}},
 		{
-			`INSERT INTO agent_turns (id, conversation_id, member_id, agent_id, agent_name, model, capabilities, member_role,
+			`INSERT INTO agent.turns (id, conversation_id, member_id, agent_id, agent_name, model, capabilities, member_role,
     status, started_at, run_started_at, deadline_at)
 SELECT uuidv7(), @c, CASE WHEN n < 3 THEN @mod::uuid ELSE @admin::uuid END, @agent, 'Console assistant', 'm', '{}',
     CASE WHEN n < 3 THEN 'moderator' ELSE 'admin' END, 'succeeded', s.t AS started_at, s.t AS run_started_at, s.t AS deadline_at
@@ -156,7 +156,7 @@ func (m members) ActiveMember(_ context.Context, id uuid.UUID) (consolesvc.Me, e
 // actions lists the console actions on the AI settings, oldest first.
 func actions(t *testing.T, db *pgxpool.Pool) []string {
 	t.Helper()
-	rows, err := db.Query(context.Background(), `SELECT action_kind FROM console_actions WHERE action_kind LIKE 'ai.%' ORDER BY id`)
+	rows, err := db.Query(context.Background(), `SELECT action_kind FROM platform.console_actions WHERE action_kind LIKE 'ai.%' ORDER BY id`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +231,7 @@ func TestReconcile(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(ctx, `UPDATE ai_agents SET enabled = false WHERE slug = 'listing-read'`); err != nil {
+	if _, err := db.Exec(ctx, `UPDATE agent.ai_agents SET enabled = false WHERE slug = 'listing-read'`); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Reconcile(ctx); err != nil {
@@ -348,7 +348,7 @@ func TestAgentRules(t *testing.T) {
 		t.Fatalf("versions %+v %v", versions, err)
 	}
 	// A version that exists with other text refuses the save.
-	if _, err = db.Exec(ctx, `INSERT INTO ai_agent_versions (agent_id, version_no, instructions, created_at)
+	if _, err = db.Exec(ctx, `INSERT INTO agent.ai_agent_versions (agent_id, version_no, instructions, created_at)
 VALUES (@id, 5, 'Stray.', now())`, pgx.StrictNamedArgs{"id": domain.ConsoleAssistant}); err != nil {
 		t.Fatal(err)
 	}

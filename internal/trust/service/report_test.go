@@ -99,10 +99,10 @@ func TestReportListingStates(t *testing.T) {
 	e := newEnv(t)
 	reporter, seller := e.person(t), e.person(t)
 	hidden, deleted := catalogtest.Listing(t, e.db, seller), catalogtest.Listing(t, e.db, seller)
-	if _, err := e.db.Exec(ctx, `UPDATE listings SET status = 'hidden' WHERE id = @id`, pgx.StrictNamedArgs{"id": hidden}); err != nil {
+	if _, err := e.db.Exec(ctx, `UPDATE catalog.listings SET status = 'hidden' WHERE id = @id`, pgx.StrictNamedArgs{"id": hidden}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.db.Exec(ctx, `UPDATE listings SET status = 'deleted', deleted_at = now() WHERE id = @id`,
+	if _, err := e.db.Exec(ctx, `UPDATE catalog.listings SET status = 'deleted', deleted_at = now() WHERE id = @id`,
 		pgx.StrictNamedArgs{"id": deleted}); err != nil {
 		t.Fatal(err)
 	}

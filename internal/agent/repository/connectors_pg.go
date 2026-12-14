@@ -95,11 +95,11 @@ func NewConnectors(db *pgxpool.Pool) Connectors { return pgConnectors{db: db} }
 const connectorColumns = `k.id, k.display_name, k.source_name, k.url, k.transport, k.token_sealed, k.token_hint,
     k.header_name, k.tools, k.skipped, k.tools_off, k.tools_background, k.connect_status, k.connect_error,
     k.checked_at, k.created_by, k.created_at, k.updated_by, k.updated_at, k.write_id, k.plugin_id,
-    COALESCE((SELECT p.name FROM agent_plugins AS p WHERE p.id = k.plugin_id), ''), k.headers,
+    COALESCE((SELECT p.name FROM agent.plugins AS p WHERE p.id = k.plugin_id), ''), k.headers,
     COALESCE((SELECT jsonb_agg(jsonb_build_object('id', a.id, 'name', a.display_name) ORDER BY a.display_name)
-        FROM ai_agents AS a
-        WHERE a.id IN (SELECT x.agent_id FROM ai_agent_connectors AS x WHERE x.connector_id = k.id)
-            OR a.id IN (SELECT p.agent_id FROM ai_agent_plugins AS p WHERE p.plugin_id = k.plugin_id)), '[]')`
+        FROM agent.ai_agents AS a
+        WHERE a.id IN (SELECT x.agent_id FROM agent.ai_agent_connectors AS x WHERE x.connector_id = k.id)
+            OR a.id IN (SELECT p.agent_id FROM agent.ai_agent_plugins AS p WHERE p.plugin_id = k.plugin_id)), '[]')`
 
 func scanConnector(r pgx.CollectableRow) (Connector, error) {
 	var c Connector
@@ -109,7 +109,7 @@ func scanConnector(r pgx.CollectableRow) (Connector, error) {
 }
 
 func (s pgConnectors) list(ctx context.Context, where string, args pgx.StrictNamedArgs) ([]Connector, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+connectorColumns+` FROM agent_connectors AS k `+where+
+	rows, err := s.db.Query(ctx, `SELECT `+connectorColumns+` FROM agent.connectors AS k `+where+
 		` ORDER BY k.display_name, k.id`, args)
 	if err != nil {
 		return nil, fmt.Errorf("select agent connectors: %w", err)
@@ -137,8 +137,8 @@ func (s pgConnectors) Connector(ctx context.Context, id uuid.UUID) (Connector, e
 }
 
 func (s pgConnectors) AgentConnectors(ctx context.Context, agent uuid.UUID) ([]Connector, error) {
-	return s.list(ctx, `WHERE k.id IN (SELECT x.connector_id FROM ai_agent_connectors AS x WHERE x.agent_id = @agent)
-    OR k.plugin_id IN (SELECT p.plugin_id FROM ai_agent_plugins AS p WHERE p.agent_id = @agent)`,
+	return s.list(ctx, `WHERE k.id IN (SELECT x.connector_id FROM agent.ai_agent_connectors AS x WHERE x.agent_id = @agent)
+    OR k.plugin_id IN (SELECT p.plugin_id FROM agent.ai_agent_plugins AS p WHERE p.agent_id = @agent)`,
 		pgx.StrictNamedArgs{"agent": agent})
 }
 
@@ -161,7 +161,7 @@ func nonNil[T any](s []T) []T {
 func (s pgConnectors) CreateConnector(ctx context.Context, c Connector, e audit.Entry) error {
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		b := &pgx.Batch{}
-		b.Queue(`INSERT INTO agent_connectors (id, display_name, source_name, url, transport, token_sealed, token_hint,
+		b.Queue(`INSERT INTO agent.connectors (id, display_name, source_name, url, transport, token_sealed, token_hint,
     header_name, tools, skipped, tools_off, tools_background, connect_status, connect_error, checked_at, created_by,
     created_at, updated_by, updated_at, write_id)
 VALUES (@id, @name, @source, @url, @transport, @token, @hint, @header, @tools, @skipped, @off, @background, @status,
@@ -184,7 +184,7 @@ func (s pgConnectors) SaveConnector(ctx context.Context, c Connector, readWriteI
 	args["read_write_id"] = readWriteID
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		b := &pgx.Batch{}
-		b.Queue(`UPDATE agent_connectors SET display_name = @name, url = @url, transport = @transport,
+		b.Queue(`UPDATE agent.connectors SET display_name = @name, url = @url, transport = @transport,
     token_sealed = @token, token_hint = @hint, header_name = @header, tools = @tools, skipped = @skipped,
     tools_off = @off, tools_background = @background, connect_status = @status, connect_error = @error,
     checked_at = @checked, updated_by = @updated_by, updated_at = @updated_at, write_id = @write_id
@@ -199,10 +199,10 @@ WHERE id = @id AND (write_id = @read_write_id OR write_id = @write_id)`, args).F
 }
 
 func (s pgConnectors) DeleteConnector(ctx context.Context, id uuid.UUID, e func(Connector) audit.Entry) error {
-	return deleteRow(ctx, s.db, "agent connector", `SELECT `+connectorColumns+` FROM agent_connectors AS k WHERE k.id = @id FOR UPDATE OF k`,
-		`DELETE FROM agent_connectors WHERE id = @id`, id, scanConnector, e)
+	return deleteRow(ctx, s.db, "agent connector", `SELECT `+connectorColumns+` FROM agent.connectors AS k WHERE k.id = @id FOR UPDATE OF k`,
+		`DELETE FROM agent.connectors WHERE id = @id`, id, scanConnector, e)
 }
 
 func (s pgConnectors) SetAgentConnector(ctx context.Context, agent, connector uuid.UUID, on bool, e audit.Entry) (bool, error) {
-	return setAgentLink(ctx, s.db, "connector", "agent_connectors", "ai_agent_connectors", "connector_id", agent, connector, on, nil, e)
+	return setAgentLink(ctx, s.db, "connector", "agent.connectors", "agent.ai_agent_connectors", "connector_id", agent, connector, on, nil, e)
 }

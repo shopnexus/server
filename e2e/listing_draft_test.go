@@ -127,7 +127,7 @@ func TestDeletedAccountsDraftsGo(t *testing.T) {
 	check(t, "delete", call(t, "DELETE", "/v1/accounts/me", nil, bearer(me.AccessToken)), http.StatusNoContent, "")
 	testenv.Eventually(t, 30*time.Second, func() error {
 		var n int
-		if err := db.QueryRow(context.Background(), `SELECT count(*) FROM listing_drafts WHERE account_id = @account::uuid`,
+		if err := db.QueryRow(context.Background(), `SELECT count(*) FROM catalog.listing_drafts WHERE account_id = @account::uuid`,
 			pgx.StrictNamedArgs{"account": me.Account.ID}).Scan(&n); err != nil {
 			return err
 		}

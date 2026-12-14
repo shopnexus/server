@@ -39,7 +39,7 @@ func TestBuyerOrders(t *testing.T) {
 		t.Fatal(err)
 	}
 	old := pendingDeal(t, db, s, buyer, seller)
-	if _, err := db.Exec(ctx, `UPDATE orders SET requested_at = @at WHERE id = @id`,
+	if _, err := db.Exec(ctx, `UPDATE deal.orders SET requested_at = @at WHERE id = @id`,
 		pgx.StrictNamedArgs{"id": old.Order().ID, "at": now.Add(-100 * 24 * time.Hour)}); err != nil {
 		t.Fatal(err)
 	}

@@ -204,7 +204,7 @@ func TestStartReadRefusals(t *testing.T) {
 
 	reads := func(account uuid.UUID) int {
 		var n int
-		if err := e.db.QueryRow(ctx, `SELECT count(*) FROM listing_reads WHERE account_id = @a AND source = 'video'`,
+		if err := e.db.QueryRow(ctx, `SELECT count(*) FROM assist.listing_reads WHERE account_id = @a AND source = 'video'`,
 			pgx.StrictNamedArgs{"a": account}).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
@@ -286,7 +286,7 @@ func TestStartReadRace(t *testing.T) {
 		t.Fatalf("%d started, %d refused", ok, refused)
 	}
 	var n int
-	if err := e.db.QueryRow(ctx, `SELECT count(*) FROM listing_reads WHERE account_id = @a AND source = 'video'`,
+	if err := e.db.QueryRow(ctx, `SELECT count(*) FROM assist.listing_reads WHERE account_id = @a AND source = 'video'`,
 		pgx.StrictNamedArgs{"a": me}).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("%d reads, %v", n, err)
 	}
@@ -308,7 +308,7 @@ func TestStartReadTwice(t *testing.T) {
 		t.Fatalf("again: %+v %v", again, err)
 	}
 	var n int
-	if err = e.db.QueryRow(ctx, `SELECT count(*) FROM listing_reads WHERE account_id = @a AND source = 'video'`,
+	if err = e.db.QueryRow(ctx, `SELECT count(*) FROM assist.listing_reads WHERE account_id = @a AND source = 'video'`,
 		pgx.StrictNamedArgs{"a": me}).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("%d reads, %v", n, err)
 	}
@@ -482,7 +482,7 @@ func TestReadWithThePhonesTranscript(t *testing.T) {
 	}
 	var left int
 	if err := e.db.QueryRow(context.Background(), `SELECT count(*) FILTER (WHERE transcript IS NOT NULL) +
-       (SELECT count(*) FROM listing_read_transcripts WHERE account_id = @a) FROM listing_reads WHERE account_id = @a`,
+       (SELECT count(*) FROM assist.listing_read_transcripts WHERE account_id = @a) FROM assist.listing_reads WHERE account_id = @a`,
 		pgx.StrictNamedArgs{"a": seller}).Scan(&left); err != nil || left != 0 {
 		t.Fatalf("%d transcripts left: %v", left, err)
 	}
@@ -526,7 +526,7 @@ func TestRepeatedKeyKeepsTheFirstTranscript(t *testing.T) {
 func waitingTranscripts(t *testing.T, e env, account uuid.UUID) int {
 	t.Helper()
 	var n int
-	if err := e.db.QueryRow(context.Background(), `SELECT count(*) FROM listing_read_transcripts WHERE account_id = @a`,
+	if err := e.db.QueryRow(context.Background(), `SELECT count(*) FROM assist.listing_read_transcripts WHERE account_id = @a`,
 		pgx.StrictNamedArgs{"a": account}).Scan(&n); err != nil {
 		t.Fatal(err)
 	}

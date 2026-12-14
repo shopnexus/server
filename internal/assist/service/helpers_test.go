@@ -164,7 +164,7 @@ func (e env) end(t *testing.T, owner, id uuid.UUID) service.ListingReadView {
 func (e env) updates(t *testing.T, owner, id uuid.UUID) int {
 	t.Helper()
 	var n int
-	if err := e.db.QueryRow(context.Background(), `SELECT count(*) FROM account_updates
+	if err := e.db.QueryRow(context.Background(), `SELECT count(*) FROM platform.account_updates
 WHERE account_id = @account AND kind = 'listing_read' AND listing_read_id = @read`,
 		pgx.StrictNamedArgs{"account": owner, "read": id}).Scan(&n); err != nil {
 		t.Fatal(err)

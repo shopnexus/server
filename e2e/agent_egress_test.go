@@ -46,7 +46,7 @@ func egressAskOf(t *testing.T, turn, host, status string) string {
 	t.Helper()
 	for range 250 {
 		var id, got string
-		err := db.QueryRow(context.Background(), `SELECT id, status FROM agent_egress_asks WHERE turn_id = @turn AND host = @host`,
+		err := db.QueryRow(context.Background(), `SELECT id, status FROM agent.egress_asks WHERE turn_id = @turn AND host = @host`,
 			pgx.StrictNamedArgs{"turn": turn, "host": host}).Scan(&id, &got)
 		if err == nil && (status == "" || got == status) {
 			return id

@@ -88,7 +88,7 @@ func TestListingActivityOneRowPerDeal(t *testing.T) {
 		t.Fatal(err)
 	}
 	var orders int
-	if err = e.db.QueryRow(ctx, `SELECT count(*) FROM orders WHERE deal_id = @deal`, pgx.StrictNamedArgs{"deal": first.ID}).Scan(&orders); err != nil || orders != 2 {
+	if err = e.db.QueryRow(ctx, `SELECT count(*) FROM deal.orders WHERE deal_id = @deal`, pgx.StrictNamedArgs{"deal": first.ID}).Scan(&orders); err != nil || orders != 2 {
 		t.Fatalf("the deal holds %d orders: %v", orders, err)
 	}
 	got, err := e.deals.ListingActivity(ctx, seller, []uuid.UUID{listing})
@@ -103,8 +103,8 @@ func TestListingActivityOneRowPerDeal(t *testing.T) {
 		t.Fatalf("order: %+v, want %s", a.Order, again.Order.ID)
 	}
 
-	_, err = e.db.Exec(ctx, `INSERT INTO orders
-SELECT (jsonb_populate_record(o, jsonb_build_object('id', @id::uuid, 'code', 'SN-COPY'))).* FROM orders o WHERE o.id = @order`,
+	_, err = e.db.Exec(ctx, `INSERT INTO deal.orders
+SELECT (jsonb_populate_record(o, jsonb_build_object('id', @id::uuid, 'code', 'SN-COPY'))).* FROM deal.orders o WHERE o.id = @order`,
 		pgx.StrictNamedArgs{"id": uuid.NewV7(), "order": again.Order.ID})
 	if pgErr, ok := errors.AsType[*pgconn.PgError](err); !ok || pgErr.Code != "23505" || pgErr.ConstraintName != "orders_open_per_deal" {
 		t.Fatalf("a second open order on the deal: %v", err)

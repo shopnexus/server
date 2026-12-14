@@ -36,7 +36,7 @@ func TestWatchPutKeepsOnePerKey(t *testing.T) {
 	if err != nil || !created {
 		t.Fatalf("%v %v", created, err)
 	}
-	if _, err = db.Exec(ctx, `UPDATE search_watches SET new_count = 4 WHERE id = $1`, first.ID); err != nil {
+	if _, err = db.Exec(ctx, `UPDATE discovery.search_watches SET new_count = 4 WHERE id = $1`, first.ID); err != nil {
 		t.Fatal(err)
 	}
 	again := watch(me, "xe dap")
@@ -142,7 +142,7 @@ func TestArrivalsAndSwept(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 	var n int
-	if err = db.QueryRow(ctx, `SELECT count(*) FROM events WHERE kind = 'search_watch.matched' AND subject_id = $1
+	if err = db.QueryRow(ctx, `SELECT count(*) FROM platform.events WHERE kind = 'search_watch.matched' AND subject_id = $1
 AND (payload->>'count')::int = 2`, w.ID).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("%d %v", n, err)
 	}
@@ -165,14 +165,14 @@ AND (payload->>'count')::int = 2`, w.ID).Scan(&n); err != nil || n != 1 {
 	if moved, _ = ws.Swept(ctx, w.ID, got.LastArrival, got.LastArrival+1, 1, now); !moved {
 		t.Fatal("muted still counts")
 	}
-	if err = db.QueryRow(ctx, `SELECT count(*) FROM events WHERE kind = 'search_watch.matched' AND subject_id = $1`, w.ID).Scan(&n); err != nil || n != 2 {
+	if err = db.QueryRow(ctx, `SELECT count(*) FROM platform.events WHERE kind = 'search_watch.matched' AND subject_id = $1`, w.ID).Scan(&n); err != nil || n != 2 {
 		t.Fatalf("muted writes no event: %d %v", n, err)
 	}
-	if _, err = db.Exec(ctx, `UPDATE listing_arrivals SET arrived_at = now() - interval '3 days' WHERE listing_id = $1`, before[0]); err != nil {
+	if _, err = db.Exec(ctx, `UPDATE discovery.listing_arrivals SET arrived_at = now() - interval '3 days' WHERE listing_id = $1`, before[0]); err != nil {
 		t.Fatal(err)
 	}
 	arrive(t, db, ws, 1)
-	if err = db.QueryRow(ctx, `SELECT count(*) FROM listing_arrivals WHERE listing_id = $1`, before[0]).Scan(&n); err != nil || n != 0 {
+	if err = db.QueryRow(ctx, `SELECT count(*) FROM discovery.listing_arrivals WHERE listing_id = $1`, before[0]).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("an arrival past two days is deleted: %d %v", n, err)
 	}
 }
@@ -188,7 +188,7 @@ func TestArrivalsStopAtTheFirstYoungOne(t *testing.T) {
 	ls := arrive(t, db, ws, 3)
 	// seq order ls[0] < ls[1] < ls[2]; ls[1] took its seq first but its
 	// arrived_at is the latest, as a slow transaction can leave it.
-	if _, err := db.Exec(ctx, `UPDATE listing_arrivals SET arrived_at = now() - interval '5 minutes' WHERE listing_id = ANY($1)`,
+	if _, err := db.Exec(ctx, `UPDATE discovery.listing_arrivals SET arrived_at = now() - interval '5 minutes' WHERE listing_id = ANY($1)`,
 		[]uuid.UUID{ls[0], ls[2]}); err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +226,7 @@ func TestWatchCandidates(t *testing.T) {
 	put(blocked, "blocked", func(*repository.Watch) {})
 	put(me, "mine", func(*repository.Watch) {})
 	put(c, "suspended", func(*repository.Watch) {})
-	if _, err := db.Exec(ctx, `UPDATE accounts SET status = 'suspended' WHERE id = $1`, c); err != nil {
+	if _, err := db.Exec(ctx, `UPDATE account.accounts SET status = 'suspended' WHERE id = $1`, c); err != nil {
 		t.Fatal(err)
 	}
 

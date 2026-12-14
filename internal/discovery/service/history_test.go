@@ -127,7 +127,7 @@ func TestAccountDeletedClearsWatchesAndHides(t *testing.T) {
 	if err := e.discovery.AccountDeleted(context.Background(), me); err != nil {
 		t.Fatal(err)
 	}
-	for _, table := range []string{"search_watches", "hidden_listings"} {
+	for _, table := range []string{"discovery.search_watches", "discovery.hidden_listings"} {
 		if n := e.count(t, table, me); n != 0 {
 			t.Errorf("%s: %d rows left", table, n)
 		}
@@ -143,7 +143,7 @@ func TestClearHistoryKeepsWatchesAndHides(t *testing.T) {
 	if err := e.discovery.ClearHistory(context.Background(), me); err != nil {
 		t.Fatal(err)
 	}
-	for _, table := range []string{"search_watches", "hidden_listings"} {
+	for _, table := range []string{"discovery.search_watches", "discovery.hidden_listings"} {
 		if n := e.count(t, table, me); n != 1 {
 			t.Errorf("%s: %d rows, want 1", table, n)
 		}

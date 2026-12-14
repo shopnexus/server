@@ -30,7 +30,7 @@ func completedOrder(t *testing.T, seller, buyer, listing string) dealView {
 // revealReviews ends the blind window of an order's reviews.
 func revealReviews(t *testing.T, order string) {
 	t.Helper()
-	if _, err := db.Exec(context.Background(), `UPDATE reviews SET visible_at = now() - interval '1 second' WHERE order_id = @order`,
+	if _, err := db.Exec(context.Background(), `UPDATE trust.reviews SET visible_at = now() - interval '1 second' WHERE order_id = @order`,
 		pgx.StrictNamedArgs{"order": order}); err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +115,7 @@ func TestReviews(t *testing.T) {
 	freshPath := "/v1/orders/" + fresh.Order.ID + "/review"
 	check(t, "put nine stars", put(seller.AccessToken, freshPath, map[string]any{"stars": 9}), 422, "invalid_review")
 	check(t, "review the second", put(buyer.AccessToken, freshPath, map[string]any{"stars": 3}), 200, "")
-	if _, err := db.Exec(context.Background(), `UPDATE reviews SET created_at = now() - interval '8 days' WHERE order_id = @order`,
+	if _, err := db.Exec(context.Background(), `UPDATE trust.reviews SET created_at = now() - interval '8 days' WHERE order_id = @order`,
 		pgx.StrictNamedArgs{"order": fresh.Order.ID}); err != nil {
 		t.Fatal(err)
 	}

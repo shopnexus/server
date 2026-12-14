@@ -28,7 +28,7 @@ func TestQuickReplies(t *testing.T) {
 		t.Fatalf("never saved: %q %v %v", got, saved, err)
 	}
 	var rows int
-	if err = db.QueryRow(ctx, `SELECT count(*) FROM quick_replies`).Scan(&rows); err != nil || rows != 0 {
+	if err = db.QueryRow(ctx, `SELECT count(*) FROM chat.quick_replies`).Scan(&rows); err != nil || rows != 0 {
 		t.Fatalf("a read wrote %d rows: %v", rows, err)
 	}
 	want := []string{"Mình ở Q.1, xem hàng buổi tối được", "Còn bạn ơi"}
@@ -58,7 +58,7 @@ func TestQuickRepliesOfADeletedAccount(t *testing.T) {
 	ctx := context.Background()
 	db := pgtest.New(t)
 	gone := accounttest.New(t, db)
-	if _, err := db.Exec(ctx, `UPDATE accounts
+	if _, err := db.Exec(ctx, `UPDATE account.accounts
 SET status = 'deleted', deleted_at = now(), display_name = NULL, bio = NULL, avatar_key = NULL WHERE id = @id`,
 		pgx.StrictNamedArgs{"id": gone}); err != nil {
 		t.Fatal(err)

@@ -28,7 +28,6 @@ type Ticket struct {
 	LastFrom       domain.From
 	OpenedAt       time.Time
 	ResolvedAt     *time.Time
-	ResolvedBy     *uuid.UUID
 	Events         []Event
 }
 

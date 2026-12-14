@@ -684,7 +684,7 @@ func TestConsoleAgentRoles(t *testing.T) {
 	waitTurn(t, minh, adminTurn.TurnID)
 	var caps []string
 	var role string
-	if err := db.QueryRow(t.Context(), `SELECT capabilities, member_role FROM agent_turns WHERE id = $1`, adminTurn.TurnID).
+	if err := db.QueryRow(t.Context(), `SELECT capabilities, member_role FROM agent.turns WHERE id = $1`, adminTurn.TurnID).
 		Scan(&caps, &role); err != nil || strings.Join(caps, ",") != "monitoring.read" || role != "admin" {
 		t.Errorf("the resumed turn: %v %s %v", caps, role, err)
 	}

@@ -93,15 +93,15 @@ func lockSeller(b *pgx.Batch, seller uuid.UUID) {
 // row or its request key already, with the first of the ID's codes
 // (listing_code, migration 0064) no listing holds.
 const insertListing = `
-INSERT INTO listings (` + listingColumns + `, request_key)
+INSERT INTO catalog.listings (` + listingColumns + `, request_key)
 SELECT @id, @seller_id, @title, @price, @description, @category_code, @condition, @allow_offers, @commune_code,
        @photos, @specs, @status, @rejection, @reserved_for, @write_id, @created_at, @updated_at, @published_at, @sold_at,
        @deleted_at, @lat, @lng, @held_at, @previous_price, @price_changed_at, @sold_order_id,
-       (SELECT c FROM generate_series(0, 15) a, listing_code(@id, a) c
-        WHERE NOT EXISTS (SELECT 1 FROM listings WHERE code = c) ORDER BY a LIMIT 1),
+       (SELECT c FROM generate_series(0, 15) a, catalog.listing_code(@id, a) c
+        WHERE NOT EXISTS (SELECT 1 FROM catalog.listings WHERE code = c) ORDER BY a LIMIT 1),
        @request_key
-WHERE (SELECT count(*) FROM listings WHERE seller_id = @seller_id AND status = ANY(@on_sale)) < @limit
-  AND NOT EXISTS (SELECT 1 FROM listings WHERE ` + listingOfKey + `)
+WHERE (SELECT count(*) FROM catalog.listings WHERE seller_id = @seller_id AND status = ANY(@on_sale)) < @limit
+  AND NOT EXISTS (SELECT 1 FROM catalog.listings WHERE ` + listingOfKey + `)
 ON CONFLICT (id) DO NOTHING`
 
 // listingOfKey finds the row of an insert or of its request key.
@@ -123,7 +123,7 @@ func (s pgListings) Insert(ctx context.Context, l domain.Listing, key uuid.UUID)
 	// the key are read one insert at a time.
 	lockSeller(b, st.SellerID)
 	b.Queue(insertListing, a).Fn = postgres.ExecAs("insert listing", nil)
-	b.Queue(`SELECT id FROM listings WHERE `+listingOfKey, pgx.StrictNamedArgs{
+	b.Queue(`SELECT id FROM catalog.listings WHERE `+listingOfKey, pgx.StrictNamedArgs{
 		"id": st.ID, "seller_id": st.SellerID, "request_key": a["request_key"],
 	}).QueryRow(func(row pgx.Row) error {
 		err := row.Scan(&id)
@@ -146,7 +146,7 @@ func (s pgListings) Insert(ctx context.Context, l domain.Listing, key uuid.UUID)
 
 func (s pgListings) ByKey(ctx context.Context, seller, key uuid.UUID) (uuid.UUID, error) {
 	var id uuid.UUID
-	err := s.db.QueryRow(ctx, `SELECT id FROM listings WHERE seller_id = @seller AND request_key = @key`,
+	err := s.db.QueryRow(ctx, `SELECT id FROM catalog.listings WHERE seller_id = @seller AND request_key = @key`,
 		pgx.StrictNamedArgs{"seller": seller, "key": key}).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return uuid.Nil(), ErrNotFound
@@ -162,7 +162,7 @@ func (s pgListings) IDsByCode(ctx context.Context, codes []string) (map[string]u
 	if len(codes) == 0 {
 		return out, nil
 	}
-	rows, err := s.db.Query(ctx, `SELECT code, id FROM listings WHERE code = ANY(@codes)`, pgx.StrictNamedArgs{"codes": codes})
+	rows, err := s.db.Query(ctx, `SELECT code, id FROM catalog.listings WHERE code = ANY(@codes)`, pgx.StrictNamedArgs{"codes": codes})
 	if err != nil {
 		return nil, fmt.Errorf("select listing codes: %w", err)
 	}
@@ -180,14 +180,14 @@ func (s pgListings) IDsByCode(ctx context.Context, codes []string) (map[string]u
 }
 
 func (s pgListings) Discard(ctx context.Context, id uuid.UUID) error {
-	if _, err := s.db.Exec(ctx, `DELETE FROM listings WHERE id = @id`, pgx.StrictNamedArgs{"id": id}); err != nil {
+	if _, err := s.db.Exec(ctx, `DELETE FROM catalog.listings WHERE id = @id`, pgx.StrictNamedArgs{"id": id}); err != nil {
 		return fmt.Errorf("delete listing: %w", err)
 	}
 	return nil
 }
 
 func (s pgListings) CountByStatus(ctx context.Context, seller uuid.UUID) (map[domain.Status]int, error) {
-	return postgres.Counts[domain.Status](s.db.Query(ctx, `SELECT status, count(*) FROM listings WHERE seller_id = @seller GROUP BY status`,
+	return postgres.Counts[domain.Status](s.db.Query(ctx, `SELECT status, count(*) FROM catalog.listings WHERE seller_id = @seller GROUP BY status`,
 		pgx.StrictNamedArgs{"seller": seller}))
 }
 
@@ -195,7 +195,7 @@ func (s pgListings) CountByStatus(ctx context.Context, seller uuid.UUID) (map[do
 // and deleting keeps sold_at.
 func (s pgListings) CountSold(ctx context.Context, seller uuid.UUID) (int, error) {
 	var n int
-	err := s.db.QueryRow(ctx, `SELECT count(*) FROM listings
+	err := s.db.QueryRow(ctx, `SELECT count(*) FROM catalog.listings
 WHERE seller_id = @seller AND status = ANY(@statuses) AND sold_at IS NOT NULL`, pgx.StrictNamedArgs{
 		"seller": seller, "statuses": []domain.Status{domain.StatusSold, domain.StatusDeleted},
 	}).Scan(&n)
@@ -206,17 +206,17 @@ WHERE seller_id = @seller AND status = ANY(@statuses) AND sold_at IS NOT NULL`, 
 }
 
 func (s pgListings) CountCreatedSince(ctx context.Context, since time.Time) (map[domain.Status]int, error) {
-	return postgres.Counts[domain.Status](s.db.Query(ctx, `SELECT status, count(*) FROM listings WHERE created_at >= @since GROUP BY status`,
+	return postgres.Counts[domain.Status](s.db.Query(ctx, `SELECT status, count(*) FROM catalog.listings WHERE created_at >= @since GROUP BY status`,
 		pgx.StrictNamedArgs{"since": since}))
 }
 
 // CountAll's GROUP BY reads only listings_seller, which holds the status.
 func (s pgListings) CountAll(ctx context.Context) (map[domain.Status]int, error) {
-	return postgres.Counts[domain.Status](s.db.Query(ctx, `SELECT status, count(*) FROM listings GROUP BY status`))
+	return postgres.Counts[domain.Status](s.db.Query(ctx, `SELECT status, count(*) FROM catalog.listings GROUP BY status`))
 }
 
 func (s pgListings) Get(ctx context.Context, id uuid.UUID) (domain.Listing, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+listingSelect+` FROM listings WHERE id = @id`, pgx.StrictNamedArgs{"id": id})
+	rows, err := s.db.Query(ctx, `SELECT `+listingSelect+` FROM catalog.listings WHERE id = @id`, pgx.StrictNamedArgs{"id": id})
 	if err != nil {
 		return domain.Listing{}, fmt.Errorf("select listing: %w", err)
 	}
@@ -231,7 +231,7 @@ func (s pgListings) Get(ctx context.Context, id uuid.UUID) (domain.Listing, erro
 }
 
 const saveListing = `
-UPDATE listings
+UPDATE catalog.listings
 SET title = @title, price = @price, description = @description, category_code = @category_code,
     condition = @condition, allow_offers = @allow_offers, commune_code = @commune_code, photos = @photos,
     specs = @specs, status = @status, rejection = @rejection, reserved_for = @reserved_for,
@@ -243,9 +243,9 @@ WHERE id = @id AND (write_id = @read_write_id OR write_id = @write_id)`
 // atCap is true when a listing going on sale would exceed the cap; one on
 // sale already counts itself.
 const atCap = `
-SELECT count(*) >= @limit FROM listings
+SELECT count(*) >= @limit FROM catalog.listings
 WHERE seller_id = @seller AND status = ANY(@on_sale)
-  AND NOT EXISTS (SELECT 1 FROM listings WHERE id = @id AND status = ANY(@on_sale))`
+  AND NOT EXISTS (SELECT 1 FROM catalog.listings WHERE id = @id AND status = ANY(@on_sale))`
 
 func (s pgListings) Save(ctx context.Context, l *domain.Listing, writeID uuid.UUID, entry *audit.Entry, evs ...events.Event) error {
 	st := l.State()
@@ -294,7 +294,7 @@ func (s pgListings) ListBySeller(ctx context.Context, seller uuid.UUID, statuses
 	if except == nil {
 		except = []uuid.UUID{} // id <> ALL(NULL) is never true
 	}
-	rows, err := s.db.Query(ctx, `SELECT `+listingSelect+` FROM listings
+	rows, err := s.db.Query(ctx, `SELECT `+listingSelect+` FROM catalog.listings
 WHERE seller_id = @seller AND status = ANY(@statuses) AND id <> ALL(@except) AND id < @before ORDER BY id DESC LIMIT @limit`,
 		pgx.StrictNamedArgs{"seller": seller, "statuses": statuses, "except": except, "before": p.Before(), "limit": p.Fetch()})
 	if err != nil {
@@ -315,9 +315,9 @@ func (s pgListings) ListFresh(ctx context.Context, seller uuid.UUID, statuses []
 	if p.Cursor != (uuid.UUID{}) {
 		cursor = p.Cursor
 	}
-	rows, err := s.db.Query(ctx, `SELECT `+listingSelect+` FROM listings
+	rows, err := s.db.Query(ctx, `SELECT `+listingSelect+` FROM catalog.listings
 WHERE seller_id = @seller AND status = ANY(@statuses) AND id <> ALL(@except)
-  AND (@cursor::uuid IS NULL OR (fresh_at, id) < (SELECT fresh_at, id FROM listings WHERE id = @cursor))
+  AND (@cursor::uuid IS NULL OR (fresh_at, id) < (SELECT fresh_at, id FROM catalog.listings WHERE id = @cursor))
 ORDER BY fresh_at DESC, id DESC LIMIT @limit`,
 		pgx.StrictNamedArgs{"seller": seller, "statuses": statuses, "except": except, "cursor": cursor, "limit": p.Fetch()})
 	if err != nil {
@@ -331,7 +331,7 @@ ORDER BY fresh_at DESC, id DESC LIMIT @limit`,
 }
 
 func (s pgListings) Bump(ctx context.Context, seller, id uuid.UUID, at time.Time) (bool, error) {
-	tag, err := s.db.Exec(ctx, `UPDATE listings SET bumped_at = greatest(bumped_at, @at)
+	tag, err := s.db.Exec(ctx, `UPDATE catalog.listings SET bumped_at = greatest(bumped_at, @at)
 WHERE id = @id AND seller_id = @seller AND status = @active`,
 		pgx.StrictNamedArgs{"id": id, "seller": seller, "at": at, "active": domain.StatusActive})
 	if err != nil {
@@ -341,7 +341,7 @@ WHERE id = @id AND seller_id = @seller AND status = @active`,
 }
 
 func (s pgListings) IDsBySeller(ctx context.Context, seller uuid.UUID, statuses []domain.Status) ([]uuid.UUID, error) {
-	rows, err := s.db.Query(ctx, `SELECT id FROM listings WHERE seller_id = @seller AND status = ANY(@statuses) ORDER BY id DESC`,
+	rows, err := s.db.Query(ctx, `SELECT id FROM catalog.listings WHERE seller_id = @seller AND status = ANY(@statuses) ORDER BY id DESC`,
 		pgx.StrictNamedArgs{"seller": seller, "statuses": statuses})
 	if err != nil {
 		return nil, fmt.Errorf("select listing ids: %w", err)
@@ -354,7 +354,7 @@ func (s pgListings) IDsBySeller(ctx context.Context, seller uuid.UUID, statuses 
 }
 
 func (s pgListings) GetMany(ctx context.Context, ids []uuid.UUID) ([]domain.Listing, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+listingSelect+` FROM listings WHERE id = ANY(@ids)`, pgx.StrictNamedArgs{"ids": ids})
+	rows, err := s.db.Query(ctx, `SELECT `+listingSelect+` FROM catalog.listings WHERE id = ANY(@ids)`, pgx.StrictNamedArgs{"ids": ids})
 	if err != nil {
 		return nil, fmt.Errorf("select listings: %w", err)
 	}

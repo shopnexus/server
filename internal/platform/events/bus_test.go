@@ -57,7 +57,7 @@ func publish(t *testing.T, db *pgxpool.Pool, kind events.Kind) events.Event {
 func dispatched(t *testing.T, db *pgxpool.Pool, id uuid.UUID) bool {
 	t.Helper()
 	var at *time.Time
-	if err := db.QueryRow(context.Background(), `SELECT dispatched_at FROM events WHERE id = @id`,
+	if err := db.QueryRow(context.Background(), `SELECT dispatched_at FROM platform.events WHERE id = @id`,
 		pgx.StrictNamedArgs{"id": id}).Scan(&at); err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func TestDeliversWithoutNotify(t *testing.T) {
 	bus.Subscribe(events.AccountUpdated, a.ServiceName(), "Handle")
 	id := uuid.NewV7()
 	if _, err := db.Exec(context.Background(),
-		`INSERT INTO events (id, kind, subject_id, payload, occurred_at) VALUES (@id, 'account.updated', @id, '{}', now())`,
+		`INSERT INTO platform.events (id, kind, subject_id, payload, occurred_at) VALUES (@id, 'account.updated', @id, '{}', now())`,
 		pgx.StrictNamedArgs{"id": id}); err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +208,7 @@ func TestOldDispatchedEventsAreDeleted(t *testing.T) {
 	old, recent := uuid.NewV7(), uuid.NewV7()
 	for id, at := range map[uuid.UUID]time.Time{old: now.Add(-8 * 24 * time.Hour), recent: now.Add(-6 * 24 * time.Hour)} {
 		if _, err := db.Exec(context.Background(),
-			`INSERT INTO events (id, kind, subject_id, payload, occurred_at, dispatched_at) VALUES (@id, 'account.updated', @id, '{}', @at, @at)`,
+			`INSERT INTO platform.events (id, kind, subject_id, payload, occurred_at, dispatched_at) VALUES (@id, 'account.updated', @id, '{}', @at, @at)`,
 			pgx.StrictNamedArgs{"id": id, "at": at}); err != nil {
 			t.Fatal(err)
 		}
@@ -216,7 +216,7 @@ func TestOldDispatchedEventsAreDeleted(t *testing.T) {
 	run(t, events.NewBus(db, restatetest.Ingress(t), restatetest.Prefix(), func() time.Time { return now }, discard))
 	count := func(id uuid.UUID) int {
 		var n int
-		_ = db.QueryRow(context.Background(), `SELECT count(*) FROM events WHERE id = @id`, pgx.StrictNamedArgs{"id": id}).Scan(&n)
+		_ = db.QueryRow(context.Background(), `SELECT count(*) FROM platform.events WHERE id = @id`, pgx.StrictNamedArgs{"id": id}).Scan(&n)
 		return n
 	}
 	testenv.Eventually(t, 10*time.Second, func() error {

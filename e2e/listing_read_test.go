@@ -74,7 +74,7 @@ func readEnd(t *testing.T, token, id string) listingRead {
 func uploadStatus(t *testing.T, id string) string {
 	t.Helper()
 	var s string
-	if err := db.QueryRow(context.Background(), `SELECT status FROM uploads WHERE id = @id`,
+	if err := db.QueryRow(context.Background(), `SELECT status FROM media.uploads WHERE id = @id`,
 		pgx.StrictNamedArgs{"id": id}).Scan(&s); err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +202,7 @@ func TestCreateListingReadRefusals(t *testing.T) {
 	check(t, "suspended", post(suspended.AccessToken, theirs, newKey()), 403, "account_suspended")
 
 	busy, _ := newAccount(t)
-	if _, err := db.Exec(context.Background(), `INSERT INTO listing_reads
+	if _, err := db.Exec(context.Background(), `INSERT INTO assist.listing_reads
     (id, account_id, source, media_id, status, created_at, expires_at, write_id)
 SELECT gen_random_uuid(), @account, 'video', gen_random_uuid(), 'reading', now(), now() + interval '1 day', gen_random_uuid()
 FROM generate_series(1, 30)`, pgx.StrictNamedArgs{"account": busy.Account.ID}); err != nil {
@@ -222,7 +222,7 @@ func TestGetListingRead(t *testing.T) {
 	check(t, "another account", call(t, "GET", path, nil, bearer(other.AccessToken)), 404, "listing_read_not_found")
 	check(t, "signed out", call(t, "GET", path, nil), 401, "unauthenticated")
 	check(t, "not a uuid", call(t, "GET", "/v1/listing-reads/nope", nil, bearer(me.AccessToken)), 400, "")
-	if _, err := db.Exec(context.Background(), `UPDATE listing_reads SET expires_at = now() - interval '1 minute' WHERE id = @id`,
+	if _, err := db.Exec(context.Background(), `UPDATE assist.listing_reads SET expires_at = now() - interval '1 minute' WHERE id = @id`,
 		pgx.StrictNamedArgs{"id": r.ID}); err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +237,7 @@ func TestDeletedAccountsReadsGo(t *testing.T) {
 	check(t, "delete", call(t, "DELETE", "/v1/accounts/me", nil, bearer(me.AccessToken)), 204, "")
 	testenv.Eventually(t, 30*time.Second, func() error {
 		var n int
-		if err := db.QueryRow(context.Background(), `SELECT count(*) FROM listing_reads WHERE account_id = @a`,
+		if err := db.QueryRow(context.Background(), `SELECT count(*) FROM assist.listing_reads WHERE account_id = @a`,
 			pgx.StrictNamedArgs{"a": me.Account.ID}).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
@@ -262,7 +262,7 @@ func TestVideoReadWithThePhonesTranscript(t *testing.T) {
 	}
 	var left int
 	if err := db.QueryRow(context.Background(), `SELECT count(*) FILTER (WHERE transcript IS NOT NULL) +
-       (SELECT count(*) FROM listing_read_transcripts WHERE account_id = @a) FROM listing_reads WHERE account_id = @a`,
+       (SELECT count(*) FROM assist.listing_read_transcripts WHERE account_id = @a) FROM assist.listing_reads WHERE account_id = @a`,
 		pgx.StrictNamedArgs{"a": seller.Account.ID}).Scan(&left); err != nil || left != 0 {
 		t.Fatalf("%d transcripts left: %v", left, err)
 	}
@@ -307,7 +307,7 @@ func TestCreatePhotoReadRefusals(t *testing.T) {
 	check(t, "someone else's photo", post(me.AccessToken, upload(t, other.AccessToken, frameJPEG(0))), 422, "invalid_upload")
 
 	busy, _ := newAccount(t)
-	if _, err := db.Exec(context.Background(), `INSERT INTO listing_reads
+	if _, err := db.Exec(context.Background(), `INSERT INTO assist.listing_reads
     (id, account_id, source, media_id, status, created_at, expires_at, write_id)
 SELECT gen_random_uuid(), @account, 'photo', gen_random_uuid(), 'reading', now(), now() + interval '1 day', gen_random_uuid()
 FROM generate_series(1, 60)`, pgx.StrictNamedArgs{"account": busy.Account.ID}); err != nil {

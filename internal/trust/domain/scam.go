@@ -249,17 +249,15 @@ type Warning struct {
 type WarningState struct {
 	ConversationID uuid.UUID
 	AccountID      uuid.UUID
-	SuspectID      uuid.UUID
 	Signals        []Signal
 	DismissedAt    *time.Time
-	UpdatedAt      time.Time
 	WriteID        uuid.UUID
 }
 
-// NewWarning starts account's warning about suspect in conversation, with
-// no signal and no write ID.
-func NewWarning(conversation, account, suspect uuid.UUID) Warning {
-	return Warning{s: WarningState{ConversationID: conversation, AccountID: account, SuspectID: suspect}}
+// NewWarning starts account's warning in conversation, with no signal and
+// no write ID.
+func NewWarning(conversation, account uuid.UUID) Warning {
+	return Warning{s: WarningState{ConversationID: conversation, AccountID: account}}
 }
 
 // RestoreWarning rebuilds a stored warning; only repositories call it.
@@ -280,10 +278,8 @@ func (w *Warning) Saved(writeID uuid.UUID) { w.s.WriteID = writeID }
 
 func (w *Warning) ConversationID() uuid.UUID { return w.s.ConversationID }
 func (w *Warning) AccountID() uuid.UUID      { return w.s.AccountID }
-func (w *Warning) SuspectID() uuid.UUID      { return w.s.SuspectID }
 func (w *Warning) Signals() []Signal         { return slices.Clone(w.s.Signals) }
 func (w *Warning) DismissedAt() *time.Time   { return w.s.DismissedAt }
-func (w *Warning) UpdatedAt() time.Time      { return w.s.UpdatedAt }
 func (w *Warning) WriteID() uuid.UUID        { return w.s.WriteID }
 
 // has reports whether the warning holds code c.
@@ -320,9 +316,6 @@ func (w *Warning) Raise(messages []Code, facts []Signal, at time.Time, message *
 			changed = true
 		}
 	}
-	if changed {
-		w.s.UpdatedAt = at
-	}
 	return changed
 }
 
@@ -343,7 +336,7 @@ func (w *Warning) Dismiss(at time.Time) bool {
 	if len(w.s.Signals) == 0 || w.Dismissed() {
 		return false
 	}
-	w.s.DismissedAt, w.s.UpdatedAt = &at, at
+	w.s.DismissedAt = &at
 	return true
 }
 

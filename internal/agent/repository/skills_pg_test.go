@@ -26,7 +26,7 @@ func TestDocsSkillPastTheList(t *testing.T) {
 	const maxList = 200
 	bundle := func(n string) string { return "sha256:" + strings.Repeat(n, 64) }
 	for _, d := range []string{"a", "b", "c", "f"} {
-		if err := skills.KeepBundle(ctx, repository.SkillBundle{Digest: bundle(d), SizeBytes: 1, At: now}); err != nil {
+		if err := skills.KeepBundle(ctx, repository.SkillBundle{Digest: bundle(d), At: now}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -35,19 +35,19 @@ func TestDocsSkillPastTheList(t *testing.T) {
 		args pgx.StrictNamedArgs
 	}{
 		{
-			`INSERT INTO console_members (id, email, display_name, console_role, status, password_hash, must_change_password,
+			`INSERT INTO console.members (id, email, display_name, console_role, status, password_hash, must_change_password,
     credentials_version, totp_last_step, created_at, updated_at, write_id)
 VALUES (@m, @email, 'Minh', 'admin', 'active', 'x', false, 1, 0, @at, @at, @m)`,
 			pgx.StrictNamedArgs{"m": member, "email": member.String() + "@console.test", "at": now},
 		},
 		{
 			// A skill that takes most of the agent's list.
-			`INSERT INTO agent_skills (id, name, skill_version, description, use_when, requires, digest, size_bytes, file_count,
+			`INSERT INTO agent.skills (id, name, skill_version, description, use_when, requires, digest, size_bytes, file_count,
     skill_source, installed_by, installed_at, updated_at)
 VALUES (@id, 'filler', '', 'Filler.', @when, '{}', @d, 1, 1, 'upload', @m, @at, @at)`,
 			pgx.StrictNamedArgs{"id": filler, "when": strings.Repeat("w", 170), "d": bundle("f"), "m": member, "at": now},
 		},
-		{`INSERT INTO ai_agent_skills (agent_id, skill_id) VALUES (@a, @s)`, pgx.StrictNamedArgs{"a": agent, "s": filler}},
+		{`INSERT INTO agent.ai_agent_skills (agent_id, skill_id) VALUES (@a, @s)`, pgx.StrictNamedArgs{"a": agent, "s": filler}},
 	} {
 		if _, err := db.Exec(ctx, q.sql, q.args); err != nil {
 			t.Fatal(err)
@@ -71,7 +71,7 @@ VALUES (@id, 'filler', '', 'Filler.', @when, '{}', @d, 1, 1, 'upload', @m, @at, 
 	}
 
 	// An admin frees room and turns it on.
-	if _, err = db.Exec(ctx, `UPDATE agent_skills SET use_when = 'Short.' WHERE id = @id`, pgx.StrictNamedArgs{"id": filler}); err != nil {
+	if _, err = db.Exec(ctx, `UPDATE agent.skills SET use_when = 'Short.' WHERE id = @id`, pgx.StrictNamedArgs{"id": filler}); err != nil {
 		t.Fatal(err)
 	}
 	all, _ := skills.Skills(ctx)
@@ -112,13 +112,13 @@ func TestFixSkillsTogether(t *testing.T) {
 		args pgx.StrictNamedArgs
 	}{
 		{
-			`INSERT INTO console_members (id, email, display_name, console_role, status, password_hash, must_change_password,
+			`INSERT INTO console.members (id, email, display_name, console_role, status, password_hash, must_change_password,
     credentials_version, totp_last_step, created_at, updated_at, write_id)
 VALUES (@m, @email, 'Minh', 'admin', 'active', 'x', false, 1, 0, @at, @at, @m)`,
 			pgx.StrictNamedArgs{"m": member, "email": member.String() + "@console.test", "at": now},
 		},
 		{
-			`INSERT INTO agent_conversations (id, member_id, created_at, updated_at, last_activity_at) VALUES (@c, @m, @at, @at, @at)`,
+			`INSERT INTO agent.agent_conversations (id, member_id, created_at, last_activity_at) VALUES (@c, @m, @at, @at)`,
 			pgx.StrictNamedArgs{"c": conversation, "m": member, "at": now},
 		},
 	} {

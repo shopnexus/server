@@ -18,15 +18,15 @@ type pgCredentials struct{ db *pgxpool.Pool }
 
 func NewCredentials(db *pgxpool.Pool) Credentials { return pgCredentials{db} }
 
-// upsertIdentities inserts identities or refreshes their last_used_at.
-// The WHERE keeps another account's identity untouched, and then its row
-// does not come back.
+// upsertIdentities inserts identities and returns the ones the account
+// holds. The WHERE keeps another account's identity untouched, and then its
+// row does not come back.
 const upsertIdentities = `
-INSERT INTO identities (id, account_id, kind, identifier, last_used_at, created_at)
-SELECT id, @account_id, kind, identifier, last_used_at, created_at
-FROM unnest(@ids::uuid[], @kinds::text[], @identifiers::text[], @last_used_at::timestamptz[], @created_at::timestamptz[])
-    AS i(id, kind, identifier, last_used_at, created_at)
-ON CONFLICT (kind, identifier) DO UPDATE SET last_used_at = EXCLUDED.last_used_at
+INSERT INTO account.identities (id, account_id, kind, identifier, created_at)
+SELECT id, @account_id, kind, identifier, created_at
+FROM unnest(@ids::uuid[], @kinds::text[], @identifiers::text[], @created_at::timestamptz[])
+    AS i(id, kind, identifier, created_at)
+ON CONFLICT (kind, identifier) DO UPDATE SET account_id = EXCLUDED.account_id
 WHERE identities.account_id = EXCLUDED.account_id
 RETURNING id`
 
@@ -35,12 +35,12 @@ RETURNING id`
 func queueUpsertIdentities(b *pgx.Batch, accountID uuid.UUID, ids []domain.Identity) {
 	n := len(ids)
 	idents, kinds, values := make([]uuid.UUID, n), make([]string, n), make([]string, n)
-	lastUsed, created := make([]*time.Time, n), make([]time.Time, n)
+	created := make([]time.Time, n)
 	for k, i := range ids {
-		idents[k], kinds[k], values[k], lastUsed[k], created[k] = i.ID(), string(i.Kind()), i.Value(), i.LastUsedAt(), i.CreatedAt()
+		idents[k], kinds[k], values[k], created[k] = i.ID(), string(i.Kind()), i.Value(), i.CreatedAt()
 	}
 	b.Queue(upsertIdentities, pgx.StrictNamedArgs{
-		"account_id": accountID, "ids": idents, "kinds": kinds, "identifiers": values, "last_used_at": lastUsed, "created_at": created,
+		"account_id": accountID, "ids": idents, "kinds": kinds, "identifiers": values, "created_at": created,
 	}).Fn = func(br pgx.BatchResults) error {
 		rows, err := br.Query()
 		if err != nil {
@@ -65,12 +65,10 @@ func (s pgCredentials) SignUp(ctx context.Context, a domain.Account, c domain.Cr
 	b := &pgx.Batch{}
 	queueInsertAccount(b, a)
 	queue(b, "insert credentials", `
-INSERT INTO credentials (account_id, write_id, updated_at, request_key)
-VALUES (@account_id, @write_id, @updated_at, @request_key)
+INSERT INTO account.credentials (account_id, write_id, request_key)
+VALUES (@account_id, @write_id, @request_key)
 ON CONFLICT (account_id) DO NOTHING`,
-		pgx.StrictNamedArgs{
-			"account_id": c.AccountID(), "write_id": c.WriteID(), "updated_at": c.UpdatedAt(), "request_key": requestKey,
-		}, nil)
+		pgx.StrictNamedArgs{"account_id": c.AccountID(), "write_id": c.WriteID(), "request_key": requestKey}, nil)
 	queueUpsertIdentities(b, c.AccountID(), c.Identities())
 	events.Queue(b, evs...)
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
@@ -84,7 +82,7 @@ ON CONFLICT (account_id) DO NOTHING`,
 
 func (s pgCredentials) SignedUpWith(ctx context.Context, accountID, key uuid.UUID) (bool, error) {
 	var signedUp bool
-	err := s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM credentials WHERE account_id = @account_id AND request_key = @key)`,
+	err := s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM account.credentials WHERE account_id = @account_id AND request_key = @key)`,
 		pgx.StrictNamedArgs{"account_id": accountID, "key": key}).Scan(&signedUp)
 	if err != nil {
 		return false, fmt.Errorf("select sign-up key: %w", err)
@@ -93,13 +91,10 @@ func (s pgCredentials) SignedUpWith(ctx context.Context, accountID, key uuid.UUI
 }
 
 func (s pgCredentials) Get(ctx context.Context, accountID uuid.UUID) (domain.Credentials, error) {
-	var (
-		writeID   uuid.UUID
-		updatedAt time.Time
-	)
-	err := s.db.QueryRow(ctx, `SELECT write_id, updated_at FROM credentials WHERE account_id = @account_id`,
+	var writeID uuid.UUID
+	err := s.db.QueryRow(ctx, `SELECT write_id FROM account.credentials WHERE account_id = @account_id`,
 		pgx.StrictNamedArgs{"account_id": accountID}).
-		Scan(&writeID, &updatedAt)
+		Scan(&writeID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Credentials{}, ErrNotFound
 	}
@@ -107,14 +102,14 @@ func (s pgCredentials) Get(ctx context.Context, accountID uuid.UUID) (domain.Cre
 		return domain.Credentials{}, fmt.Errorf("select credentials: %w", err)
 	}
 	rows, err := s.db.Query(ctx, `
-SELECT id, kind, identifier, last_used_at, created_at FROM identities WHERE account_id = @account_id ORDER BY created_at, id`,
+SELECT id, kind, identifier, created_at FROM account.identities WHERE account_id = @account_id ORDER BY created_at, id`,
 		pgx.StrictNamedArgs{"account_id": accountID})
 	if err != nil {
 		return domain.Credentials{}, fmt.Errorf("select identities: %w", err)
 	}
 	identities, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.IdentityState, error) {
 		var st domain.IdentityState
-		if scanErr := row.Scan(&st.ID, &st.Kind, &st.Value, &st.LastUsedAt, &st.CreatedAt); scanErr != nil {
+		if scanErr := row.Scan(&st.ID, &st.Kind, &st.Value, &st.CreatedAt); scanErr != nil {
 			return domain.IdentityState{}, fmt.Errorf("scan identity: %w", scanErr)
 		}
 		return st, nil
@@ -123,13 +118,13 @@ SELECT id, kind, identifier, last_used_at, created_at FROM identities WHERE acco
 		return domain.Credentials{}, fmt.Errorf("read identities: %w", err)
 	}
 	return domain.RestoreCredentials(domain.CredentialsState{
-		AccountID: accountID, Identities: identities, WriteID: writeID, UpdatedAt: updatedAt,
+		AccountID: accountID, Identities: identities, WriteID: writeID,
 	}), nil
 }
 
 func (s pgCredentials) FindIdentity(ctx context.Context, kind domain.Kind, value string) (domain.IdentityRef, error) {
 	var ref domain.IdentityRef
-	err := s.db.QueryRow(ctx, `SELECT account_id, id FROM identities WHERE kind = @kind AND identifier = @identifier`,
+	err := s.db.QueryRow(ctx, `SELECT account_id, id FROM account.identities WHERE kind = @kind AND identifier = @identifier`,
 		pgx.StrictNamedArgs{"kind": kind, "identifier": value}).
 		Scan(&ref.AccountID, &ref.IdentityID)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -143,7 +138,7 @@ func (s pgCredentials) FindIdentity(ctx context.Context, kind domain.Kind, value
 
 func (s pgCredentials) Contacts(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]string, error) {
 	rows, err := s.db.Query(ctx, `
-SELECT DISTINCT ON (account_id) account_id, identifier FROM identities
+SELECT DISTINCT ON (account_id) account_id, identifier FROM account.identities
 WHERE account_id = ANY(@ids) AND kind IN ('phone', 'email')
 ORDER BY account_id, kind = 'phone' DESC, created_at`, pgx.StrictNamedArgs{"ids": ids})
 	if err != nil {
@@ -169,11 +164,11 @@ func (s pgCredentials) Save(ctx context.Context, c *domain.Credentials, writeID 
 	}
 	b := &pgx.Batch{}
 	queue(b, "update credentials", `
-UPDATE credentials SET write_id = @write_id, updated_at = @updated_at
+UPDATE account.credentials SET write_id = @write_id
 WHERE account_id = @account_id AND (write_id = @read_write_id OR write_id = @write_id)`, pgx.StrictNamedArgs{
-		"account_id": c.AccountID(), "read_write_id": c.WriteID(), "write_id": writeID, "updated_at": c.UpdatedAt(),
+		"account_id": c.AccountID(), "read_write_id": c.WriteID(), "write_id": writeID,
 	}, ErrConflict)
-	queue(b, "delete removed identities", `DELETE FROM identities WHERE account_id = @account_id AND NOT (id = ANY(@keep))`,
+	queue(b, "delete removed identities", `DELETE FROM account.identities WHERE account_id = @account_id AND NOT (id = ANY(@keep))`,
 		pgx.StrictNamedArgs{"account_id": c.AccountID(), "keep": keep}, nil)
 	queueUpsertIdentities(b, c.AccountID(), identities)
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {

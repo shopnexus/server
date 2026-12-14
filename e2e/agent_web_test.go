@@ -132,7 +132,7 @@ func TestConsoleAgentWebSearch(t *testing.T) {
 		t.Fatalf("the snippet %q", s)
 	}
 	var hidden int
-	if err := db.QueryRow(context.Background(), `SELECT count(*) FROM agent_hidden_values WHERE conversation_id = @c`,
+	if err := db.QueryRow(context.Background(), `SELECT count(*) FROM agent.hidden_values WHERE conversation_id = @c`,
 		pgx.StrictNamedArgs{"c": conversation.ID}).Scan(&hidden); err != nil || hidden != 0 {
 		t.Fatalf("hidden values of a search: %d %v", hidden, err)
 	}
@@ -144,7 +144,7 @@ func TestConsoleAgentWebSearch(t *testing.T) {
 	}
 	var status, reason string
 	var by *string
-	if err := db.QueryRow(context.Background(), `SELECT status, reason, answered_by::text FROM agent_egress_asks WHERE turn_id = @turn AND host = 'ghtk.vn'`,
+	if err := db.QueryRow(context.Background(), `SELECT status, reason, answered_by::text FROM agent.egress_asks WHERE turn_id = @turn AND host = 'ghtk.vn'`,
 		pgx.StrictNamedArgs{"turn": held.TurnID}).Scan(&status, &reason, &by); err != nil || status != "allowed" || reason != "a web search result" || by != nil {
 		t.Fatalf("the result host's row: %s %q %v %v", status, reason, by, err)
 	}

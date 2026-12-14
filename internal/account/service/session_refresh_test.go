@@ -248,7 +248,7 @@ func TestParallelRefreshRevokes(t *testing.T) {
 func TestRefreshRevokesASessionOfADeletedAccount(t *testing.T) {
 	t.Parallel()
 	e := newRefreshEnv(t)
-	if _, err := e.db.Exec(context.Background(), `UPDATE accounts
+	if _, err := e.db.Exec(context.Background(), `UPDATE account.accounts
 SET status = 'deleted', deleted_at = now(), display_name = NULL, bio = NULL, avatar_key = NULL WHERE id = @id`,
 		pgx.StrictNamedArgs{"id": e.acc}); err != nil {
 		t.Fatal(err)

@@ -37,7 +37,7 @@ func TestPGCredentials(t *testing.T) {
 	fresh := func(t *testing.T, s repository.Credentials, a contact.Address) domain.Credentials {
 		t.Helper()
 		acc := newAccount(t)
-		c := domain.NewCredentials(acc.ID(), domain.NewIdentity(uuid.NewV7(), a, now), now)
+		c := domain.NewCredentials(acc.ID(), domain.NewIdentity(uuid.NewV7(), a, now))
 		if err := s.SignUp(ctx, acc, c, uuid.Nil()); err != nil {
 			t.Fatal(err)
 		}
@@ -88,9 +88,6 @@ func TestPGCredentials(t *testing.T) {
 		s, _ := newCredentials(t)
 		c := fresh(t, s, phone)
 		for n := range 2 {
-			if err := c.MarkUsed(c.Identities()[0].ID(), now.Add(time.Duration(n+1)*time.Minute)); err != nil {
-				t.Fatal(err)
-			}
 			if err := s.Save(ctx, &c, uuid.NewV7()); err != nil {
 				t.Fatalf("save %d: %v", n, err)
 			}
@@ -119,7 +116,7 @@ func TestPGCredentials(t *testing.T) {
 		t.Parallel()
 		s, _ := newCredentials(t)
 		acc := newAccount(t)
-		c := domain.NewCredentials(acc.ID(), domain.NewIdentity(uuid.NewV7(), phone, now), now)
+		c := domain.NewCredentials(acc.ID(), domain.NewIdentity(uuid.NewV7(), phone, now))
 		for n := range 2 {
 			if err := s.SignUp(ctx, acc, c, uuid.Nil()); err != nil {
 				t.Fatalf("create %d: %v", n, err)
@@ -132,12 +129,12 @@ func TestPGCredentials(t *testing.T) {
 		s, pool := newCredentials(t)
 		first := fresh(t, s, phone)
 		loser := newAccount(t)
-		second := domain.NewCredentials(loser.ID(), domain.NewIdentity(uuid.NewV7(), phone, now), now)
+		second := domain.NewCredentials(loser.ID(), domain.NewIdentity(uuid.NewV7(), phone, now))
 		if err := s.SignUp(ctx, loser, second, uuid.Nil()); !errors.Is(err, domain.ErrIdentityTaken) {
 			t.Fatalf("duplicate: %v", err)
 		}
-		if got, _ := s.Get(ctx, first.AccountID()); !got.Identities()[0].LastUsedAt().Equal(now) {
-			t.Fatal("the losing sign-up touched the owner's identity")
+		if ref, _ := s.FindIdentity(ctx, domain.KindPhone, "+84901234567"); ref.AccountID != first.AccountID() {
+			t.Fatal("the losing sign-up took the owner's identity")
 		}
 		if _, err := s.Get(ctx, second.AccountID()); !errors.Is(err, repository.ErrNotFound) {
 			t.Fatalf("the losing sign-up left credentials: %v", err)
@@ -154,16 +151,17 @@ func TestPGCredentials(t *testing.T) {
 		acc := c.AccountID()
 		a, _ := s.Get(ctx, acc)
 		b, _ := s.Get(ctx, acc)
-		a.MarkUsed(a.Identities()[0].ID(), now.Add(time.Hour))
+		if err := a.Add(domain.NewIdentity(uuid.NewV7(), email, now.Add(time.Hour))); err != nil {
+			t.Fatal(err)
+		}
 		retry := a
 		w := uuid.NewV7()
 		if err := s.Save(ctx, &a, w); err != nil || a.WriteID() != w {
 			t.Fatalf("save: %v", err)
 		}
-		if got, _ := s.Get(ctx, acc); !got.Identities()[0].LastUsedAt().Equal(now.Add(time.Hour)) {
-			t.Fatalf("last used %v", got.Identities()[0].LastUsedAt())
+		if got, _ := s.Get(ctx, acc); len(got.Identities()) != 2 {
+			t.Fatalf("identities %+v", got.Identities())
 		}
-		b.MarkUsed(b.Identities()[0].ID(), now)
 		if err := s.Save(ctx, &b, uuid.NewV7()); !errors.Is(err, repository.ErrConflict) {
 			t.Fatalf("stale: %v", err)
 		}

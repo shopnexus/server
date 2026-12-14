@@ -47,7 +47,7 @@ func send(t *testing.T, s repository.Chats, c domain.Conversation, sender uuid.U
 func marker(t *testing.T, db *pgxpool.Pool, c, account uuid.UUID) uuid.UUID {
 	t.Helper()
 	var id uuid.UUID
-	if err := db.QueryRow(context.Background(), `SELECT last_read_message_id FROM conversation_members
+	if err := db.QueryRow(context.Background(), `SELECT last_read_message_id FROM chat.conversation_members
 WHERE conversation_id = @c AND account_id = @account`, pgx.StrictNamedArgs{"c": c, "account": account}).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestMessagesAndInbox(t *testing.T) {
 		}
 	}
 	var sent int
-	if err := db.QueryRow(ctx, `SELECT count(*) FROM events WHERE kind = 'message.sent' AND id = ANY(@ids)`,
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM platform.events WHERE kind = 'message.sent' AND id = ANY(@ids)`,
 		pgx.StrictNamedArgs{"ids": []uuid.UUID{first.ID(), photo.ID()}}).Scan(&sent); err != nil || sent != 2 {
 		t.Fatalf("one message.sent per sent message: %d %v", sent, err)
 	}
@@ -178,7 +178,7 @@ func TestArchiveAndBlocks(t *testing.T) {
 	if len(inbox(t, s, a, false)) != 1 || len(inbox(t, s, a, true)) != 0 {
 		t.Fatal("a new message did not bring the conversation back")
 	}
-	if _, err := db.Exec(ctx, `INSERT INTO account_blocks (id, blocker_id, blocked_id, created_at) VALUES (@id, @a, @b, now())`,
+	if _, err := db.Exec(ctx, `INSERT INTO account.blocks (id, blocker_id, blocked_id, created_at) VALUES (@id, @a, @b, now())`,
 		pgx.StrictNamedArgs{"id": uuid.NewV7(), "a": a, "b": b}); err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +251,7 @@ func TestFindPair(t *testing.T) {
 // updates lists the kinds of account's stream updates about conversation c.
 func updates(t *testing.T, db *pgxpool.Pool, account, c uuid.UUID) []string {
 	t.Helper()
-	rows, err := db.Query(context.Background(), `SELECT kind FROM account_updates
+	rows, err := db.Query(context.Background(), `SELECT kind FROM platform.account_updates
 WHERE account_id = @account AND conversation_id = @c ORDER BY seq`, pgx.StrictNamedArgs{"account": account, "c": c})
 	if err != nil {
 		t.Fatal(err)

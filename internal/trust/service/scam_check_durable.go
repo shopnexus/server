@@ -207,21 +207,21 @@ func (s ScamCheck) Run(ctx restate.ObjectContext) error {
 	if err = restate.RunVoid(ctx, func(rc restate.RunContext) error {
 		var writes []repository.WarningWrite
 		for _, side := range []struct {
-			codes           []domain.Code
-			facts           []domain.Signal
-			suspect, warned uuid.UUID
-			last            *uuid.UUID
-			writeID         uuid.UUID
+			codes   []domain.Code
+			facts   []domain.Signal
+			warned  uuid.UUID
+			last    *uuid.UUID
+			writeID uuid.UUID
 		}{
-			{v.A, facts.A, plan.AccountA, plan.AccountB, plan.LastA, writeA},
-			{v.B, facts.B, plan.AccountB, plan.AccountA, plan.LastB, writeB},
+			{v.A, facts.A, plan.AccountB, plan.LastA, writeA},
+			{v.B, facts.B, plan.AccountA, plan.LastB, writeB},
 		} {
 			if len(side.codes) == 0 {
 				continue
 			}
 			w, getErr := s.Scams.Get(rc, conversation, side.warned)
 			if errors.Is(getErr, repository.ErrNotFound) {
-				w, getErr = domain.NewWarning(conversation, side.warned, side.suspect), nil
+				w, getErr = domain.NewWarning(conversation, side.warned), nil
 			}
 			if getErr != nil {
 				return fmt.Errorf("read the warning: %w", getErr)

@@ -60,7 +60,7 @@ func (s *Agent) savedWorkspace(ctx context.Context, conversation uuid.UUID, give
 	}
 	keys, err := s.d.Workspaces.AddWorkspace(ctx, repository.Workspace{
 		Version: version, ConversationID: &conversation, ObjectKey: workspaceKey(conversation, version),
-		Bytes: res.Workspace.Bytes, SavedAt: s.d.Now().UTC().Truncate(time.Microsecond),
+		SavedAt: s.d.Now().UTC().Truncate(time.Microsecond),
 	}, domain.WorkspacesKept)
 	if err != nil {
 		s.d.Log.WarnContext(ctx, "agent: store a saved workspace", "conversation_id", conversation, "err", err)

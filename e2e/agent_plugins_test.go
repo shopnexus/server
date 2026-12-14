@@ -488,7 +488,7 @@ func TestConsoleAgentPlugins(t *testing.T) {
 	runJob(t, worker.JobPlugins)
 
 	var kinds []string
-	if err = db.QueryRow(context.Background(), `SELECT array_agg(action_kind ORDER BY acted_at, id) FROM console_actions
+	if err = db.QueryRow(context.Background(), `SELECT array_agg(action_kind ORDER BY acted_at, id) FROM platform.console_actions
 WHERE target_kind IN ('ai_plugin', 'ai_marketplace') AND (details->>'name' = @name OR details->>'repo' = @repo)`,
 		pgx.StrictNamedArgs{"name": name, "repo": repo}).Scan(&kinds); err != nil {
 		t.Fatal(err)

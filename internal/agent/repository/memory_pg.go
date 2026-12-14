@@ -19,7 +19,7 @@ type pgMemory struct{ db *pgxpool.Pool }
 // NewMemory keeps the members' memory notes on db.
 func NewMemory(db *pgxpool.Pool) Memory { return pgMemory{db: db} }
 
-const selectKept = `SELECT id, body, created_at, deleted_at FROM agent_memory_notes
+const selectKept = `SELECT id, body, created_at, deleted_at FROM agent.memory_notes
 WHERE member_id = @member AND deleted_at IS NULL ORDER BY created_at, id`
 
 func scanNote(r pgx.CollectableRow) (Note, error) {
@@ -72,7 +72,7 @@ func (s pgMemory) UpdateNotes(ctx context.Context, member uuid.UUID, forget []st
 		var kept []Note
 		b := &pgx.Batch{}
 		postgres.QueueLock(b, "agent_memory", member)
-		b.Queue(`UPDATE agent_memory_notes SET deleted_at = @at
+		b.Queue(`UPDATE agent.memory_notes SET deleted_at = @at
 WHERE member_id = @member AND id = ANY(@ids) AND deleted_at IS NULL
 RETURNING id, body, created_at, deleted_at`, pgx.StrictNamedArgs{
 			"member": member, "ids": forget, "at": at,
@@ -91,7 +91,7 @@ RETURNING id, body, created_at, deleted_at`, pgx.StrictNamedArgs{
 		for i, n := range add {
 			ids[i], bodies[i], times[i] = n.ID, n.Text, n.CreatedAt
 		}
-		tag, err := tx.Exec(ctx, `INSERT INTO agent_memory_notes (member_id, id, body, created_at)
+		tag, err := tx.Exec(ctx, `INSERT INTO agent.memory_notes (member_id, id, body, created_at)
 SELECT @member, n.id, n.body, n.created_at
 FROM unnest(@ids::text[], @bodies::text[], @times::timestamptz[]) AS n (id, body, created_at)
 ON CONFLICT DO NOTHING`, pgx.StrictNamedArgs{"member": member, "ids": ids, "bodies": bodies, "times": times})
@@ -111,7 +111,7 @@ ON CONFLICT DO NOTHING`, pgx.StrictNamedArgs{"member": member, "ids": ids, "bodi
 
 func (s pgMemory) ForgetNote(ctx context.Context, member uuid.UUID, id string, at time.Time) error {
 	args := pgx.StrictNamedArgs{"member": member, "id": id, "at": at}
-	tag, err := s.db.Exec(ctx, `UPDATE agent_memory_notes SET deleted_at = @at
+	tag, err := s.db.Exec(ctx, `UPDATE agent.memory_notes SET deleted_at = @at
 WHERE member_id = @member AND id = @id AND deleted_at IS NULL`, args)
 	if err != nil {
 		return fmt.Errorf("forget memory note: %w", err)
@@ -120,7 +120,7 @@ WHERE member_id = @member AND id = @id AND deleted_at IS NULL`, args)
 		return nil
 	}
 	var found bool
-	if err = s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM agent_memory_notes WHERE member_id = @member AND id = @id)`,
+	if err = s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM agent.memory_notes WHERE member_id = @member AND id = @id)`,
 		pgx.StrictNamedArgs{"member": member, "id": id}).Scan(&found); err != nil {
 		return fmt.Errorf("find memory note: %w", err)
 	}
@@ -131,7 +131,7 @@ WHERE member_id = @member AND id = @id AND deleted_at IS NULL`, args)
 }
 
 func (s pgMemory) ForgetNotes(ctx context.Context, member uuid.UUID, at time.Time) error {
-	if _, err := s.db.Exec(ctx, `UPDATE agent_memory_notes SET deleted_at = @at WHERE member_id = @member AND deleted_at IS NULL`,
+	if _, err := s.db.Exec(ctx, `UPDATE agent.memory_notes SET deleted_at = @at WHERE member_id = @member AND deleted_at IS NULL`,
 		pgx.StrictNamedArgs{"member": member, "at": at}); err != nil {
 		return fmt.Errorf("forget memory notes: %w", err)
 	}
@@ -148,7 +148,7 @@ func (s pgMemory) RestoreNote(ctx context.Context, member uuid.UUID, id string, 
 		if err := tx.SendBatch(ctx, b).Close(); err != nil {
 			return fmt.Errorf("read memory notes: %w", err)
 		}
-		rows, err := tx.Query(ctx, `SELECT id, body, created_at, deleted_at FROM agent_memory_notes
+		rows, err := tx.Query(ctx, `SELECT id, body, created_at, deleted_at FROM agent.memory_notes
 WHERE member_id = @member AND id = @id`, pgx.StrictNamedArgs{"member": member, "id": id})
 		if err != nil {
 			return fmt.Errorf("select memory note: %w", err)
@@ -167,7 +167,7 @@ WHERE member_id = @member AND id = @id`, pgx.StrictNamedArgs{"member": member, "
 		if need := memoryBytes(kept, []Note{n}); need > budget {
 			return &FullError{Need: need}
 		}
-		if _, err = tx.Exec(ctx, `UPDATE agent_memory_notes SET deleted_at = NULL WHERE member_id = @member AND id = @id`,
+		if _, err = tx.Exec(ctx, `UPDATE agent.memory_notes SET deleted_at = NULL WHERE member_id = @member AND id = @id`,
 			pgx.StrictNamedArgs{"member": member, "id": id}); err != nil {
 			return fmt.Errorf("restore memory note: %w", err)
 		}
@@ -181,8 +181,8 @@ WHERE member_id = @member AND id = @id`, pgx.StrictNamedArgs{"member": member, "
 }
 
 func (s pgMemory) PurgeNotes(ctx context.Context, before time.Time, limit int) (int, error) {
-	tag, err := s.db.Exec(ctx, `DELETE FROM agent_memory_notes WHERE (member_id, id) IN (
-    SELECT member_id, id FROM agent_memory_notes WHERE deleted_at < @before LIMIT @limit)`,
+	tag, err := s.db.Exec(ctx, `DELETE FROM agent.memory_notes WHERE (member_id, id) IN (
+    SELECT member_id, id FROM agent.memory_notes WHERE deleted_at < @before LIMIT @limit)`,
 		pgx.StrictNamedArgs{"before": before, "limit": limit})
 	if err != nil {
 		return 0, fmt.Errorf("purge memory notes: %w", err)

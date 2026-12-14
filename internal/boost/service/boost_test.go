@@ -112,7 +112,7 @@ func TestBoostTicks(t *testing.T) {
 		t.Fatalf("the end: %+v", st)
 	}
 	var n int
-	if err = db.QueryRow(ctx, `SELECT count(*) FROM events WHERE subject_id = $1 AND kind = 'boost.ended'`, id).Scan(&n); err != nil || n != 1 {
+	if err = db.QueryRow(ctx, `SELECT count(*) FROM platform.events WHERE subject_id = $1 AND kind = 'boost.ended'`, id).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("boost.ended %d %v", n, err)
 	}
 }

@@ -70,7 +70,7 @@ func (s pgImports) Start(ctx context.Context, imps []domain.Import, now time.Tim
 		if err := tx.SendBatch(ctx, b).Close(); err != nil {
 			return err //nolint:wrapcheck // wrapped below
 		}
-		have, err := collectImports(tx.Query(ctx, `SELECT `+importColumns+` FROM chotot_imports
+		have, err := collectImports(tx.Query(ctx, `SELECT `+importColumns+` FROM chotot.imports
 WHERE account_id = @account AND list_id = ANY(@ids)`, pgx.StrictNamedArgs{"account": account, "ids": ids}))
 		if err != nil {
 			return err
@@ -85,7 +85,7 @@ WHERE account_id = @account AND list_id = ANY(@ids)`, pgx.StrictNamedArgs{"accou
 				out[i] = *h
 				continue
 			}
-			if _, err = tx.Exec(ctx, `INSERT INTO chotot_imports (id, account_id, list_id, oid, import_state, listing_id,
+			if _, err = tx.Exec(ctx, `INSERT INTO chotot.imports (id, account_id, list_id, oid, import_state, listing_id,
     review, reason, draft, ad_price, ad_gone, updated_at)
 VALUES (@id, @account, @list_id, @oid, @state, @listing, @review, NULLIF(@reason, ''), @draft, @ad_price,
     @ad_gone, @updated_at)
@@ -112,7 +112,7 @@ ON CONFLICT (account_id, list_id) DO UPDATE SET id = excluded.id, oid = excluded
 func (s pgImports) Save(ctx context.Context, imp domain.Import, from domain.ImportState) (bool, error) {
 	args := importArgs(imp)
 	args["from"] = from
-	tag, err := s.db.Exec(ctx, `UPDATE chotot_imports SET import_state = @state, listing_id = @listing, review = @review,
+	tag, err := s.db.Exec(ctx, `UPDATE chotot.imports SET import_state = @state, listing_id = @listing, review = @review,
     reason = NULLIF(@reason, ''), draft = @draft, ad_price = @ad_price,
     ad_gone = @ad_gone, updated_at = @updated_at
 WHERE id = @id AND import_state = @from
@@ -124,7 +124,7 @@ WHERE id = @id AND import_state = @from
 }
 
 func (s pgImports) one(ctx context.Context, where string, args pgx.StrictNamedArgs) (domain.Import, bool, error) {
-	i, err := scanImport(s.db.QueryRow(ctx, `SELECT `+importColumns+` FROM chotot_imports WHERE `+where, args))
+	i, err := scanImport(s.db.QueryRow(ctx, `SELECT `+importColumns+` FROM chotot.imports WHERE `+where, args))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Import{}, false, nil
 	}
@@ -147,7 +147,7 @@ func (s pgImports) ByListing(ctx context.Context, listing uuid.UUID) (domain.Imp
 }
 
 func (s pgImports) List(ctx context.Context, account uuid.UUID) ([]domain.Import, error) {
-	return collectImports(s.db.Query(ctx, `SELECT `+importColumns+` FROM chotot_imports WHERE account_id = @account
+	return collectImports(s.db.Query(ctx, `SELECT `+importColumns+` FROM chotot.imports WHERE account_id = @account
 ORDER BY list_id DESC`, pgx.StrictNamedArgs{"account": account}))
 }
 
@@ -156,7 +156,7 @@ func (s pgImports) Listed(ctx context.Context, account uuid.UUID, listings []uui
 	if len(listings) == 0 {
 		return out, nil
 	}
-	rows, err := s.db.Query(ctx, `SELECT listing_id FROM chotot_imports
+	rows, err := s.db.Query(ctx, `SELECT listing_id FROM chotot.imports
 WHERE account_id = @account AND listing_id = ANY(@listings)`, pgx.StrictNamedArgs{"account": account, "listings": listings})
 	if err != nil {
 		return nil, fmt.Errorf("read imported listings: %w", err)
@@ -172,7 +172,7 @@ WHERE account_id = @account AND listing_id = ANY(@listings)`, pgx.StrictNamedArg
 }
 
 func (s pgImports) Followed(ctx context.Context, id uuid.UUID, adPrice int64, adGone bool) error {
-	if _, err := s.db.Exec(ctx, `UPDATE chotot_imports SET ad_price = @price, ad_gone = @gone WHERE id = @id`,
+	if _, err := s.db.Exec(ctx, `UPDATE chotot.imports SET ad_price = @price, ad_gone = @gone WHERE id = @id`,
 		pgx.StrictNamedArgs{"id": id, "price": adPrice, "gone": adGone}); err != nil {
 		return fmt.Errorf("record the listing on Chợ Tốt: %w", err)
 	}
@@ -180,7 +180,7 @@ func (s pgImports) Followed(ctx context.Context, id uuid.UUID, adPrice int64, ad
 }
 
 func (s pgImports) ClearReview(ctx context.Context, listing uuid.UUID) error {
-	if _, err := s.db.Exec(ctx, `UPDATE chotot_imports SET review = '{}' WHERE listing_id = @listing AND review <> '{}'`,
+	if _, err := s.db.Exec(ctx, `UPDATE chotot.imports SET review = '{}' WHERE listing_id = @listing AND review <> '{}'`,
 		pgx.StrictNamedArgs{"listing": listing}); err != nil {
 		return fmt.Errorf("clear review: %w", err)
 	}
@@ -188,7 +188,7 @@ func (s pgImports) ClearReview(ctx context.Context, listing uuid.UUID) error {
 }
 
 func (s pgImports) DeleteDraft(ctx context.Context, account uuid.UUID, listID int64) error {
-	if _, err := s.db.Exec(ctx, `DELETE FROM chotot_imports
+	if _, err := s.db.Exec(ctx, `DELETE FROM chotot.imports
 WHERE account_id = @account AND list_id = @list_id AND import_state = @state`,
 		pgx.StrictNamedArgs{"account": account, "list_id": listID, "state": domain.Drafted}); err != nil {
 		return fmt.Errorf("delete draft: %w", err)
@@ -197,7 +197,7 @@ WHERE account_id = @account AND list_id = @list_id AND import_state = @state`,
 }
 
 func (s pgImports) DeleteListing(ctx context.Context, listing uuid.UUID) error {
-	if _, err := s.db.Exec(ctx, `DELETE FROM chotot_imports WHERE listing_id = @listing`,
+	if _, err := s.db.Exec(ctx, `DELETE FROM chotot.imports WHERE listing_id = @listing`,
 		pgx.StrictNamedArgs{"listing": listing}); err != nil {
 		return fmt.Errorf("delete import: %w", err)
 	}

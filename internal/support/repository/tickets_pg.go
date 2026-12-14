@@ -23,12 +23,12 @@ type pgTickets struct{ db *pgxpool.Pool }
 func NewTickets(db *pgxpool.Pool) Tickets { return pgTickets{db} }
 
 const ticketColumns = `t.id, t.account_id, t.conversation_id, t.kind, t.status, t.order_id, t.seller_id, coalesce(t.carrier_name, ''),
-       t.first_message_id, t.last_message_at, t.last_from, t.opened_at, t.resolved_at, t.resolved_by`
+       t.first_message_id, t.last_message_at, t.last_from, t.opened_at, t.resolved_at`
 
 func scanTicket(row pgx.CollectableRow) (Ticket, error) {
 	var t Ticket
 	if err := row.Scan(&t.ID, &t.AccountID, &t.ConversationID, &t.Kind, &t.Status, &t.OrderID, &t.SellerID, &t.CarrierName,
-		&t.FirstMessageID, &t.LastMessageAt, &t.LastFrom, &t.OpenedAt, &t.ResolvedAt, &t.ResolvedBy); err != nil {
+		&t.FirstMessageID, &t.LastMessageAt, &t.LastFrom, &t.OpenedAt, &t.ResolvedAt); err != nil {
 		return Ticket{}, fmt.Errorf("scan ticket: %w", err)
 	}
 	return t, nil
@@ -44,7 +44,7 @@ type batcher interface {
 // again, so it can miss or add one committed in between; it skips those.
 func queueRead(b *pgx.Batch, where string, args pgx.StrictNamedArgs, out *[]Ticket) {
 	at := map[uuid.UUID]int{}
-	b.Queue(`SELECT `+ticketColumns+` FROM tickets t `+where, args).Query(func(rows pgx.Rows) error {
+	b.Queue(`SELECT `+ticketColumns+` FROM support.tickets t `+where, args).Query(func(rows pgx.Rows) error {
 		ts, err := pgx.CollectRows(rows, scanTicket)
 		if err != nil {
 			return fmt.Errorf("read tickets: %w", err)
@@ -55,8 +55,8 @@ func queueRead(b *pgx.Batch, where string, args pgx.StrictNamedArgs, out *[]Tick
 		*out = ts
 		return nil
 	})
-	b.Queue(`SELECT e.ticket_id, e.kind, e.member_id, e.at FROM ticket_events e
-WHERE e.ticket_id IN (SELECT t.id FROM tickets t `+where+`) ORDER BY e.at, e.id`, args).Query(func(rows pgx.Rows) error {
+	b.Queue(`SELECT e.ticket_id, e.kind, e.member_id, e.at FROM support.ticket_events e
+WHERE e.ticket_id IN (SELECT t.id FROM support.tickets t `+where+`) ORDER BY e.at, e.id`, args).Query(func(rows pgx.Rows) error {
 		_, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (struct{}, error) {
 			var (
 				id uuid.UUID
@@ -103,7 +103,7 @@ func one(ctx context.Context, q batcher, where string, args pgx.StrictNamedArgs)
 // queueEvent queues into b the insert of ticket event id, which the caller
 // chose.
 func queueEvent(b *pgx.Batch, id, ticket uuid.UUID, kind string, member *uuid.UUID, at time.Time) {
-	b.Queue(`INSERT INTO ticket_events (id, ticket_id, kind, member_id, at) VALUES (@id, @ticket, @kind, @member, @at)`,
+	b.Queue(`INSERT INTO support.ticket_events (id, ticket_id, kind, member_id, at) VALUES (@id, @ticket, @kind, @member, @at)`,
 		pgx.StrictNamedArgs{"id": id, "ticket": ticket, "kind": kind, "member": member, "at": at}).Fn = func(br pgx.BatchResults) error {
 		if _, err := br.Exec(); err != nil {
 			return fmt.Errorf("insert the %s event: %w", kind, err)
@@ -131,7 +131,7 @@ func (s pgTickets) Insert(ctx context.Context, t Ticket, key uuid.UUID, carrierK
 			pgx.StrictNamedArgs{"account": t.AccountID, "key": key}, &ofKey)
 		queueRead(b, `WHERE t.account_id = @account AND t.kind = 'not_received' AND t.order_id = @order`,
 			pgx.StrictNamedArgs{"account": t.AccountID, "order": t.OrderID}, &ofOrder)
-		b.Queue(`SELECT count(*) FROM tickets WHERE account_id = @account AND opened_at > @since`,
+		b.Queue(`SELECT count(*) FROM support.tickets WHERE account_id = @account AND opened_at > @since`,
 			pgx.StrictNamedArgs{"account": t.AccountID, "since": since}).QueryRow(func(row pgx.Row) error {
 			if err := row.Scan(&n); err != nil {
 				return fmt.Errorf("count tickets: %w", err)
@@ -160,7 +160,7 @@ func (s pgTickets) Insert(ctx context.Context, t Ticket, key uuid.UUID, carrierK
 		}
 		var made []Ticket
 		b = &pgx.Batch{}
-		b.Queue(`INSERT INTO tickets (id, account_id, conversation_id, kind, status, order_id, seller_id, carrier_name,
+		b.Queue(`INSERT INTO support.tickets (id, account_id, conversation_id, kind, status, order_id, seller_id, carrier_name,
     carrier_key, last_message_at, last_from, opened_at, request_key)
 VALUES (@id, @account, @conversation, @kind, 'open', @order, @seller, @carrier, @carrier_key, @at, 'person', @at, @key)`,
 			pgx.StrictNamedArgs{
@@ -192,8 +192,8 @@ func (s pgTickets) SetFirstMessage(ctx context.Context, id, message uuid.UUID) e
 			sent   bool
 		)
 		// A photo message is still processing here; it is the card all the same.
-		err := tx.QueryRow(ctx, `UPDATE tickets t SET first_message_id = m.id
-FROM messages m
+		err := tx.QueryRow(ctx, `UPDATE support.tickets t SET first_message_id = m.id
+FROM chat.message_refs m
 WHERE t.id = @id AND t.first_message_id IS NULL AND m.id = @message
   AND m.conversation_id = t.conversation_id AND m.sender_id = t.account_id
 RETURNING t.id, t.account_id, t.conversation_id, t.status, t.resolved_at, m.created_at, m.status = 'sent'`,
@@ -224,12 +224,12 @@ RETURNING t.id, t.account_id, t.conversation_id, t.status, t.resolved_at, m.crea
 // withdrawTicket deletes ticket @id while it is empty; its receipts cascade.
 const withdrawTicket = `
 WITH t AS (
-    SELECT id FROM tickets
+    SELECT id FROM support.tickets
     WHERE id = @id AND account_id = @account AND first_message_id IS NULL
-      AND NOT EXISTS (SELECT 1 FROM ticket_replies r WHERE r.ticket_id = @id)
+      AND NOT EXISTS (SELECT 1 FROM support.ticket_replies r WHERE r.ticket_id = @id)
     FOR UPDATE),
-events AS (DELETE FROM ticket_events WHERE ticket_id IN (SELECT id FROM t))
-DELETE FROM tickets WHERE id IN (SELECT id FROM t)`
+events AS (DELETE FROM support.ticket_events WHERE ticket_id IN (SELECT id FROM t))
+DELETE FROM support.tickets WHERE id IN (SELECT id FROM t)`
 
 func (s pgTickets) Withdraw(ctx context.Context, id, account, conversation uuid.UUID) error {
 	b := &pgx.Batch{}
@@ -244,7 +244,7 @@ func (s pgTickets) Withdraw(ctx context.Context, id, account, conversation uuid.
 
 func (s pgTickets) OpenedSince(ctx context.Context, account uuid.UUID, since time.Time) (int, error) {
 	var n int
-	if err := s.db.QueryRow(ctx, `SELECT count(*) FROM tickets WHERE account_id = @account AND opened_at > @since`,
+	if err := s.db.QueryRow(ctx, `SELECT count(*) FROM support.tickets WHERE account_id = @account AND opened_at > @since`,
 		pgx.StrictNamedArgs{"account": account, "since": since}).Scan(&n); err != nil {
 		return 0, fmt.Errorf("count tickets: %w", err)
 	}
@@ -281,7 +281,7 @@ func (s pgTickets) Involving(ctx context.Context, account uuid.UUID, limit int) 
 
 func (s pgTickets) Queue(ctx context.Context, status domain.Status, kind *domain.Kind, p page.Request) ([]Ticket, error) {
 	return read(ctx, s.db, `WHERE t.status = @status AND (@kind::text IS NULL OR t.kind = @kind)
-  AND (@cursor::uuid IS NULL OR (t.last_message_at, t.id) < (SELECT c.last_message_at, c.id FROM tickets c WHERE c.id = @cursor))
+  AND (@cursor::uuid IS NULL OR (t.last_message_at, t.id) < (SELECT c.last_message_at, c.id FROM support.tickets c WHERE c.id = @cursor))
 ORDER BY t.last_message_at DESC, t.id DESC LIMIT @limit`, pgx.StrictNamedArgs{
 		"status": status, "kind": kind, "cursor": cursorOf(p), "limit": p.Fetch(),
 	})
@@ -297,20 +297,20 @@ func cursorOf(p page.Request) *uuid.UUID {
 
 func (s pgTickets) CountOpen(ctx context.Context) (int, error) {
 	var n int
-	if err := s.db.QueryRow(ctx, `SELECT count(*) FROM tickets WHERE status = 'open'`).Scan(&n); err != nil {
+	if err := s.db.QueryRow(ctx, `SELECT count(*) FROM support.tickets WHERE status = 'open'`).Scan(&n); err != nil {
 		return 0, fmt.Errorf("count open tickets: %w", err)
 	}
 	return n, nil
 }
 
 func (s pgTickets) CountByStatus(ctx context.Context, since time.Time) (map[domain.Status]int, error) {
-	return postgres.Counts[domain.Status](s.db.Query(ctx, `SELECT status, count(*) FROM tickets WHERE opened_at >= @since GROUP BY status`,
+	return postgres.Counts[domain.Status](s.db.Query(ctx, `SELECT status, count(*) FROM support.tickets WHERE opened_at >= @since GROUP BY status`,
 		pgx.StrictNamedArgs{"since": since}))
 }
 
 func (s pgTickets) CountOpenOf(ctx context.Context, account uuid.UUID) (int, error) {
 	var n int
-	if err := s.db.QueryRow(ctx, `SELECT count(*) FROM tickets WHERE account_id = @account AND status = 'open'`,
+	if err := s.db.QueryRow(ctx, `SELECT count(*) FROM support.tickets WHERE account_id = @account AND status = 'open'`,
 		pgx.StrictNamedArgs{"account": account}).Scan(&n); err != nil {
 		return 0, fmt.Errorf("count open tickets: %w", err)
 	}
@@ -319,7 +319,7 @@ func (s pgTickets) CountOpenOf(ctx context.Context, account uuid.UUID) (int, err
 
 func (s pgTickets) SameCarrier(ctx context.Context, carrierKey string, since time.Time) (int, error) {
 	var n int
-	if err := s.db.QueryRow(ctx, `SELECT count(*) FROM tickets
+	if err := s.db.QueryRow(ctx, `SELECT count(*) FROM support.tickets
 WHERE kind = 'carrier_request' AND carrier_key = @key AND opened_at > @since`,
 		pgx.StrictNamedArgs{"key": carrierKey, "since": since}).Scan(&n); err != nil {
 		return 0, fmt.Errorf("count requests for the carrier: %w", err)
@@ -331,7 +331,7 @@ func (s pgTickets) Messaged(ctx context.Context, conversation, message uuid.UUID
 	var reopened bool
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var t Ticket
-		err := tx.QueryRow(ctx, `SELECT id, account_id, conversation_id, status, resolved_at FROM tickets WHERE conversation_id = @conversation FOR UPDATE`,
+		err := tx.QueryRow(ctx, `SELECT id, account_id, conversation_id, status, resolved_at FROM support.tickets WHERE conversation_id = @conversation FOR UPDATE`,
 			pgx.StrictNamedArgs{"conversation": conversation}).Scan(&t.ID, &t.AccountID, &t.ConversationID, &t.Status, &t.ResolvedAt)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
@@ -367,22 +367,21 @@ func (s pgTickets) Messaged(ctx context.Context, conversation, message uuid.UUID
 // it reopened.
 const recordMessage = `
 WITH receipt AS (
-    INSERT INTO ticket_message_receipts (message_id, ticket_id) VALUES (@message, @id)
+    INSERT INTO support.ticket_message_receipts (message_id, ticket_id) VALUES (@message, @id)
     ON CONFLICT (message_id) DO NOTHING
     RETURNING ticket_id),
 living AS (
-    SELECT 1 FROM accounts WHERE id = @account AND @reopen AND status <> 'deleted' FOR SHARE),
+    SELECT 1 FROM account.public_accounts WHERE id = @account AND @reopen AND status <> 'deleted' FOR SHARE),
 moved AS (
-    UPDATE tickets SET last_message_at = greatest(last_message_at, @at),
+    UPDATE support.tickets SET last_message_at = greatest(last_message_at, @at),
         last_from = CASE WHEN @at >= last_message_at THEN @from ELSE last_from END,
         status = CASE WHEN r.reopen THEN 'open' ELSE status END,
-        resolved_at = CASE WHEN r.reopen THEN NULL ELSE resolved_at END,
-        resolved_by = CASE WHEN r.reopen THEN NULL ELSE resolved_by END
+        resolved_at = CASE WHEN r.reopen THEN NULL ELSE resolved_at END
     FROM (SELECT EXISTS (SELECT 1 FROM living) AS reopen) r
     WHERE id IN (SELECT ticket_id FROM receipt)
     RETURNING r.reopen),
 reopened AS (
-    INSERT INTO ticket_events (id, ticket_id, kind, member_id, at)
+    INSERT INTO support.ticket_events (id, ticket_id, kind, member_id, at)
     SELECT @message, @id, 'reopened', NULL, @at FROM moved WHERE reopen)
 SELECT coalesce(bool_or(reopen), false) FROM moved`
 
@@ -422,7 +421,7 @@ func (s pgTickets) move(ctx context.Context, id, event uuid.UUID, to domain.Stat
 			status                domain.Status
 			account, conversation uuid.UUID
 		)
-		err := tx.QueryRow(ctx, `SELECT status, account_id, conversation_id FROM tickets WHERE id = @id FOR UPDATE`,
+		err := tx.QueryRow(ctx, `SELECT status, account_id, conversation_id FROM support.tickets WHERE id = @id FOR UPDATE`,
 			pgx.StrictNamedArgs{"id": id}).Scan(&status, &account, &conversation)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return domain.ErrNotFound
@@ -439,14 +438,14 @@ func (s pgTickets) move(ctx context.Context, id, event uuid.UUID, to domain.Stat
 			return nil
 		}
 		kind, action := "resolved", audit.TicketResolve
-		resolvedAt, resolvedBy := &at, member
+		resolvedAt := &at
 		if to == domain.StatusOpen {
-			kind, action, resolvedAt, resolvedBy = "reopened", audit.TicketReopen, nil, nil
+			kind, action, resolvedAt = "reopened", audit.TicketReopen, nil
 		}
 		var moved []Ticket
 		b := &pgx.Batch{}
-		b.Queue(`UPDATE tickets SET status = @status, resolved_at = @resolved_at, resolved_by = @resolved_by
-WHERE id = @id`, pgx.StrictNamedArgs{"id": id, "status": to, "resolved_at": resolvedAt, "resolved_by": resolvedBy})
+		b.Queue(`UPDATE support.tickets SET status = @status, resolved_at = @resolved_at WHERE id = @id`,
+			pgx.StrictNamedArgs{"id": id, "status": to, "resolved_at": resolvedAt})
 		queueEvent(b, event, id, kind, member, at)
 		if actor != nil {
 			audit.Queue(b, audit.Entry{Actor: *actor, Action: action, Target: audit.Ticket(id), At: at})
@@ -479,7 +478,7 @@ func (s pgTickets) RecordReply(ctx context.Context, ticket, message uuid.UUID, a
 		member = &actor.MemberID
 	}
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `INSERT INTO ticket_replies (message_id, ticket_id, member_id) VALUES (@message, @ticket, @member)
+		tag, err := tx.Exec(ctx, `INSERT INTO support.ticket_replies (message_id, ticket_id, member_id) VALUES (@message, @ticket, @member)
 ON CONFLICT (message_id) DO NOTHING`, pgx.StrictNamedArgs{"message": message, "ticket": ticket, "member": member})
 		if err != nil {
 			return fmt.Errorf("insert reply: %w", err)
@@ -505,7 +504,7 @@ ON CONFLICT (message_id) DO NOTHING`, pgx.StrictNamedArgs{"message": message, "t
 
 func (s pgTickets) Members(ctx context.Context, messages []uuid.UUID) (map[uuid.UUID]Reply, error) {
 	rows, err := s.db.Query(ctx, `SELECT r.message_id, coalesce(m.display_name, ''), r.member_id IS NULL
-FROM ticket_replies r LEFT JOIN console_members m ON m.id = r.member_id WHERE r.message_id = ANY(@ids)`,
+FROM support.ticket_replies r LEFT JOIN console.member_names m ON m.id = r.member_id WHERE r.message_id = ANY(@ids)`,
 		pgx.StrictNamedArgs{"ids": messages})
 	if err != nil {
 		return nil, fmt.Errorf("select replies: %w", err)
@@ -532,7 +531,7 @@ FROM ticket_replies r LEFT JOIN console_members m ON m.id = r.member_id WHERE r.
 // events derived from event and sends an update per conversation.
 func (s pgTickets) ResolveAllOf(ctx context.Context, account, event uuid.UUID, at time.Time) error {
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id, conversation_id FROM tickets WHERE account_id = @account AND status = 'open'
+		rows, err := tx.Query(ctx, `SELECT id, conversation_id FROM support.tickets WHERE account_id = @account AND status = 'open'
 ORDER BY id FOR UPDATE`, pgx.StrictNamedArgs{"account": account})
 		if err != nil {
 			return fmt.Errorf("lock open tickets: %w", err)
@@ -549,10 +548,10 @@ ORDER BY id FOR UPDATE`, pgx.StrictNamedArgs{"account": account})
 			ids[i], events[i] = t.ID, restatex.DerivedID("ticket-resolved", event.String(), t.ID.String())
 		}
 		b := &pgx.Batch{}
-		b.Queue(`UPDATE tickets SET status = 'resolved', resolved_at = @at, resolved_by = NULL WHERE id = ANY(@ids)`,
+		b.Queue(`UPDATE support.tickets SET status = 'resolved', resolved_at = @at WHERE id = ANY(@ids)`,
 			pgx.StrictNamedArgs{"ids": ids, "at": at}).Fn = postgres.ExecAs("resolve tickets", nil)
 		// A retry after a member reopened one finds its event there already.
-		b.Queue(`INSERT INTO ticket_events (id, ticket_id, kind, member_id, at)
+		b.Queue(`INSERT INTO support.ticket_events (id, ticket_id, kind, member_id, at)
 SELECT e, t, 'resolved', NULL, @at FROM unnest(@events::uuid[], @ids::uuid[]) AS u (e, t)
 ON CONFLICT (id) DO NOTHING`, pgx.StrictNamedArgs{"events": events, "ids": ids, "at": at}).Fn = postgres.ExecAs("insert the resolved events", nil)
 		for _, t := range open {

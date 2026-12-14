@@ -84,7 +84,7 @@ func TestListPutsEndedLast(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := db.Exec(ctx, `UPDATE listings SET status = 'sold', sold_at = now() WHERE id = ANY(@ids)`,
+	if _, err := db.Exec(ctx, `UPDATE catalog.listings SET status = 'sold', sold_at = now() WHERE id = ANY(@ids)`,
 		pgx.StrictNamedArgs{"ids": []uuid.UUID{ls[1], ls[3]}}); err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +188,7 @@ func TestPriceMoved(t *testing.T) {
 		t.Fatalf("told %v, want %v", told, want)
 	}
 	var events int
-	if err := db.QueryRow(ctx, `SELECT count(*) FROM events WHERE kind = 'saved.price_dropped'`).Scan(&events); err != nil || events != 5 {
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM platform.events WHERE kind = 'saved.price_dropped'`).Scan(&events); err != nil || events != 5 {
 		t.Fatalf("%d events %v", events, err)
 	}
 	if n, err := s.PriceMoved(ctx, l, 4_000_000, now); err != nil || n != 2 {

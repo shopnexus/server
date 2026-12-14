@@ -100,7 +100,7 @@ func TestContractsWaitForOldProcesses(t *testing.T) {
 	ctx := context.Background()
 	pool := pgtest.New(t)
 	if _, err := pool.Exec(ctx, `CREATE TABLE scratch (id int);
-INSERT INTO server_processes (id, contracts) VALUES ('0190f000-0000-7000-8000-000000000001', '{}')`); err != nil {
+INSERT INTO platform.server_processes (id, contracts) VALUES ('0190f000-0000-7000-8000-000000000001', '{}')`); err != nil {
 		t.Fatal(err)
 	}
 	c, err := postgres.NewContracts(pool, files(map[string]string{"9001_drop_scratch.sql": "DROP TABLE scratch;"}), slog.New(slog.DiscardHandler))
@@ -112,10 +112,10 @@ INSERT INTO server_processes (id, contracts) VALUES ('0190f000-0000-7000-8000-00
 		t.Fatal("the contract ran while an old process was live")
 	}
 	var mine int
-	if err := pool.QueryRow(ctx, "SELECT count(*) FROM server_processes WHERE 9001 = ANY (contracts)").Scan(&mine); err != nil || mine != 1 {
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM platform.server_processes WHERE 9001 = ANY (contracts)").Scan(&mine); err != nil || mine != 1 {
 		t.Fatalf("own row %d, err %v", mine, err)
 	}
-	if _, err := pool.Exec(ctx, "UPDATE server_processes SET seen_at = now() - interval '3 minutes' WHERE contracts = '{}'"); err != nil {
+	if _, err := pool.Exec(ctx, "UPDATE platform.server_processes SET seen_at = now() - interval '3 minutes' WHERE contracts = '{}'"); err != nil {
 		t.Fatal(err)
 	}
 	c.Tick(ctx)

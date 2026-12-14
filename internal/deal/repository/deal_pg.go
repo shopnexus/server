@@ -34,9 +34,9 @@ const orderColumns = `o.id, o.code, o.status, o.price, o.recipient_name, o.recip
 // selectDeal reads deals as d with each one's latest order.
 const selectDeal = `SELECT d.id, d.conversation_id, d.listing_id, d.buyer_id, d.seller_id, d.status, d.open_by, d.open_amount, d.open_at,
        d.listed_price, d.agreed_price, d.agreed_at, d.write_id, d.created_at, d.updated_at, ` + orderColumns + `
-FROM deals d
-LEFT JOIN LATERAL (SELECT id FROM orders WHERE orders.deal_id = d.id ORDER BY orders.id DESC LIMIT 1) latest ON true
-LEFT JOIN orders o ON o.id = latest.id
+FROM deal.deals d
+LEFT JOIN LATERAL (SELECT id FROM deal.orders WHERE orders.deal_id = d.id ORDER BY orders.id DESC LIMIT 1) latest ON true
+LEFT JOIN deal.orders o ON o.id = latest.id
 `
 
 // orderScan holds an order's nullable columns while a row is scanned.
@@ -171,7 +171,7 @@ func dealArgs(st domain.DealState) pgx.StrictNamedArgs {
 }
 
 const insertDeal = `
-INSERT INTO deals (` + dealColumns + `)
+INSERT INTO deal.deals (` + dealColumns + `)
 VALUES (@id, @conversation_id, @listing_id, @buyer_id, @seller_id, @status, @open_by, @open_amount, @open_at, @listed_price,
         @agreed_price, @agreed_at, @write_id, @created_at, @updated_at)
 ON CONFLICT (listing_id, buyer_id) DO NOTHING`
@@ -210,7 +210,7 @@ func (s pgDeals) one(ctx context.Context, q string, a pgx.StrictNamedArgs) (doma
 }
 
 const saveDeal = `
-UPDATE deals
+UPDATE deal.deals
 SET status = @status, open_by = @open_by, open_amount = @open_amount, open_at = @open_at,
     listed_price = @listed_price, agreed_price = @agreed_price, agreed_at = @agreed_at,
     updated_at = @updated_at, write_id = @write_id
@@ -219,17 +219,17 @@ RETURNING old.write_id = @write_id`
 
 // insertMoves writes a save's moves in one statement.
 const insertMoves = `
-INSERT INTO deal_moves (id, deal_id, kind, by_party, amount, moved_at, order_id, request_key)
+INSERT INTO deal.moves (id, deal_id, kind, by_party, amount, moved_at, order_id, request_key)
 SELECT id, @deal_id, kind, by_party, amount, moved_at, order_id, @request_key
 FROM unnest(@ids::uuid[], @kinds::text[], @by_parties::text[], @amounts::bigint[], @moved_at::timestamptz[], @order_ids::uuid[])
     AS m(id, kind, by_party, amount, moved_at, order_id)
 ON CONFLICT (id) DO NOTHING`
 
 const countOpenOrders = `
-SELECT count(*) FROM orders WHERE buyer_id = @buyer AND status = ANY(@open) AND id <> @id`
+SELECT count(*) FROM deal.orders WHERE buyer_id = @buyer AND status = ANY(@open) AND id <> @id`
 
 const upsertOrder = `
-INSERT INTO orders (id, deal_id, listing_id, buyer_id, seller_id, status, price, recipient_name, recipient_phone,
+INSERT INTO deal.orders (id, deal_id, listing_id, buyer_id, seller_id, status, price, recipient_name, recipient_phone,
                     recipient_street, recipient_commune, recipient_kind, shipment_mode, carrier, tracking_code, fee, shipment_status,
                     picked_up_at, delivered_at, shipment_status_at, shop_code, pickup_point_id, pickup_name, pickup_phone,
                     pickup_street, pickup_commune, cancelled_by, cancel_reason, completed_by, requested_at, shipped_at, closed_at)
@@ -250,7 +250,7 @@ SET status = excluded.status, shipment_mode = excluded.shipment_mode, carrier = 
 // linkedShop finds the seller's carrier account at the shop a shipment was
 // made at: module shipping's table, read so a shipment never outlives it.
 const linkedShop = `
-SELECT 1 FROM carrier_accounts WHERE account_id = @seller AND carrier = @carrier AND shop_code = @shop`
+SELECT 1 FROM shipping.carrier_shops WHERE account_id = @seller AND carrier = @carrier AND shop_code = @shop`
 
 // ships reports whether d's save ships its order with a linked shipment
 // made at a known shop; one with no shop code predates 0093 or a test's
@@ -432,9 +432,9 @@ const dealsOfPairs = selectDeal + `JOIN (
     SELECT id, status, last_move, row_number() OVER (PARTITION BY other ORDER BY last_move DESC) AS nth
     FROM (
         SELECT d.id, d.status, CASE WHEN d.buyer_id = @viewer THEN d.seller_id ELSE d.buyer_id END AS other,
-               coalesce((SELECT m.id FROM deal_moves m WHERE m.deal_id = d.id ORDER BY m.id DESC LIMIT 1), d.id)
+               coalesce((SELECT m.id FROM deal.moves m WHERE m.deal_id = d.id ORDER BY m.id DESC LIMIT 1), d.id)
                    AS last_move
-        FROM deals d
+        FROM deal.deals d
         WHERE (d.buyer_id = @viewer AND d.seller_id = ANY(@others))
            OR (d.seller_id = @viewer AND d.buyer_id = ANY(@others))
     ) pair
@@ -449,9 +449,9 @@ func (s pgDeals) OnListings(ctx context.Context, seller uuid.UUID, ids []uuid.UU
 	// orders_open_per_deal holds a deal to one open order; LIMIT 1 keeps
 	// one row per deal whatever the index, picking as ListingActivity does.
 	rows, err := s.db.Query(ctx, `SELECT d.id, d.listing_id, d.buyer_id, d.created_at, o.id, o.status, o.requested_at
-FROM deals d
+FROM deal.deals d
 LEFT JOIN LATERAL (
-    SELECT o.id, o.status, o.requested_at FROM orders o
+    SELECT o.id, o.status, o.requested_at FROM deal.orders o
     WHERE o.deal_id = d.id AND o.status = ANY(@open)
     ORDER BY o.status = @shipped DESC, o.requested_at, o.id
     LIMIT 1
@@ -505,7 +505,7 @@ const openOffer = `d.seller_id = @seller AND d.status = 'negotiating' AND d.open
 
 // openOffers keys the page on the cursor deal's offer when it still is
 // one; without it the page starts from the newest offer.
-const openOffers = `WITH after AS (SELECT d.open_at, d.id FROM deals d WHERE d.id = @cursor AND ` + openOffer + `)
+const openOffers = `WITH after AS (SELECT d.open_at, d.id FROM deal.deals d WHERE d.id = @cursor AND ` + openOffer + `)
 ` + selectDeal + `WHERE ` + openOffer + `
   AND (NOT EXISTS (SELECT 1 FROM after) OR (d.open_at, d.id) < (SELECT a.open_at, a.id FROM after a))
 ORDER BY d.open_at DESC, d.id DESC LIMIT @limit`
@@ -516,7 +516,7 @@ func (s pgDeals) OpenOffers(ctx context.Context, seller uuid.UUID, p page.Reques
 
 func (s pgDeals) CountOpenOffers(ctx context.Context, seller uuid.UUID) (int, error) {
 	var n int
-	if err := s.db.QueryRow(ctx, `SELECT count(*) FROM deals d WHERE `+openOffer, pgx.StrictNamedArgs{"seller": seller}).Scan(&n); err != nil {
+	if err := s.db.QueryRow(ctx, `SELECT count(*) FROM deal.deals d WHERE `+openOffer, pgx.StrictNamedArgs{"seller": seller}).Scan(&n); err != nil {
 		return 0, fmt.Errorf("count open offers: %w", err)
 	}
 	return n, nil
@@ -546,7 +546,7 @@ type dealMove struct {
 }
 
 func (s pgDeals) Moves(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID][]domain.Move, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+moveColumns+`, deal_id FROM deal_moves
+	rows, err := s.db.Query(ctx, `SELECT `+moveColumns+`, deal_id FROM deal.moves
 WHERE deal_id = ANY(@ids) ORDER BY id`, pgx.StrictNamedArgs{"ids": ids})
 	if err != nil {
 		return nil, fmt.Errorf("select moves: %w", err)
@@ -563,7 +563,7 @@ WHERE deal_id = ANY(@ids) ORDER BY id`, pgx.StrictNamedArgs{"ids": ids})
 }
 
 func (s pgDeals) MovesOf(ctx context.Context, deal uuid.UUID, ids []uuid.UUID) ([]domain.Move, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+moveColumns+` FROM deal_moves
+	rows, err := s.db.Query(ctx, `SELECT `+moveColumns+` FROM deal.moves
 WHERE deal_id = @deal AND id = ANY(@ids) ORDER BY id`, pgx.StrictNamedArgs{"deal": deal, "ids": ids})
 	if err != nil {
 		return nil, fmt.Errorf("select moves: %w", err)
@@ -577,7 +577,7 @@ WHERE deal_id = @deal AND id = ANY(@ids) ORDER BY id`, pgx.StrictNamedArgs{"deal
 
 // selectOrder reads orders as o with their deals.
 const selectOrder = `SELECT o.deal_id, o.listing_id, o.buyer_id, o.seller_id, ` + orderColumns + `
-FROM orders o
+FROM deal.orders o
 `
 
 const (
@@ -631,7 +631,7 @@ func (s pgDeals) Order(ctx context.Context, id uuid.UUID) (OrderRow, error) {
 func (s pgDeals) Moved(ctx context.Context, deal uuid.UUID, by domain.Party, key uuid.UUID) (bool, error) {
 	var moved bool
 	if err := s.db.QueryRow(ctx, `SELECT EXISTS (
-    SELECT 1 FROM deal_moves WHERE deal_id = @deal AND by_party = @by AND request_key = @key)`,
+    SELECT 1 FROM deal.moves WHERE deal_id = @deal AND by_party = @by AND request_key = @key)`,
 		pgx.StrictNamedArgs{"deal": deal, "by": string(by), "key": key}).Scan(&moved); err != nil {
 		return false, fmt.Errorf("find the key's move: %w", err)
 	}
@@ -653,7 +653,7 @@ func (s pgDeals) OrdersWithCode(ctx context.Context, c, code string) ([]OrderRow
 
 func (s pgDeals) HasShipment(ctx context.Context, c, code string) (bool, error) {
 	var has bool
-	if err := s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM orders WHERE carrier = @carrier AND tracking_code = @code)`,
+	if err := s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM deal.orders WHERE carrier = @carrier AND tracking_code = @code)`,
 		pgx.StrictNamedArgs{"carrier": c, "code": code}).Scan(&has); err != nil {
 		return false, fmt.Errorf("find the shipment: %w", err)
 	}

@@ -199,8 +199,8 @@ func parkAll(ctx context.Context) error {
 		return fmt.Errorf("connect to postgres: %w", err)
 	}
 	defer pool.Close()
-	tag, err := pool.Exec(ctx, `UPDATE listings SET status = 'hidden', updated_at = now()
-WHERE status = 'active' AND seller_id IN (SELECT account_id FROM identities WHERE kind = 'phone' AND identifier LIKE @phones)`,
+	tag, err := pool.Exec(ctx, `UPDATE catalog.listings SET status = 'hidden', updated_at = now()
+WHERE status = 'active' AND seller_id IN (SELECT account_id FROM account.identities WHERE kind = 'phone' AND identifier LIKE @phones)`,
 		pgx.StrictNamedArgs{"phones": sellerPhones})
 	if err != nil {
 		return fmt.Errorf("hide the sellers' listings: %w", err)
@@ -213,8 +213,8 @@ WHERE status = 'active' AND seller_id IN (SELECT account_id FROM identities WHER
 // missing ones on sale first, so later runs reuse those of the first. Those
 // -park hid go back on sale.
 func onSale(ctx context.Context, pool *pgxpool.Pool, seller uuid.UUID, n int) ([]uuid.UUID, error) {
-	rows, err := pool.Query(ctx, `UPDATE listings SET status = 'active', updated_at = now()
-WHERE id IN (SELECT id FROM listings WHERE seller_id = @seller AND status IN ('active', 'hidden') AND allow_offers ORDER BY id LIMIT @n)
+	rows, err := pool.Query(ctx, `UPDATE catalog.listings SET status = 'active', updated_at = now()
+WHERE id IN (SELECT id FROM catalog.listings WHERE seller_id = @seller AND status IN ('active', 'hidden') AND allow_offers ORDER BY id LIMIT @n)
 RETURNING id`, pgx.StrictNamedArgs{"seller": seller, "n": n})
 	if err != nil {
 		return nil, fmt.Errorf("read the listings of %s: %w", seller, err)

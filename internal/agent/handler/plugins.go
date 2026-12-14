@@ -49,8 +49,8 @@ func (h *Handler) MarketplacePlugins(w http.ResponseWriter, r *http.Request) {
 // repo may take its download's time.
 func (h *Handler) ReviewPlugin(w http.ResponseWriter, r *http.Request) {
 	h.extend(r, http.NewResponseController(w).SetWriteDeadline)
-	httpx.ServeConsole(w, r, h.log, http.StatusCreated, func(c authn.ConsoleMember, in service.NewPluginReview) (service.PluginReviewView, error) {
-		return h.svc.ReviewPlugin(r.Context(), c, in)
+	httpx.ServeConsole(w, r, h.log, http.StatusCreated, func(_ authn.ConsoleMember, in service.NewPluginReview) (service.PluginReviewView, error) {
+		return h.svc.ReviewPlugin(r.Context(), in)
 	})
 }
 
@@ -58,11 +58,11 @@ func (h *Handler) ReviewPlugin(w http.ResponseWriter, r *http.Request) {
 // is the zip's bytes, which the request validator leaves unread.
 func (h *Handler) UploadPlugin(w http.ResponseWriter, r *http.Request) {
 	h.extend(r, http.NewResponseController(w).SetReadDeadline)
-	httpx.ServeConsole(w, r, h.log, http.StatusCreated, func(c authn.ConsoleMember, in uploadRequest) (service.PluginReviewView, error) {
+	httpx.ServeConsole(w, r, h.log, http.StatusCreated, func(_ authn.ConsoleMember, in uploadRequest) (service.PluginReviewView, error) {
 		if r.ContentLength > domain.MaxPluginUploadBytes {
 			return service.PluginReviewView{}, domain.ErrPluginTooLarge
 		}
-		return h.svc.UploadPlugin(r.Context(), c, in.Name, http.MaxBytesReader(w, r.Body, domain.MaxPluginUploadBytes+1))
+		return h.svc.UploadPlugin(r.Context(), in.Name, http.MaxBytesReader(w, r.Body, domain.MaxPluginUploadBytes+1))
 	})
 }
 

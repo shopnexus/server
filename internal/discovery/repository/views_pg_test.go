@@ -60,7 +60,7 @@ func TestViewsLeaveOutTheSellerAndTheDeleted(t *testing.T) {
 	ctx := context.Background()
 	seller, ann, gone := accounttest.New(t, db), accounttest.New(t, db), accounttest.New(t, db)
 	listing := catalogtest.Listing(t, db, seller)
-	if _, err := db.Exec(ctx, `UPDATE accounts
+	if _, err := db.Exec(ctx, `UPDATE account.accounts
 SET status = 'deleted', deleted_at = now(), display_name = NULL, bio = NULL, avatar_key = NULL WHERE id = @id`,
 		pgx.StrictNamedArgs{"id": gone}); err != nil {
 		t.Fatal(err)
@@ -78,7 +78,7 @@ SET status = 'deleted', deleted_at = now(), display_name = NULL, bio = NULL, ava
 		t.Fatal(err)
 	}
 	var marks int
-	if err := db.QueryRow(ctx, `SELECT count(*) FROM listing_view_marks WHERE viewer_id = @ann`,
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM discovery.listing_view_marks WHERE viewer_id = @ann`,
 		pgx.StrictNamedArgs{"ann": ann}).Scan(&marks); err != nil || marks != 0 {
 		t.Fatalf("marks after the erasure: %d %v", marks, err)
 	}
@@ -99,7 +99,7 @@ func TestViewsCountPublicListingsOnly(t *testing.T) {
 	ids := make([]uuid.UUID, 0, len(statuses))
 	for _, st := range statuses {
 		id := catalogtest.Listing(t, db, seller)
-		if _, err := db.Exec(ctx, `UPDATE listings SET status = @status,
+		if _, err := db.Exec(ctx, `UPDATE catalog.listings SET status = @status,
     reserved_for = CASE WHEN @status::text = 'reserved' THEN gen_random_uuid() END,
     sold_at = CASE WHEN @status::text = 'sold' THEN now() END, deleted_at = CASE WHEN @status::text = 'deleted' THEN now() END
 WHERE id = @id`, pgx.StrictNamedArgs{"status": st, "id": id}); err != nil {
@@ -147,7 +147,7 @@ func TestViewsAndErasureRace(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = hold.Rollback(ctx) }()
-	if _, err = hold.Exec(ctx, `SELECT 1 FROM listing_view_days WHERE listing_id = @id FOR UPDATE`,
+	if _, err = hold.Exec(ctx, `SELECT 1 FROM discovery.listing_view_days WHERE listing_id = @id FOR UPDATE`,
 		pgx.StrictNamedArgs{"id": listing}); err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +169,7 @@ WHERE datname = current_database() AND wait_event_type = 'Lock' AND wait_event =
 	}
 	testenv.Eventually(t, 10*time.Second, waiting("transactionid"))
 
-	if _, err = db.Exec(ctx, `UPDATE accounts
+	if _, err = db.Exec(ctx, `UPDATE account.accounts
 SET status = 'deleted', deleted_at = now(), display_name = NULL, bio = NULL, avatar_key = NULL WHERE id = @id`,
 		pgx.StrictNamedArgs{"id": ann}); err != nil {
 		t.Fatalf("the deletion: %v", err)
@@ -190,7 +190,7 @@ SET status = 'deleted', deleted_at = now(), display_name = NULL, bio = NULL, ava
 		t.Fatal(err)
 	}
 	var marks int
-	if err = db.QueryRow(ctx, `SELECT count(*) FROM listing_view_marks WHERE viewer_id = @ann`,
+	if err = db.QueryRow(ctx, `SELECT count(*) FROM discovery.listing_view_marks WHERE viewer_id = @ann`,
 		pgx.StrictNamedArgs{"ann": ann}).Scan(&marks); err != nil || marks != 0 {
 		t.Fatalf("Ann's marks after the erasure: %d %v", marks, err)
 	}

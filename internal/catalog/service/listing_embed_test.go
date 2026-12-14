@@ -173,7 +173,7 @@ func TestRefreshReembedsAnotherVersion(t *testing.T) {
 	e, _, image := embedEnv(t)
 	v := e.post(t, e.seller(t))
 	st := vectors(t, e, v.ID, 1)
-	if _, err := e.db.Exec(context.Background(), `UPDATE listing_photo_vectors SET model_version = 'old' WHERE listing_id = @id`,
+	if _, err := e.db.Exec(context.Background(), `UPDATE catalog.listing_photo_vectors SET model_version = 'old' WHERE listing_id = @id`,
 		pgx.StrictNamedArgs{"id": v.ID}); err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +214,7 @@ func TestPhotoStepReadsUnderTheSlot(t *testing.T) {
 	// text and goes straight to the photo step.
 	b := e.post(t, e.seller(t))
 	vectors(t, e, b.ID, 1)
-	if _, err := e.db.Exec(context.Background(), `DELETE FROM listing_photo_vectors WHERE listing_id = @id`,
+	if _, err := e.db.Exec(context.Background(), `DELETE FROM catalog.listing_photo_vectors WHERE listing_id = @id`,
 		pgx.StrictNamedArgs{"id": b.ID}); err != nil {
 		t.Fatal(err)
 	}

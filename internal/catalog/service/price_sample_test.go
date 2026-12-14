@@ -25,7 +25,7 @@ func TestPriceSampleWindows(t *testing.T) {
 	text := embedtest.Axis(domain.TextDims, 0)
 	listing := func(seller uuid.UUID, price int64) uuid.UUID {
 		id := catalogtest.Listing(t, e.db, seller, func(d *domain.ListingInput, _ *domain.Refs) { d.Price = price })
-		if err := vs.PutText(ctx, id, "text-test", []byte{1}, text, time.Now()); err != nil {
+		if err := vs.PutText(ctx, id, "text-test", []byte{1}, text); err != nil {
 			t.Fatal(err)
 		}
 		return id
@@ -33,7 +33,7 @@ func TestPriceSampleWindows(t *testing.T) {
 	listing(other, 1_000_000)
 	for price, ago := range map[int64]string{1_200_000: "170 days", 900_000: "190 days"} {
 		id := listing(other, price)
-		if _, err := e.db.Exec(ctx, `UPDATE listings SET status = 'sold', sold_at = now() - $2::interval WHERE id = $1`, id, ago); err != nil {
+		if _, err := e.db.Exec(ctx, `UPDATE catalog.listings SET status = 'sold', sold_at = now() - $2::interval WHERE id = $1`, id, ago); err != nil {
 			t.Fatal(err)
 		}
 	}

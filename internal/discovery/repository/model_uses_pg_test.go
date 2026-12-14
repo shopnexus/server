@@ -29,7 +29,7 @@ func TestModelUses(t *testing.T) {
 		t.Fatal(err)
 	}
 	var n int
-	if err := db.QueryRow(ctx, `SELECT count(*) FROM search_model_uses WHERE account_id = $1`, me).Scan(&n); err != nil || n != 0 {
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM discovery.search_model_uses WHERE account_id = $1`, me).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("clear left %d rows: %v", n, err)
 	}
 }

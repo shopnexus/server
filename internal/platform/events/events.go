@@ -88,7 +88,7 @@ type Event struct {
 // delivers the notification on commit and drops it on rollback.
 const insertEvents = `
 WITH inserted AS (
-    INSERT INTO events (id, kind, subject_id, payload, occurred_at)
+    INSERT INTO platform.events (id, kind, subject_id, payload, occurred_at)
     SELECT id, kind, subject_id, payload, occurred_at
     FROM unnest(@ids::uuid[], @kinds::text[], @subjects::uuid[], @payloads::jsonb[], @occurred_at::timestamptz[])
         AS e(id, kind, subject_id, payload, occurred_at)

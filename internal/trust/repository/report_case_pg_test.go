@@ -25,7 +25,7 @@ func member(t *testing.T, db *pgxpool.Pool, name string) uuid.UUID {
 	t.Helper()
 	id := uuid.NewV7()
 	if _, err := db.Exec(context.Background(), `
-INSERT INTO console_members (id, email, display_name, console_role, status, password_hash, must_change_password,
+INSERT INTO console.members (id, email, display_name, console_role, status, password_hash, must_change_password,
                              credentials_version, totp_last_step, created_at, updated_at, write_id)
 VALUES (@id, @email, @name, 'moderator', 'active', 'x', false, 1, 0, @at, @at, @id)`,
 		pgx.StrictNamedArgs{"id": id, "email": id.String() + "@console.test", "name": name, "at": time.Now()}); err != nil {
@@ -171,7 +171,7 @@ func TestCases(t *testing.T) {
 		t.Fatalf("reopen twice: %v", err)
 	}
 	var kinds []string
-	rows, err := db.Query(ctx, `SELECT action_kind || ' ' || coalesce(details->>'resolution_id', '') FROM console_actions
+	rows, err := db.Query(ctx, `SELECT action_kind || ' ' || coalesce(details->>'resolution_id', '') FROM platform.console_actions
 WHERE target_kind = 'account' AND target_id = @id ORDER BY id`, pgx.StrictNamedArgs{"id": seller})
 	if err == nil {
 		kinds, err = pgx.CollectRows(rows, pgx.RowTo[string])

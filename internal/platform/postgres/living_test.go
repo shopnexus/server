@@ -32,7 +32,7 @@ func TestQueueLockLiving(t *testing.T) {
 		t.Fatalf("no account: %v", err)
 	}
 	erased := accounttest.New(t, db)
-	if _, err := db.Exec(ctx, `UPDATE accounts SET status = 'deleted', deleted_at = now(), display_name = NULL, bio = NULL, avatar_key = NULL WHERE id = @id`, pgx.StrictNamedArgs{"id": erased}); err != nil {
+	if _, err := db.Exec(ctx, `UPDATE account.accounts SET status = 'deleted', deleted_at = now(), display_name = NULL, bio = NULL, avatar_key = NULL WHERE id = @id`, pgx.StrictNamedArgs{"id": erased}); err != nil {
 		t.Fatal(err)
 	}
 	if err := send(erased); !errors.Is(err, gone) {

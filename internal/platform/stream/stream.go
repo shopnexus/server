@@ -58,12 +58,12 @@ type Update struct {
 // counter rows stay locked until the transaction ends.
 const appendUpdates = `
 WITH next AS (
-    INSERT INTO account_update_seqs AS s (account_id, seq)
+    INSERT INTO platform.account_update_seqs AS s (account_id, seq)
     SELECT DISTINCT a, 1 FROM unnest(@accounts::uuid[]) a ORDER BY a
     ON CONFLICT (account_id) DO UPDATE SET seq = s.seq + 1
     RETURNING account_id, seq),
 logged AS (
-    INSERT INTO account_updates (account_id, seq, kind, conversation_id, message_id, deal_id, notification_id, listing_read_id)
+    INSERT INTO platform.account_updates (account_id, seq, kind, conversation_id, message_id, deal_id, notification_id, listing_read_id)
     SELECT account_id, seq, @kind::text, @conversation::uuid, @message::uuid, @deal::uuid, @notification::uuid, @listing_read::uuid
     FROM next
     RETURNING account_id, seq)

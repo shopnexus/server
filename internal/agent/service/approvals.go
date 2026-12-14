@@ -84,11 +84,9 @@ func (s *Agent) noteApproval(ctx context.Context, a Approval) {
 
 // RecordCall records an API call a turn's token made (NFR-PRIV-02: what
 // the agent read for whom is kept as the reads are).
-func (s *Agent) RecordCall(ctx context.Context, turn authn.Turn, op domain.Operation, method, path string, status int,
-	took time.Duration,
-) {
+func (s *Agent) RecordCall(ctx context.Context, turn authn.Turn, op domain.Operation, status int, took time.Duration) {
 	if err := s.d.Conversations.RecordCall(context.WithoutCancel(ctx), repository.Call{
-		TurnID: turn.ID, Operation: op.Name, Method: method, Path: path, Status: status, TookMS: took.Milliseconds(),
+		TurnID: turn.ID, Operation: op.Name, Status: status, TookMS: took.Milliseconds(),
 		At: s.d.Now().UTC(),
 	}); err != nil {
 		s.d.Log.WarnContext(ctx, "agent: record a turn's call", "turn_id", turn.ID, "err", err)

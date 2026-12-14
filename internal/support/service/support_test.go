@@ -97,10 +97,10 @@ func (e env) order(t *testing.T, buyer uuid.UUID, status dealdomain.OrderStatus,
 		"conversation": chattest.Pair(t, e.db, buyer, seller),
 	}
 	for _, q := range []string{
-		`INSERT INTO deals (id, conversation_id, listing_id, buyer_id, seller_id, status, listed_price, write_id, created_at,
+		`INSERT INTO deal.deals (id, conversation_id, listing_id, buyer_id, seller_id, status, listed_price, write_id, created_at,
     updated_at)
 VALUES (@deal, @conversation, @listing, @buyer, @seller, 'negotiating', 1500000, @deal, now(), now())`,
-		`INSERT INTO orders (id, deal_id, listing_id, buyer_id, seller_id, status, price, recipient_name, recipient_phone,
+		`INSERT INTO deal.orders (id, deal_id, listing_id, buyer_id, seller_id, status, price, recipient_name, recipient_phone,
     recipient_street, recipient_commune, recipient_kind, shipment_mode, carrier, tracking_code, shipment_status, requested_at, shipped_at)
 VALUES (@order, @deal, @listing, @buyer, @seller, 'shipped', 1500000, 'Hân', '+84912345678', '1 Lê Lợi', '00004', 'home',
     'manual', 'ghtk', 'S1.A1', 'in_transit', now(), now())`,
@@ -120,7 +120,7 @@ func (e env) member(t *testing.T, name string) audit.Actor {
 	t.Helper()
 	id := uuid.NewV7()
 	if _, err := e.db.Exec(context.Background(), `
-INSERT INTO console_members (id, email, display_name, console_role, status, password_hash, must_change_password,
+INSERT INTO console.members (id, email, display_name, console_role, status, password_hash, must_change_password,
                            credentials_version, totp_last_step, created_at, updated_at, write_id)
 VALUES (@id, @email, @name, 'moderator', 'active', 'x', false, 1, 0, @at, @at, @id)`,
 		pgx.StrictNamedArgs{"id": id, "email": id.String() + "@console.test", "name": name, "at": time.Now()}); err != nil {
@@ -291,7 +291,7 @@ func TestAFailedNoteLeavesTheTicketOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A block row the app cannot make stands in for a send that fails.
-	if _, err = e.db.Exec(ctx, `INSERT INTO account_blocks (id, blocker_id, blocked_id, created_at) VALUES (@id, @p, @s, now())`,
+	if _, err = e.db.Exec(ctx, `INSERT INTO account.blocks (id, blocker_id, blocked_id, created_at) VALUES (@id, @p, @s, now())`,
 		pgx.StrictNamedArgs{"id": uuid.NewV7(), "p": seller, "s": accountdomain.ShopNexusID}); err != nil {
 		t.Fatal(err)
 	}
@@ -319,7 +319,7 @@ func TestARefusedOpenLeavesNoChat(t *testing.T) {
 		t.Fatalf("the eleventh: %v", err)
 	}
 	var chats int
-	if err := e.db.QueryRow(ctx, `SELECT count(*) FROM conversation_members m JOIN conversations c ON c.id = m.conversation_id
+	if err := e.db.QueryRow(ctx, `SELECT count(*) FROM chat.conversation_members m JOIN chat.conversations c ON c.id = m.conversation_id
 WHERE m.account_id = @p AND c.kind = 'support'`, pgx.StrictNamedArgs{"p": person}).Scan(&chats); err != nil || chats != domain.DailyLimit {
 		t.Fatalf("%d chats %v", chats, err)
 	}
@@ -329,8 +329,8 @@ WHERE m.account_id = @p AND c.kind = 'support'`, pgx.StrictNamedArgs{"p": person
 func (e env) supportChats(t *testing.T, person uuid.UUID) int {
 	t.Helper()
 	var n int
-	if err := e.db.QueryRow(context.Background(), `SELECT count(*) FROM conversation_members m
-JOIN conversations c ON c.id = m.conversation_id WHERE m.account_id = @p AND c.kind = 'support'`,
+	if err := e.db.QueryRow(context.Background(), `SELECT count(*) FROM chat.conversation_members m
+JOIN chat.conversations c ON c.id = m.conversation_id WHERE m.account_id = @p AND c.kind = 'support'`,
 		pgx.StrictNamedArgs{"p": person}).Scan(&n); err != nil {
 		t.Fatal(err)
 	}

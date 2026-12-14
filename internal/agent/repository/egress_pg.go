@@ -39,7 +39,7 @@ func (e pgEgress) AddEgressAsk(ctx context.Context, a EgressAsk) error {
 	if a.Scope != "" {
 		scope = &a.Scope
 	}
-	if _, err := e.db.Exec(ctx, `INSERT INTO agent_egress_asks
+	if _, err := e.db.Exec(ctx, `INSERT INTO agent.egress_asks
 (id, turn_id, conversation_id, host, port, commands, secrets, status, scope, reason, created_at, answered_at)
 VALUES (@id, @turn, @conversation, @host, @port, @commands, @secrets, @status, @scope, @reason, @at, @answered)`, pgx.StrictNamedArgs{
 		"id": a.ID, "turn": a.TurnID, "conversation": a.ConversationID, "host": a.Host, "port": a.Port,
@@ -52,7 +52,7 @@ VALUES (@id, @turn, @conversation, @host, @port, @commands, @secrets, @status, @
 }
 
 func (e pgEgress) EgressAsk(ctx context.Context, id uuid.UUID) (EgressAsk, error) {
-	a, err := scanEgressAsk(e.db.QueryRow(ctx, `SELECT `+egressAskColumns+` FROM agent_egress_asks WHERE id = @id`,
+	a, err := scanEgressAsk(e.db.QueryRow(ctx, `SELECT `+egressAskColumns+` FROM agent.egress_asks WHERE id = @id`,
 		pgx.StrictNamedArgs{"id": id}))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return EgressAsk{}, ErrNotFound
@@ -70,7 +70,7 @@ func (e pgEgress) AnswerEgressAsk(ctx context.Context, id uuid.UUID, ans EgressA
 		if ans.Scope != "" {
 			scope = &ans.Scope
 		}
-		a, err := scanEgressAsk(tx.QueryRow(ctx, `UPDATE agent_egress_asks
+		a, err := scanEgressAsk(tx.QueryRow(ctx, `UPDATE agent.egress_asks
 SET status = @status, scope = @scope, reason = @reason, answered_by = @by, answered_at = @at
 WHERE id = @id AND status = 'asked'
 RETURNING `+egressAskColumns, pgx.StrictNamedArgs{
@@ -86,7 +86,7 @@ RETURNING `+egressAskColumns, pgx.StrictNamedArgs{
 			return fmt.Errorf("update agent egress ask: %w", err)
 		}
 		if a.Scope == domain.EgressConversation && ans.By != nil {
-			if _, err = tx.Exec(ctx, `INSERT INTO agent_conversation_hosts (conversation_id, host, created_by, created_at)
+			if _, err = tx.Exec(ctx, `INSERT INTO agent.conversation_hosts (conversation_id, host, created_by, created_at)
 VALUES (@conversation, @host, @by, @at) ON CONFLICT DO NOTHING`, pgx.StrictNamedArgs{
 				"conversation": a.ConversationID, "host": domain.EgressHost(a.Host, a.Port), "by": *ans.By, "at": ans.At,
 			}); err != nil {
@@ -100,7 +100,7 @@ VALUES (@conversation, @host, @by, @at) ON CONFLICT DO NOTHING`, pgx.StrictNamed
 }
 
 func (e pgEgress) Hosts(ctx context.Context, conversation uuid.UUID) ([]Host, error) {
-	rows, err := e.db.Query(ctx, `SELECT conversation_id, host, created_by, created_at FROM agent_conversation_hosts
+	rows, err := e.db.Query(ctx, `SELECT conversation_id, host, created_by, created_at FROM agent.conversation_hosts
 WHERE conversation_id = @conversation ORDER BY created_at, host`, pgx.StrictNamedArgs{"conversation": conversation})
 	if err != nil {
 		return nil, fmt.Errorf("select agent conversation hosts: %w", err)
@@ -116,7 +116,7 @@ WHERE conversation_id = @conversation ORDER BY created_at, host`, pgx.StrictName
 }
 
 func (e pgEgress) DeleteHost(ctx context.Context, conversation uuid.UUID, host string) error {
-	tag, err := e.db.Exec(ctx, `DELETE FROM agent_conversation_hosts WHERE conversation_id = @conversation AND host = @host`,
+	tag, err := e.db.Exec(ctx, `DELETE FROM agent.conversation_hosts WHERE conversation_id = @conversation AND host = @host`,
 		pgx.StrictNamedArgs{"conversation": conversation, "host": host})
 	if err != nil {
 		return fmt.Errorf("delete agent conversation host: %w", err)

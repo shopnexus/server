@@ -111,7 +111,7 @@ func TestConsoleAgentGuard(t *testing.T) {
 		subject string
 	}{{hoa.ID, "account", customer.Account.ID}, {lan.ID, "conversation", own.ID}} {
 		var n int
-		if err := db.QueryRow(context.Background(), `SELECT count(*) FROM console_agent_reads
+		if err := db.QueryRow(context.Background(), `SELECT count(*) FROM agent.console_agent_reads
 WHERE member_id = @member AND tool_name = 'console_hidden_value' AND subject_kind = @kind AND subject_ids = ARRAY[@subject::uuid]`,
 			pgx.StrictNamedArgs{"member": r.member, "kind": r.kind, "subject": r.subject}).Scan(&n); err != nil || n != 1 {
 			t.Errorf("the %s reveal's read: %d %v", r.kind, n, err)

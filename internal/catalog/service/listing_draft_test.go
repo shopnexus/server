@@ -142,7 +142,7 @@ func TestPutDraftDropsGonePhotos(t *testing.T) {
 	if err := e.media.Attach(ctx, me, uuid.NewV7(), []uuid.UUID{taken}, uuid.NewV7()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.db.Exec(ctx, `UPDATE uploads SET expires_at = now() - interval '1 hour' WHERE id = @id`,
+	if _, err := e.db.Exec(ctx, `UPDATE media.uploads SET expires_at = now() - interval '1 hour' WHERE id = @id`,
 		pgx.StrictNamedArgs{"id": stale}); err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +263,7 @@ func TestDraftsAndErasure(t *testing.T) {
 	if list, _ := e.drafts.List(ctx, me, time.Now()); len(list) != 0 {
 		t.Fatalf("%d drafts after erasure", len(list))
 	}
-	if _, err := e.db.Exec(ctx, `UPDATE accounts
+	if _, err := e.db.Exec(ctx, `UPDATE account.accounts
 SET status = 'deleted', deleted_at = now(), display_name = NULL, bio = NULL, avatar_key = NULL WHERE id = @id`,
 		pgx.StrictNamedArgs{"id": gone}); err != nil {
 		t.Fatal(err)

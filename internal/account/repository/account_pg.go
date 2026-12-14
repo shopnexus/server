@@ -32,7 +32,7 @@ func (s pgAccounts) Create(ctx context.Context, a domain.Account) error {
 // Credentials.SignUp call it.
 func queueInsertAccount(b *pgx.Batch, a domain.Account) {
 	queue(b, "insert account", `
-INSERT INTO accounts (id, display_name, status, write_id, created_at, updated_at)
+INSERT INTO account.accounts (id, display_name, status, write_id, created_at, updated_at)
 VALUES (@id, NULLIF(@display_name, ''), @status, @write_id, @now, @now)
 ON CONFLICT (id) DO NOTHING`, pgx.StrictNamedArgs{
 		"id": a.ID(), "display_name": a.DisplayName(), "status": a.StoredStatus(), "write_id": a.WriteID(), "now": a.CreatedAt(),
@@ -40,7 +40,7 @@ ON CONFLICT (id) DO NOTHING`, pgx.StrictNamedArgs{
 	// Only a quick account names the column, so the migration tests'
 	// older schemas still take every other insert.
 	if a.Quick() {
-		queue(b, "mark quick", `UPDATE accounts SET quick = true WHERE id = @id AND created_at = @now`,
+		queue(b, "mark quick", `UPDATE account.accounts SET quick = true WHERE id = @id AND created_at = @now`,
 			pgx.StrictNamedArgs{"id": a.ID(), "now": a.CreatedAt()}, nil)
 	}
 }
@@ -60,7 +60,7 @@ func scanAccount(row pgx.CollectableRow) (domain.Account, error) {
 }
 
 func (s pgAccounts) Get(ctx context.Context, id uuid.UUID) (domain.Account, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+accountColumns+` FROM accounts WHERE id = @id`, pgx.StrictNamedArgs{"id": id})
+	rows, err := s.db.Query(ctx, `SELECT `+accountColumns+` FROM account.accounts WHERE id = @id`, pgx.StrictNamedArgs{"id": id})
 	if err != nil {
 		return domain.Account{}, fmt.Errorf("select account: %w", err)
 	}
@@ -75,7 +75,7 @@ func (s pgAccounts) Get(ctx context.Context, id uuid.UUID) (domain.Account, erro
 }
 
 const saveAccount = `
-UPDATE accounts
+UPDATE account.accounts
 SET display_name = NULLIF(@display_name, ''), bio = NULLIF(@bio, ''), avatar_key = NULLIF(@avatar_key, ''), status = @status, suspended_until = @suspended_until,
     suspend_reason = NULLIF(@suspend_reason, ''), updated_at = @updated_at, deleted_at = @deleted_at, away_until = @away_until,
     write_id = @write_id
@@ -113,14 +113,14 @@ func (s pgAccounts) Save(ctx context.Context, a *domain.Account, writeID uuid.UU
 // go with their credentials (ON DELETE CASCADE). The email codes go first,
 // while the identities still name the account's address.
 var eraseAccount = []string{
-	`DELETE FROM otp_challenges WHERE account_id = @id
-OR destination IN (SELECT identifier FROM identities WHERE account_id = @id AND kind = 'email')`,
-	`DELETE FROM otp_quotas
-WHERE subject IN (SELECT 'dest:' || identifier FROM identities WHERE account_id = @id AND kind = 'email')`,
-	`DELETE FROM credentials WHERE account_id = @id`,
-	`DELETE FROM addresses WHERE account_id = @id`,
-	`DELETE FROM account_blocks WHERE blocker_id = @id OR blocked_id = @id`,
-	`DELETE FROM account_follows WHERE follower_id = @id OR followed_id = @id`,
+	`DELETE FROM account.otp_challenges WHERE account_id = @id
+OR destination IN (SELECT identifier FROM account.identities WHERE account_id = @id AND kind = 'email')`,
+	`DELETE FROM account.otp_quotas
+WHERE subject IN (SELECT 'dest:' || identifier FROM account.identities WHERE account_id = @id AND kind = 'email')`,
+	`DELETE FROM account.credentials WHERE account_id = @id`,
+	`DELETE FROM account.addresses WHERE account_id = @id`,
+	`DELETE FROM account.blocks WHERE blocker_id = @id OR blocked_id = @id`,
+	`DELETE FROM account.follows WHERE follower_id = @id OR followed_id = @id`,
 }
 
 func (s pgAccounts) Erase(ctx context.Context, a *domain.Account, writeID uuid.UUID, evs ...events.Event) error {
@@ -129,7 +129,7 @@ func (s pgAccounts) Erase(ctx context.Context, a *domain.Account, writeID uuid.U
 	for _, q := range eraseAccount {
 		queue(b, "erase", q, pgx.StrictNamedArgs{"id": a.ID()}, nil)
 	}
-	queue(b, "revoke sessions", `UPDATE sessions SET revoked_at = @now, revoke_reason = @reason, write_id = @write_id
+	queue(b, "revoke sessions", `UPDATE account.sessions SET revoked_at = @now, revoke_reason = @reason, write_id = @write_id
 WHERE account_id = @id AND revoked_at IS NULL`,
 		pgx.StrictNamedArgs{"id": a.ID(), "now": a.UpdatedAt(), "reason": string(domain.RevokedDeleted), "write_id": writeID}, nil)
 	events.Queue(b, evs...)
@@ -144,7 +144,7 @@ WHERE account_id = @id AND revoked_at IS NULL`,
 }
 
 func (s pgAccounts) GetMany(ctx context.Context, ids []uuid.UUID) ([]domain.Account, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+accountColumns+` FROM accounts WHERE id = ANY(@ids)`, pgx.StrictNamedArgs{"ids": ids})
+	rows, err := s.db.Query(ctx, `SELECT `+accountColumns+` FROM account.accounts WHERE id = ANY(@ids)`, pgx.StrictNamedArgs{"ids": ids})
 	if err != nil {
 		return nil, fmt.Errorf("select accounts: %w", err)
 	}
@@ -157,7 +157,7 @@ func (s pgAccounts) GetMany(ctx context.Context, ids []uuid.UUID) ([]domain.Acco
 
 // listAccounts leaves out the ShopNexus system account, which is no
 // customer's; Get still reads it.
-const listAccounts = `SELECT ` + accountColumns + ` FROM accounts WHERE id < @before AND id <> @system
+const listAccounts = `SELECT ` + accountColumns + ` FROM account.accounts WHERE id < @before AND id <> @system
 ORDER BY id DESC LIMIT @limit`
 
 func (s pgAccounts) List(ctx context.Context, p page.Request) ([]domain.Account, error) {
@@ -180,9 +180,9 @@ const suspendedNow = `status = 'suspended' AND (suspended_until IS NULL OR suspe
 // then by ID. The cursor is the ID of the last account listed; the query
 // reads that account's end to know where to go on. On the first page the
 // cursor is the zero ID and @first is true.
-const listSuspended = `SELECT ` + accountColumns + ` FROM accounts WHERE ` + suspendedNow + `
+const listSuspended = `SELECT ` + accountColumns + ` FROM account.accounts WHERE ` + suspendedNow + `
   AND (@first OR (coalesce(suspended_until, 'infinity'), id) >
-      (SELECT coalesce(suspended_until, 'infinity'), id FROM accounts WHERE id = @cursor))
+      (SELECT coalesce(suspended_until, 'infinity'), id FROM account.accounts WHERE id = @cursor))
 ORDER BY coalesce(suspended_until, 'infinity'), id LIMIT @limit`
 
 func (s pgAccounts) ListSuspended(ctx context.Context, now time.Time, p page.Request) ([]domain.Account, error) {
@@ -201,7 +201,7 @@ func (s pgAccounts) ListSuspended(ctx context.Context, now time.Time, p page.Req
 
 func (s pgAccounts) CountSuspended(ctx context.Context, now time.Time) (int, error) {
 	var n int
-	err := s.db.QueryRow(ctx, `SELECT count(*) FROM accounts WHERE `+suspendedNow, pgx.StrictNamedArgs{"now": now, "system": domain.ShopNexusID}).Scan(&n)
+	err := s.db.QueryRow(ctx, `SELECT count(*) FROM account.accounts WHERE `+suspendedNow, pgx.StrictNamedArgs{"now": now, "system": domain.ShopNexusID}).Scan(&n)
 	if err != nil {
 		return 0, fmt.Errorf("count suspended accounts: %w", err)
 	}
@@ -212,13 +212,13 @@ func (s pgAccounts) CountByStatus(ctx context.Context, now, since time.Time) (ma
 	return postgres.Counts[domain.Status](s.db.Query(ctx, `SELECT CASE WHEN status = 'deleted' THEN 'deleted'
     WHEN status = 'suspended' AND (suspended_until IS NULL OR suspended_until > @now) THEN 'suspended'
     ELSE 'active' END, count(*)
-FROM accounts WHERE id <> @system AND created_at >= @since GROUP BY 1`,
+FROM account.accounts WHERE id <> @system AND created_at >= @since GROUP BY 1`,
 		pgx.StrictNamedArgs{"now": now, "since": since, "system": domain.ShopNexusID}))
 }
 
 func (s pgAccounts) CountWithPhone(ctx context.Context) (int, error) {
 	var n int
-	if err := s.db.QueryRow(ctx, `SELECT count(*) FROM identities i JOIN accounts a ON a.id = i.account_id
+	if err := s.db.QueryRow(ctx, `SELECT count(*) FROM account.identities i JOIN account.accounts a ON a.id = i.account_id
 WHERE i.kind = 'phone' AND a.status <> 'deleted' AND a.id <> @system`, pgx.StrictNamedArgs{"system": domain.ShopNexusID}).Scan(&n); err != nil {
 		return 0, fmt.Errorf("count accounts with a phone: %w", err)
 	}
@@ -238,10 +238,10 @@ func (s pgAccounts) Block(ctx context.Context, id, blocker, blocked uuid.UUID, a
 	postgres.QueueLockLiving(b, blocker, domain.ErrSessionRevoked)
 	postgres.QueueLockLiving(b, blocked, domain.ErrAccountDeleted)
 	queueLockPair(b, blocker, blocked)
-	queue(b, "insert block", `INSERT INTO account_blocks (id, blocker_id, blocked_id, created_at)
+	queue(b, "insert block", `INSERT INTO account.blocks (id, blocker_id, blocked_id, created_at)
 VALUES (@id, @blocker, @blocked, @at) ON CONFLICT (blocker_id, blocked_id) DO NOTHING`,
 		pgx.StrictNamedArgs{"id": id, "blocker": blocker, "blocked": blocked, "at": at}, nil)
-	queue(b, "delete follows", `DELETE FROM account_follows
+	queue(b, "delete follows", `DELETE FROM account.follows
 WHERE (follower_id = @blocker AND followed_id = @blocked) OR (follower_id = @blocked AND followed_id = @blocker)`,
 		pgx.StrictNamedArgs{"blocker": blocker, "blocked": blocked}, nil)
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
@@ -254,7 +254,7 @@ WHERE (follower_id = @blocker AND followed_id = @blocked) OR (follower_id = @blo
 }
 
 func (s pgAccounts) Unblock(ctx context.Context, blocker, blocked uuid.UUID) error {
-	if _, err := s.db.Exec(ctx, `DELETE FROM account_blocks WHERE blocker_id = @blocker AND blocked_id = @blocked`,
+	if _, err := s.db.Exec(ctx, `DELETE FROM account.blocks WHERE blocker_id = @blocker AND blocked_id = @blocked`,
 		pgx.StrictNamedArgs{"blocker": blocker, "blocked": blocked}); err != nil {
 		return fmt.Errorf("delete block: %w", err)
 	}
@@ -263,7 +263,7 @@ func (s pgAccounts) Unblock(ctx context.Context, blocker, blocked uuid.UUID) err
 
 func (s pgAccounts) Blocked(ctx context.Context, a, b uuid.UUID) (bool, error) {
 	var blocked bool
-	if err := s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM account_blocks
+	if err := s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM account.blocks
 WHERE (blocker_id = @a AND blocked_id = @b) OR (blocker_id = @b AND blocked_id = @a))`,
 		pgx.StrictNamedArgs{"a": a, "b": b}).Scan(&blocked); err != nil {
 		return false, fmt.Errorf("check block: %w", err)
@@ -272,8 +272,8 @@ WHERE (blocker_id = @a AND blocked_id = @b) OR (blocker_id = @b AND blocked_id =
 }
 
 func (s pgAccounts) BlockedWith(ctx context.Context, account uuid.UUID) ([]uuid.UUID, error) {
-	rows, err := s.db.Query(ctx, `SELECT blocked_id FROM account_blocks WHERE blocker_id = @a
-UNION SELECT blocker_id FROM account_blocks WHERE blocked_id = @a`, pgx.StrictNamedArgs{"a": account})
+	rows, err := s.db.Query(ctx, `SELECT blocked_id FROM account.blocks WHERE blocker_id = @a
+UNION SELECT blocker_id FROM account.blocks WHERE blocked_id = @a`, pgx.StrictNamedArgs{"a": account})
 	if err != nil {
 		return nil, fmt.Errorf("select blocks: %w", err)
 	}
@@ -285,7 +285,7 @@ UNION SELECT blocker_id FROM account_blocks WHERE blocked_id = @a`, pgx.StrictNa
 }
 
 func (s pgAccounts) ListBlocks(ctx context.Context, blocker uuid.UUID, p page.Request) ([]Block, error) {
-	rows, err := s.db.Query(ctx, `SELECT id, blocked_id, created_at FROM account_blocks
+	rows, err := s.db.Query(ctx, `SELECT id, blocked_id, created_at FROM account.blocks
 WHERE blocker_id = @blocker AND id < @before ORDER BY id DESC LIMIT @limit`,
 		pgx.StrictNamedArgs{"blocker": blocker, "before": p.Before(), "limit": p.Fetch()})
 	if err != nil {
@@ -299,7 +299,7 @@ WHERE blocker_id = @blocker AND id < @before ORDER BY id DESC LIMIT @limit`,
 }
 
 func (s pgAccounts) SetLocale(ctx context.Context, id uuid.UUID, locale string) error {
-	if _, err := s.db.Exec(ctx, `UPDATE accounts SET locale = @locale WHERE id = @id AND locale <> @locale`,
+	if _, err := s.db.Exec(ctx, `UPDATE account.accounts SET locale = @locale WHERE id = @id AND locale <> @locale`,
 		pgx.StrictNamedArgs{"id": id, "locale": locale}); err != nil {
 		return fmt.Errorf("set locale: %w", err)
 	}
@@ -308,7 +308,7 @@ func (s pgAccounts) SetLocale(ctx context.Context, id uuid.UUID, locale string) 
 
 func (s pgAccounts) Locale(ctx context.Context, id uuid.UUID) (string, error) {
 	var locale string
-	err := s.db.QueryRow(ctx, `SELECT locale FROM accounts WHERE id = @id`, pgx.StrictNamedArgs{"id": id}).Scan(&locale)
+	err := s.db.QueryRow(ctx, `SELECT locale FROM account.accounts WHERE id = @id`, pgx.StrictNamedArgs{"id": id}).Scan(&locale)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}
@@ -320,8 +320,8 @@ func (s pgAccounts) Locale(ctx context.Context, id uuid.UUID) (string, error) {
 
 func (s pgAccounts) Mailbox(ctx context.Context, id uuid.UUID) (address, locale string, err error) {
 	err = s.db.QueryRow(ctx, `
-SELECT coalesce((SELECT identifier FROM identities WHERE account_id = a.id AND kind = 'email'), ''), a.locale
-FROM accounts a WHERE a.id = @id`, pgx.StrictNamedArgs{"id": id}).Scan(&address, &locale)
+SELECT coalesce((SELECT identifier FROM account.identities WHERE account_id = a.id AND kind = 'email'), ''), a.locale
+FROM account.accounts a WHERE a.id = @id`, pgx.StrictNamedArgs{"id": id}).Scan(&address, &locale)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", "", nil
 	}
@@ -335,9 +335,9 @@ func (s pgAccounts) TouchActive(ctx context.Context, ids []uuid.UUID, at time.Ti
 	// The rows lock in ID order, so two replicas touching their accounts
 	// cannot deadlock.
 	if _, err := s.db.Exec(ctx, `
-UPDATE accounts SET last_active_at = @at
+UPDATE account.accounts SET last_active_at = @at
 WHERE id IN (
-    SELECT id FROM accounts
+    SELECT id FROM account.accounts
     WHERE id = ANY(@ids) AND (last_active_at IS NULL OR last_active_at < @at::timestamptz - interval '30 seconds')
     ORDER BY id FOR NO KEY UPDATE SKIP LOCKED)`,
 		pgx.StrictNamedArgs{"ids": ids, "at": at}); err != nil {

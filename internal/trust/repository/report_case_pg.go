@@ -34,22 +34,22 @@ const caseCounts = `count(*), count(*) FILTER (WHERE r.reason = 'banned'), count
 const openCases = `
 SELECT r.account_id, (array_agg(r.id ORDER BY r.created_at DESC, r.id DESC))[1] AS last_id, max(r.created_at) AS last_at,
        ` + caseCounts + `
-FROM reports r
+FROM trust.reports r
 WHERE r.withdrawn_at IS NULL AND r.resolution_id IS NULL AND (@account::uuid IS NULL OR r.account_id = @account)
 GROUP BY r.account_id`
 
 // standing holds for a resolution s with a report not withdrawn: only those
 // are cases.
-const standing = `EXISTS (SELECT 1 FROM reports r WHERE r.resolution_id = s.id AND r.withdrawn_at IS NULL)`
+const standing = `EXISTS (SELECT 1 FROM trust.reports r WHERE r.resolution_id = s.id AND r.withdrawn_at IS NULL)`
 
 // resolvedCases is every resolved case not reopened, or account's alone
 // when @account is set: its account and resolution's ID, caseCounts, then
 // the resolution.
 const resolvedCases = `
 SELECT s.account_id, s.id, ` + caseCounts + `, s.outcome, s.member_id, coalesce(m.display_name, ''), s.resolved_at
-FROM report_resolutions s
-JOIN reports r ON r.resolution_id = s.id AND r.withdrawn_at IS NULL
-LEFT JOIN console_members m ON m.id = s.member_id
+FROM trust.report_resolutions s
+JOIN trust.reports r ON r.resolution_id = s.id AND r.withdrawn_at IS NULL
+LEFT JOIN console.member_names m ON m.id = s.member_id
 WHERE s.reopened_at IS NULL AND (@account::uuid IS NULL OR s.account_id = @account)`
 
 // scanCase reads a row of openCases (after its last_at) or resolvedCases.
@@ -83,7 +83,7 @@ func scanCase(row pgx.Row, resolved bool) (Case, error) {
 
 func (s pgCases) Open(ctx context.Context, p page.Request) ([]Case, error) {
 	rows, err := s.db.Query(ctx, `WITH open_cases AS (`+openCases+`),
-cursor_row AS (SELECT created_at, id FROM reports WHERE id = @before)
+cursor_row AS (SELECT created_at, id FROM trust.reports WHERE id = @before)
 SELECT account_id, last_id, n, banned, fake, scam, other, first_at, last_at
 FROM open_cases AS o (account_id, last_id, last_at, n, banned, fake, scam, other, first_at, last_on)
 WHERE NOT EXISTS (SELECT 1 FROM cursor_row) OR (o.last_at, o.last_id) < (SELECT created_at, id FROM cursor_row)
@@ -101,7 +101,7 @@ LIMIT @limit`, pgx.StrictNamedArgs{"account": nil, "before": p.Before(), "limit"
 
 func (s pgCases) CountOpen(ctx context.Context) (int, error) {
 	var n int
-	if err := s.db.QueryRow(ctx, `SELECT count(DISTINCT account_id) FROM reports WHERE withdrawn_at IS NULL AND resolution_id IS NULL`).
+	if err := s.db.QueryRow(ctx, `SELECT count(DISTINCT account_id) FROM trust.reports WHERE withdrawn_at IS NULL AND resolution_id IS NULL`).
 		Scan(&n); err != nil {
 		return 0, fmt.Errorf("count open cases: %w", err)
 	}
@@ -110,17 +110,17 @@ func (s pgCases) CountOpen(ctx context.Context) (int, error) {
 
 func (s pgCases) CountByStatus(ctx context.Context, since time.Time) (map[domain.CaseStatus]int, error) {
 	return postgres.Counts[domain.CaseStatus](s.db.Query(ctx, `SELECT status, n FROM (
-    SELECT 'open' AS status, count(DISTINCT account_id) AS n FROM reports
+    SELECT 'open' AS status, count(DISTINCT account_id) AS n FROM trust.reports
     WHERE withdrawn_at IS NULL AND resolution_id IS NULL AND created_at >= @since
     UNION ALL
-    SELECT 'resolved', count(*) FROM report_resolutions s
+    SELECT 'resolved', count(*) FROM trust.report_resolutions s
     WHERE s.reopened_at IS NULL AND s.resolved_at >= @since
       AND `+standing+`
 ) c WHERE n > 0`, pgx.StrictNamedArgs{"since": since}))
 }
 
 func (s pgCases) Resolved(ctx context.Context, p page.Request) ([]Case, error) {
-	rows, err := s.db.Query(ctx, `WITH cursor_row AS (SELECT resolved_at, id FROM report_resolutions WHERE id = @before)
+	rows, err := s.db.Query(ctx, `WITH cursor_row AS (SELECT resolved_at, id FROM trust.report_resolutions WHERE id = @before)
 `+resolvedCases+`
   AND (NOT EXISTS (SELECT 1 FROM cursor_row) OR (s.resolved_at, s.id) < (SELECT resolved_at, id FROM cursor_row))
 GROUP BY s.id, m.display_name
@@ -161,7 +161,7 @@ LIMIT 1`, args), true)
 	if resolved {
 		where, args = `r.resolution_id = @key`, pgx.StrictNamedArgs{"key": c.Key}
 	}
-	rows, err := s.db.Query(ctx, `SELECT `+reportSelect+` FROM reports r WHERE r.withdrawn_at IS NULL AND `+where+`
+	rows, err := s.db.Query(ctx, `SELECT `+reportSelect+` FROM trust.reports r WHERE r.withdrawn_at IS NULL AND `+where+`
 ORDER BY r.created_at DESC, r.id DESC`, args)
 	if err != nil {
 		return Case{}, nil, fmt.Errorf("select the case's reports: %w", err)
@@ -192,7 +192,7 @@ func (s pgCases) tally(ctx context.Context, cs []Case, resolved bool) error {
 	if resolved {
 		group, where = `r.resolution_id`, `r.resolution_id = ANY(@keys)`
 	}
-	rows, err := s.db.Query(ctx, `SELECT `+group+`, r.listing_id, count(*), (array_agg(r.id ORDER BY r.id DESC))[1] FROM reports r
+	rows, err := s.db.Query(ctx, `SELECT `+group+`, r.listing_id, count(*), (array_agg(r.id ORDER BY r.id DESC))[1] FROM trust.reports r
 WHERE r.withdrawn_at IS NULL AND r.listing_id IS NOT NULL AND `+where+`
 GROUP BY `+group+`, r.listing_id`, pgx.StrictNamedArgs{"keys": keys})
 	if err != nil {
@@ -235,8 +235,8 @@ func (s pgCases) Resolve(ctx context.Context, account uuid.UUID, r Resolution, e
 		args := pgx.StrictNamedArgs{"account": account}
 		b := &pgx.Batch{}
 		lockCase(b, account)
-		b.Queue(`SELECT EXISTS (SELECT 1 FROM reports WHERE `+openReports+`),
-       (SELECT s.outcome FROM report_resolutions s WHERE s.account_id = @account AND s.reopened_at IS NULL AND `+standing+`
+		b.Queue(`SELECT EXISTS (SELECT 1 FROM trust.reports WHERE `+openReports+`),
+       (SELECT s.outcome FROM trust.report_resolutions s WHERE s.account_id = @account AND s.reopened_at IS NULL AND `+standing+`
         ORDER BY s.resolved_at DESC, s.id DESC LIMIT 1)`, args).QueryRow(func(row pgx.Row) error {
 			if err := row.Scan(&open, &last); err != nil {
 				return fmt.Errorf("read the case: %w", err)
@@ -254,8 +254,8 @@ func (s pgCases) Resolve(ctx context.Context, account uuid.UUID, r Resolution, e
 			return domain.ErrCaseNotOpen
 		}
 		b = &pgx.Batch{}
-		b.Queue(`INSERT INTO report_resolutions (id, account_id, outcome, member_id, resolved_at)
-SELECT @id, @account, @outcome, @member, @at WHERE EXISTS (SELECT 1 FROM reports WHERE `+openReports+`)`, pgx.StrictNamedArgs{
+		b.Queue(`INSERT INTO trust.report_resolutions (id, account_id, outcome, member_id, resolved_at)
+SELECT @id, @account, @outcome, @member, @at WHERE EXISTS (SELECT 1 FROM trust.reports WHERE `+openReports+`)`, pgx.StrictNamedArgs{
 			"id": r.ID, "account": account, "outcome": r.Outcome, "member": r.MemberID, "at": r.At,
 		}).Exec(func(t pgconn.CommandTag) error {
 			if t.RowsAffected() == 0 {
@@ -263,7 +263,7 @@ SELECT @id, @account, @outcome, @member, @at WHERE EXISTS (SELECT 1 FROM reports
 			}
 			return nil
 		})
-		b.Queue(`UPDATE reports SET resolution_id = @id WHERE `+openReports,
+		b.Queue(`UPDATE trust.reports SET resolution_id = @id WHERE `+openReports,
 			pgx.StrictNamedArgs{"id": r.ID, "account": account}).Fn = postgres.ExecAs("resolve reports", nil)
 		audit.Queue(b, entry)
 		return tx.SendBatch(ctx, b).Close()
@@ -282,7 +282,7 @@ func (s pgCases) Reopen(ctx context.Context, account uuid.UUID, at time.Time, en
 		b := &pgx.Batch{}
 		lockCase(b, account)
 		// The resolution Current shows: one with a report not withdrawn.
-		b.Queue(`SELECT s.id FROM report_resolutions s WHERE s.account_id = @account AND s.reopened_at IS NULL
+		b.Queue(`SELECT s.id FROM trust.report_resolutions s WHERE s.account_id = @account AND s.reopened_at IS NULL
   AND `+standing+`
 ORDER BY s.resolved_at DESC, s.id DESC LIMIT 1`, pgx.StrictNamedArgs{"account": account}).QueryRow(func(row pgx.Row) error {
 			err := row.Scan(&id)
@@ -298,13 +298,13 @@ ORDER BY s.resolved_at DESC, s.id DESC LIMIT 1`, pgx.StrictNamedArgs{"account": 
 			return err //nolint:wrapcheck // Each statement wraps its own error.
 		}
 		b = &pgx.Batch{}
-		b.Queue(`UPDATE report_resolutions SET reopened_at = @at WHERE id = @id`,
+		b.Queue(`UPDATE trust.report_resolutions SET reopened_at = @at WHERE id = @id`,
 			pgx.StrictNamedArgs{"id": id, "at": at}).Fn = postgres.ExecAs("reopen resolution", nil)
 		// A report whose reporter has reported the same target again since
 		// stays with the reopened resolution: the newer one stands for it.
-		b.Queue(`UPDATE reports r SET resolution_id = NULL
+		b.Queue(`UPDATE trust.reports r SET resolution_id = NULL
 WHERE r.resolution_id = @id
-  AND NOT EXISTS (SELECT 1 FROM reports o
+  AND NOT EXISTS (SELECT 1 FROM trust.reports o
                   WHERE o.reporter_id = r.reporter_id AND o.account_id = r.account_id
                     AND o.listing_id IS NOT DISTINCT FROM r.listing_id
                     AND o.withdrawn_at IS NULL AND o.resolution_id IS NULL)`, pgx.StrictNamedArgs{"id": id}).

@@ -27,8 +27,8 @@ func NewNotices(db *pgxpool.Pool) Notices { return pgNotices{db} }
 // newer one. A notice without a key has a NULL one, which the partial
 // unique index leaves out, so it is always inserted.
 const insertNotice = `
-INSERT INTO notifications (id, account_id, notice_type, collapse_key, params, event_id, created_at, bumped_at)
-VALUES (@id, @account, @type, nullif(@key, ''), @params, @event, @at, @at)
+INSERT INTO notification.notifications (id, account_id, notice_type, collapse_key, params, event_id, bumped_at)
+VALUES (@id, @account, @type, nullif(@key, ''), @params, @event, @at)
 ON CONFLICT (account_id, collapse_key) WHERE read_at IS NULL AND collapse_key IS NOT NULL
 DO UPDATE SET notice_type = excluded.notice_type, params = excluded.params, event_id = excluded.event_id,
               bumped_at = excluded.bumped_at
@@ -44,7 +44,7 @@ func (s pgNotices) Add(ctx context.Context, event, fresh uuid.UUID, n domain.Not
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var written, newer bool
 		b := &pgx.Batch{}
-		b.Queue(`SELECT id FROM notifications WHERE account_id = @account AND event_id = @event`,
+		b.Queue(`SELECT id FROM notification.notifications WHERE account_id = @account AND event_id = @event`,
 			pgx.StrictNamedArgs{"account": n.Recipient, "event": event}).QueryRow(func(row pgx.Row) error {
 			return scanFound(row, &written, "read the event's notice", &id)
 		})
@@ -52,7 +52,7 @@ func (s pgNotices) Add(ctx context.Context, event, fresh uuid.UUID, n domain.Not
 			// A newer notice with the key, read or unread, already told the
 			// recipient more than this one would.
 			var newest uuid.UUID
-			b.Queue(`SELECT id FROM notifications WHERE account_id = @account AND collapse_key = @key AND bumped_at > @at
+			b.Queue(`SELECT id FROM notification.notifications WHERE account_id = @account AND collapse_key = @key AND bumped_at > @at
 ORDER BY bumped_at DESC LIMIT 1`, pgx.StrictNamedArgs{"account": n.Recipient, "key": n.CollapseKey, "at": n.At}).
 				QueryRow(func(row pgx.Row) error {
 					if err := scanFound(row, &newer, "read the newest notice with the key", &newest); err != nil || !newer {
@@ -76,9 +76,9 @@ ORDER BY bumped_at DESC LIMIT 1`, pgx.StrictNamedArgs{"account": n.Recipient, "k
 		}
 		var unread uuid.UUID
 		b = &pgx.Batch{}
-		// A collapsed notice keeps its first created_at, so age is bumped_at.
+		// A notice's age is its bumped_at, which a collapse moves.
 		// Up to trimNotices of anyone's go too, a silent account's among them.
-		b.Queue(`DELETE FROM notifications WHERE account_id = @account AND bumped_at < @expired`,
+		b.Queue(`DELETE FROM notification.notifications WHERE account_id = @account AND bumped_at < @expired`,
 			pgx.StrictNamedArgs{"account": n.Recipient, "expired": expired})
 		b.Queue(trimExpired, pgx.StrictNamedArgs{"expired": expired, "limit": trimNotices})
 		b.Queue(insertNotice, pgx.StrictNamedArgs{
@@ -96,7 +96,7 @@ ORDER BY bumped_at DESC LIMIT 1`, pgx.StrictNamedArgs{"account": n.Recipient, "k
 			// Nothing collapses a notice without a key, so it is fresh.
 			stream.Queue(b, []uuid.UUID{n.Recipient}, stream.Hint{Kind: stream.KindNotification, NotificationID: &fresh})
 		} else {
-			b.Queue(`SELECT id FROM notifications WHERE account_id = @account AND collapse_key = @key AND read_at IS NULL`,
+			b.Queue(`SELECT id FROM notification.notifications WHERE account_id = @account AND collapse_key = @key AND read_at IS NULL`,
 				pgx.StrictNamedArgs{"account": n.Recipient, "key": n.CollapseKey}).QueryRow(func(row pgx.Row) error {
 				if err := row.Scan(&unread); err != nil {
 					return fmt.Errorf("read the unread notice: %w", err)
@@ -148,8 +148,8 @@ const trimNotices = 100
 // trimExpired reads through notifications_bumped; SKIP LOCKED keeps two
 // writes from waiting on each other.
 const trimExpired = `
-DELETE FROM notifications WHERE id IN (
-    SELECT id FROM notifications WHERE bumped_at < @expired
+DELETE FROM notification.notifications WHERE id IN (
+    SELECT id FROM notification.notifications WHERE bumped_at < @expired
     LIMIT @limit FOR UPDATE SKIP LOCKED)`
 
 func (s pgNotices) List(ctx context.Context, account uuid.UUID, p page.Request) ([]Row, error) {
@@ -157,9 +157,9 @@ func (s pgNotices) List(ctx context.Context, account uuid.UUID, p page.Request) 
 	below := ``
 	if p.Cursor != (uuid.UUID{}) {
 		args["cursor"] = p.Cursor
-		below = ` AND (bumped_at, id) < (SELECT bumped_at, id FROM notifications WHERE id = @cursor AND account_id = @account)`
+		below = ` AND (bumped_at, id) < (SELECT bumped_at, id FROM notification.notifications WHERE id = @cursor AND account_id = @account)`
 	}
-	rows, err := s.db.Query(ctx, `SELECT id, notice_type, params, read_at IS NOT NULL, bumped_at FROM notifications
+	rows, err := s.db.Query(ctx, `SELECT id, notice_type, params, read_at IS NOT NULL, bumped_at FROM notification.notifications
 WHERE account_id = @account`+below+` ORDER BY bumped_at DESC, id DESC LIMIT @fetch`, args)
 	if err != nil {
 		return nil, fmt.Errorf("list notices: %w", err)
@@ -173,7 +173,7 @@ WHERE account_id = @account`+below+` ORDER BY bumped_at DESC, id DESC LIMIT @fet
 
 func (s pgNotices) Unread(ctx context.Context, account uuid.UUID) (int, error) {
 	var n int
-	if err := s.db.QueryRow(ctx, `SELECT count(*) FROM notifications WHERE account_id = @account AND read_at IS NULL`,
+	if err := s.db.QueryRow(ctx, `SELECT count(*) FROM notification.notifications WHERE account_id = @account AND read_at IS NULL`,
 		pgx.StrictNamedArgs{"account": account}).Scan(&n); err != nil {
 		return 0, fmt.Errorf("count unread: %w", err)
 	}
@@ -181,7 +181,7 @@ func (s pgNotices) Unread(ctx context.Context, account uuid.UUID) (int, error) {
 }
 
 func (s pgNotices) Read(ctx context.Context, account, id uuid.UUID, at time.Time) error {
-	tag, err := s.db.Exec(ctx, `UPDATE notifications SET read_at = coalesce(read_at, @at) WHERE id = @id AND account_id = @account`,
+	tag, err := s.db.Exec(ctx, `UPDATE notification.notifications SET read_at = coalesce(read_at, @at) WHERE id = @id AND account_id = @account`,
 		pgx.StrictNamedArgs{"id": id, "account": account, "at": at})
 	if err != nil {
 		return fmt.Errorf("read notice: %w", err)
@@ -193,7 +193,7 @@ func (s pgNotices) Read(ctx context.Context, account, id uuid.UUID, at time.Time
 }
 
 func (s pgNotices) ReadAll(ctx context.Context, account uuid.UUID, at time.Time) ([]uuid.UUID, error) {
-	rows, err := s.db.Query(ctx, `UPDATE notifications SET read_at = @at
+	rows, err := s.db.Query(ctx, `UPDATE notification.notifications SET read_at = @at
 WHERE account_id = @account AND read_at IS NULL RETURNING id`, pgx.StrictNamedArgs{"account": account, "at": at})
 	if err != nil {
 		return nil, fmt.Errorf("read all: %w", err)
@@ -214,15 +214,15 @@ WHERE account_id = @account AND read_at IS NULL RETURNING id`, pgx.StrictNamedAr
 const markUnread = `
 WITH picked AS (
     SELECT DISTINCT ON (coalesce(collapse_key, id::text)) id, collapse_key
-    FROM notifications
+    FROM notification.notifications
     WHERE account_id = @account AND id = ANY(@ids) AND read_at IS NOT NULL
     ORDER BY coalesce(collapse_key, id::text), bumped_at DESC, id DESC
 )
-UPDATE notifications n SET read_at = NULL
+UPDATE notification.notifications n SET read_at = NULL
 FROM picked p
 WHERE n.id = p.id
   AND (p.collapse_key IS NULL OR NOT EXISTS (
-      SELECT 1 FROM notifications u
+      SELECT 1 FROM notification.notifications u
       WHERE u.account_id = @account AND u.collapse_key = p.collapse_key AND u.read_at IS NULL))`
 
 func (s pgNotices) MarkUnread(ctx context.Context, account uuid.UUID, ids []uuid.UUID) error {
@@ -241,17 +241,16 @@ func (s pgNotices) MarkUnread(ctx context.Context, account uuid.UUID, ids []uuid
 
 // PutToken takes a share lock on the account's row first, as Settings.Put
 // does, so a token racing the account's deletion is forgotten or refused.
-func (s pgNotices) PutToken(ctx context.Context, session, account uuid.UUID, token string, at time.Time) error {
+func (s pgNotices) PutToken(ctx context.Context, session, account uuid.UUID, token string) error {
 	b := &pgx.Batch{}
 	postgres.QueueLockLiving(b, account, accountdomain.ErrSessionRevoked)
 	// The phone signed in again, maybe to another account; the old session
 	// no longer reaches it.
-	b.Queue(`DELETE FROM push_tokens WHERE token = @token AND session_id <> @session`,
+	b.Queue(`DELETE FROM notification.push_tokens WHERE token = @token AND session_id <> @session`,
 		pgx.StrictNamedArgs{"token": token, "session": session})
-	b.Queue(`INSERT INTO push_tokens (session_id, account_id, token, updated_at)
-VALUES (@session, @account, @token, @at)
-ON CONFLICT (session_id) DO UPDATE SET token = excluded.token, updated_at = excluded.updated_at`,
-		pgx.StrictNamedArgs{"session": session, "account": account, "token": token, "at": at})
+	b.Queue(`INSERT INTO notification.push_tokens (session_id, account_id, token) VALUES (@session, @account, @token)
+ON CONFLICT (session_id) DO UPDATE SET token = excluded.token`,
+		pgx.StrictNamedArgs{"session": session, "account": account, "token": token})
 	// QueueLockLiving's callback aborts, so the batch needs a transaction.
 	if err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		return tx.SendBatch(ctx, b).Close()
@@ -262,7 +261,7 @@ ON CONFLICT (session_id) DO UPDATE SET token = excluded.token, updated_at = excl
 }
 
 func (s pgNotices) DeleteToken(ctx context.Context, session uuid.UUID) error {
-	if _, err := s.db.Exec(ctx, `DELETE FROM push_tokens WHERE session_id = @session`,
+	if _, err := s.db.Exec(ctx, `DELETE FROM notification.push_tokens WHERE session_id = @session`,
 		pgx.StrictNamedArgs{"session": session}); err != nil {
 		return fmt.Errorf("delete token: %w", err)
 	}
@@ -272,9 +271,9 @@ func (s pgNotices) DeleteToken(ctx context.Context, session uuid.UUID) error {
 func (s pgNotices) Forget(ctx context.Context, account uuid.UUID) error {
 	b := &pgx.Batch{}
 	for _, q := range []string{
-		`DELETE FROM notifications WHERE account_id = @account`,
-		`DELETE FROM push_tokens WHERE account_id = @account`,
-		`DELETE FROM notification_settings WHERE account_id = @account`,
+		`DELETE FROM notification.notifications WHERE account_id = @account`,
+		`DELETE FROM notification.push_tokens WHERE account_id = @account`,
+		`DELETE FROM notification.settings WHERE account_id = @account`,
 	} {
 		b.Queue(q, pgx.StrictNamedArgs{"account": account})
 	}
@@ -285,7 +284,7 @@ func (s pgNotices) Forget(ctx context.Context, account uuid.UUID) error {
 }
 
 func (s pgNotices) Tokens(ctx context.Context, account uuid.UUID) ([]Token, error) {
-	rows, err := s.db.Query(ctx, `SELECT session_id, token FROM push_tokens WHERE account_id = @account`,
+	rows, err := s.db.Query(ctx, `SELECT session_id, token FROM notification.push_tokens WHERE account_id = @account`,
 		pgx.StrictNamedArgs{"account": account})
 	if err != nil {
 		return nil, fmt.Errorf("read tokens: %w", err)

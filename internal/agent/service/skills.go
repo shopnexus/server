@@ -122,7 +122,7 @@ func (s *Agent) Skills(ctx context.Context) (SkillList, error) {
 // UploadSkill reads a skill from file, a zip of its folder or one
 // SKILL.md, packs it as den does, keeps the bundle in the object store and
 // the skill for review. Nothing is on until an admin installs it.
-func (s *Agent) UploadSkill(ctx context.Context, caller authn.ConsoleMember, file string, body io.Reader) (SkillUploadView, error) {
+func (s *Agent) UploadSkill(ctx context.Context, file string, body io.Reader) (SkillUploadView, error) {
 	data, err := io.ReadAll(io.LimitReader(body, domain.MaxSkillUploadBytes+1))
 	if err != nil {
 		return SkillUploadView{}, fmt.Errorf("read the upload: %w", err)
@@ -168,7 +168,7 @@ func (s *Agent) UploadSkill(ctx context.Context, caller authn.ConsoleMember, fil
 	now := s.d.Now().UTC()
 	size := int64(bundle.Len())
 	// The row first, so a sweep spares the object while the upload is kept.
-	if err = s.d.Skills.KeepBundle(ctx, repository.SkillBundle{Digest: digest, SizeBytes: size, At: now}); err != nil {
+	if err = s.d.Skills.KeepBundle(ctx, repository.SkillBundle{Digest: digest, At: now}); err != nil {
 		return SkillUploadView{}, fmt.Errorf("keep the skill's bundle: %w", err)
 	}
 	if err = s.d.Objects.Put(ctx, skillKey(digest), "application/zstd", &bundle, size); err != nil {
@@ -177,7 +177,7 @@ func (s *Agent) UploadSkill(ctx context.Context, caller authn.ConsoleMember, fil
 	u := repository.SkillUpload{
 		ID: uuid.NewV7(), Name: sk.Name, Version: sk.Metadata["version"], Description: sk.Description, When: sk.When(),
 		Requires: nonNil(sk.Requires()), Digest: digest, SizeBytes: size, SkillMD: string(md), Files: files,
-		UploadedBy: caller.MemberID, UploadedAt: now,
+		UploadedAt: now,
 	}
 	if err = s.d.Skills.KeepUpload(ctx, u); err != nil {
 		return SkillUploadView{}, fmt.Errorf("keep the upload: %w", err)

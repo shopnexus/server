@@ -52,7 +52,7 @@ func newGoogleAccount(t *testing.T) (account signIn, addr string) {
 // row and in the access token it returns, so a refresh does not renew it.
 func staleSession(t *testing.T, me signIn) string {
 	t.Helper()
-	if _, err := db.Exec(context.Background(), `UPDATE sessions SET auth_time = now() - interval '20 minutes' WHERE id = @id`,
+	if _, err := db.Exec(context.Background(), `UPDATE account.sessions SET auth_time = now() - interval '20 minutes' WHERE id = @id`,
 		pgx.StrictNamedArgs{"id": sessionOf(t, me.AccessToken)}); err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func authTimeOf(t *testing.T, token string) time.Time {
 func identityCount(t *testing.T, value string) int {
 	t.Helper()
 	var n int
-	if err := db.QueryRow(context.Background(), `SELECT count(*) FROM identities WHERE identifier = @value`,
+	if err := db.QueryRow(context.Background(), `SELECT count(*) FROM account.identities WHERE identifier = @value`,
 		pgx.StrictNamedArgs{"value": value}).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +215,7 @@ func TestReauthenticateRefusals(t *testing.T) {
 	check(t, "a signed-out session", reauth(t, signedOut.AccessToken, phoneProof(signedOutPhone)), 401, "session_revoked")
 
 	expired, expiredPhone := newAccount(t)
-	if _, err := db.Exec(context.Background(), `UPDATE sessions SET expires_at = now() - interval '1 second' WHERE id = @id`,
+	if _, err := db.Exec(context.Background(), `UPDATE account.sessions SET expires_at = now() - interval '1 second' WHERE id = @id`,
 		pgx.StrictNamedArgs{"id": sessionOf(t, expired.AccessToken)}); err != nil {
 		t.Fatal(err)
 	}

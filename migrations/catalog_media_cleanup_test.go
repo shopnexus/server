@@ -32,15 +32,15 @@ func TestCatalogMediaChecks(t *testing.T) {
 		"specs that are not a list":  `specs = '{}'`,
 	} {
 		id := listing(t, db, seller)
-		if _, err := db.Exec(ctx, `UPDATE listings SET `+set+` WHERE id = @id`, pgx.StrictNamedArgs{"id": id}); err == nil {
+		if _, err := db.Exec(ctx, `UPDATE catalog.listings SET `+set+` WHERE id = @id`, pgx.StrictNamedArgs{"id": id}); err == nil {
 			t.Errorf("%s was stored", name)
 		}
 	}
 	id := listing(t, db, seller)
-	if _, err := db.Exec(ctx, `UPDATE listings SET status = 'sold', sold_at = now() WHERE id = @id`, pgx.StrictNamedArgs{"id": id}); err != nil {
+	if _, err := db.Exec(ctx, `UPDATE catalog.listings SET status = 'sold', sold_at = now() WHERE id = @id`, pgx.StrictNamedArgs{"id": id}); err != nil {
 		t.Fatalf("a sale: %v", err)
 	}
-	if _, err := db.Exec(ctx, `UPDATE listings SET status = 'deleted', deleted_at = now() WHERE id = @id`, pgx.StrictNamedArgs{"id": id}); err != nil {
+	if _, err := db.Exec(ctx, `UPDATE catalog.listings SET status = 'deleted', deleted_at = now() WHERE id = @id`, pgx.StrictNamedArgs{"id": id}); err != nil {
 		t.Fatalf("a sold listing deleted, keeping sold_at: %v", err)
 	}
 
@@ -58,7 +58,7 @@ func TestCatalogMediaChecks(t *testing.T) {
 		if c.holder != "NULL" {
 			shape = "'photo'"
 		}
-		_, err := db.Exec(ctx, `INSERT INTO uploads (id, owner_id, holder_id, shape, content_type, size, status, photo_key,
+		_, err := db.Exec(ctx, `INSERT INTO media.uploads (id, owner_id, holder_id, shape, content_type, size, status, photo_key,
     write_id, created_at, updated_at)
 VALUES (gen_random_uuid(), @owner, `+c.holder+`, `+shape+`, 'image/jpeg', 10, @status, `+c.photo+`, gen_random_uuid(), now(), now())`,
 			pgx.StrictNamedArgs{"owner": seller, "status": c.status})

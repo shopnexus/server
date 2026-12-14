@@ -34,7 +34,7 @@ func TestAddingAnIdentityNeedsARecentSignInAndAWritableAccount(t *testing.T) {
 	if err := accounts.Save(ctx, &a, uuid.NewV7(), nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(ctx, `UPDATE accounts SET status = 'deleted', deleted_at = now(), display_name = NULL WHERE id = @id`,
+	if _, err := db.Exec(ctx, `UPDATE account.accounts SET status = 'deleted', deleted_at = now(), display_name = NULL WHERE id = @id`,
 		pgx.StrictNamedArgs{"id": deleted}); err != nil {
 		t.Fatal(err)
 	}

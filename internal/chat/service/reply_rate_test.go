@@ -34,14 +34,14 @@ func thread(t *testing.T, db *pgxpool.Pool, now time.Time, a, b uuid.UUID, lines
 	}
 	conv := uuid.NewV7()
 	last := lines[len(lines)-1]
-	if _, err := db.Exec(ctx, `INSERT INTO conversations (id, account_a, account_b, kind, created_at, last_message_at)
+	if _, err := db.Exec(ctx, `INSERT INTO chat.conversations (id, account_a, account_b, kind, created_at, last_message_at)
 VALUES (@id, @a, @b, 'pair', @created, @last)`, pgx.StrictNamedArgs{
 		"id": conv, "a": a, "b": b, "created": now.Add(-lines[0].ago), "last": now.Add(-last.ago),
 	}); err != nil {
 		t.Fatal(err)
 	}
 	for _, m := range []uuid.UUID{a, b} {
-		if _, err := db.Exec(ctx, `INSERT INTO conversation_members (conversation_id, account_id) VALUES (@c, @m)`,
+		if _, err := db.Exec(ctx, `INSERT INTO chat.conversation_members (conversation_id, account_id) VALUES (@c, @m)`,
 			pgx.StrictNamedArgs{"c": conv, "m": m}); err != nil {
 			t.Fatal(err)
 		}
@@ -51,7 +51,7 @@ VALUES (@id, @a, @b, 'pair', @created, @last)`, pgx.StrictNamedArgs{
 		if l.listing != (uuid.UUID{}) {
 			listing = &l.listing
 		}
-		if _, err := db.Exec(ctx, `INSERT INTO messages (id, conversation_id, sender_id, body, photos, listing_id, status, created_at)
+		if _, err := db.Exec(ctx, `INSERT INTO chat.messages (id, conversation_id, sender_id, body, photos, listing_id, status, created_at)
 VALUES (@id, @c, @from, 'Còn không bạn?', '[]', @listing, 'sent', @at)`, pgx.StrictNamedArgs{
 			"id": uuid.NewV7(), "c": conv, "from": l.from, "listing": listing, "at": now.Add(-l.ago),
 		}); err != nil {

@@ -76,8 +76,8 @@ func TestStoredParams(t *testing.T) {
 	ctx := context.Background()
 	s := service.New(service.Deps{Notices: repository.NewNotices(db), Now: time.Now})
 	me, deal := accounttest.New(t, db), uuid.NewV7()
-	if _, err := db.Exec(ctx, `INSERT INTO notifications (id, account_id, notice_type, collapse_key, params, event_id, created_at, bumped_at)
-VALUES (@id, @account, 'shipped', @key, @params, @id, now(), now())`, pgx.StrictNamedArgs{
+	if _, err := db.Exec(ctx, `INSERT INTO notification.notifications (id, account_id, notice_type, collapse_key, params, event_id, bumped_at)
+VALUES (@id, @account, 'shipped', @key, @params, @id, now())`, pgx.StrictNamedArgs{
 		"id": uuid.NewV7(), "account": me, "key": "deal:" + deal.String(),
 		"params": `{"deal_id": "` + deal.String() + `", "title": "Xe đạp Asama", "actor": "Hoàng Nam", "seller": "Hoàng Nam",
 "amount": 0, "move": "shipped", "by": "seller", "carrier": "GHN", "code": "8A2K9", "reason": ""}`,

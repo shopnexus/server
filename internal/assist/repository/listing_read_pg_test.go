@@ -23,7 +23,7 @@ var now = time.Date(2026, 11, 10, 9, 0, 0, 0, time.UTC)
 func transcriptOf(t *testing.T, db *pgxpool.Pool, id uuid.UUID) *string {
 	t.Helper()
 	var s *string
-	if err := db.QueryRow(context.Background(), `SELECT transcript FROM listing_reads WHERE id = @id`,
+	if err := db.QueryRow(context.Background(), `SELECT transcript FROM assist.listing_reads WHERE id = @id`,
 		pgx.StrictNamedArgs{"id": id}).Scan(&s); err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +33,7 @@ func transcriptOf(t *testing.T, db *pgxpool.Pool, id uuid.UUID) *string {
 func waiting(t *testing.T, db *pgxpool.Pool, account uuid.UUID) int {
 	t.Helper()
 	var n int
-	if err := db.QueryRow(context.Background(), `SELECT count(*) FROM listing_read_transcripts WHERE account_id = @a`,
+	if err := db.QueryRow(context.Background(), `SELECT count(*) FROM assist.listing_read_transcripts WHERE account_id = @a`,
 		pgx.StrictNamedArgs{"a": account}).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func TestInsertForADeletedAccount(t *testing.T) {
 	t.Parallel()
 	db := pgtest.New(t)
 	me := accounttest.New(t, db)
-	if _, err := db.Exec(context.Background(), `UPDATE accounts
+	if _, err := db.Exec(context.Background(), `UPDATE account.accounts
 SET status = 'deleted', deleted_at = now(), display_name = NULL, bio = NULL, avatar_key = NULL WHERE id = @id`,
 		pgx.StrictNamedArgs{"id": me}); err != nil {
 		t.Fatal(err)
@@ -255,7 +255,7 @@ func TestDeleteAccountsReadsAndTranscripts(t *testing.T) {
 	}
 	var mine, theirs int
 	if err := db.QueryRow(ctx, `SELECT count(*) FILTER (WHERE account_id = @me), count(*) FILTER (WHERE account_id = @other)
-FROM listing_reads`, pgx.StrictNamedArgs{"me": me, "other": other}).Scan(&mine, &theirs); err != nil || mine != 0 || theirs != 1 {
+FROM assist.listing_reads`, pgx.StrictNamedArgs{"me": me, "other": other}).Scan(&mine, &theirs); err != nil || mine != 0 || theirs != 1 {
 		t.Fatalf("reads %d mine, %d theirs: %v", mine, theirs, err)
 	}
 	if waiting(t, db, me) != 0 || waiting(t, db, other) != 1 {

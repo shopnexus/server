@@ -81,7 +81,7 @@ func TestMailLanguageFollowsAcceptLanguage(t *testing.T) {
 		map[string]any{"email_code": map[string]string{"challenge_id": c.ChallengeID, "code": mails.code(t, addr, n+1)}, "device_name": "e2e"},
 		newKey(), english), 200)
 	var tag string
-	if err := db.QueryRow(context.Background(), `SELECT locale FROM accounts WHERE id = $1`, s.Account.ID).Scan(&tag); err != nil || tag != "en" {
+	if err := db.QueryRow(context.Background(), `SELECT locale FROM account.accounts WHERE id = $1`, s.Account.ID).Scan(&tag); err != nil || tag != "en" {
 		t.Fatalf("locale %q %v", tag, err)
 	}
 }

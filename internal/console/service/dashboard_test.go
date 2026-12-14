@@ -245,7 +245,7 @@ func TestDashboardFloorsAreTheTables(t *testing.T) {
 		}
 	}
 	var n int
-	if err = e.db.QueryRow(ctx, `SELECT count(*) FROM console_actions WHERE action_kind = 'dashboard.floor'`).Scan(&n); err != nil || n != 2 {
+	if err = e.db.QueryRow(ctx, `SELECT count(*) FROM platform.console_actions WHERE action_kind = 'dashboard.floor'`).Scan(&n); err != nil || n != 2 {
 		t.Errorf("%d dashboard.floor actions, %v", n, err)
 	}
 }

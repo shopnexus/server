@@ -80,10 +80,10 @@ func TestFollows(t *testing.T) {
 func fillFollows(t *testing.T, db *pgxpool.Pool, follower uuid.UUID, n int) {
 	t.Helper()
 	if _, err := db.Exec(context.Background(), `WITH made AS (
-    INSERT INTO accounts (id, display_name, status, write_id, created_at, updated_at)
+    INSERT INTO account.accounts (id, display_name, status, write_id, created_at, updated_at)
     SELECT gen_random_uuid(), 'Linh', 'active', gen_random_uuid(), now(), now() FROM generate_series(1, @n)
     RETURNING id)
-INSERT INTO account_follows (id, follower_id, followed_id, created_at)
+INSERT INTO account.follows (id, follower_id, followed_id, created_at)
 SELECT gen_random_uuid(), @follower, id, now() FROM made`, pgx.StrictNamedArgs{"n": n, "follower": follower}); err != nil {
 		t.Fatal(err)
 	}

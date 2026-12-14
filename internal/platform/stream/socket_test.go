@@ -574,10 +574,10 @@ func TestSocketRechecksTheLogWithoutARing(t *testing.T) {
 	expectFrame(t, cl.next(t), "ready", 0)
 	if _, err := e.db.Exec(context.Background(), `
 WITH next AS (
-    INSERT INTO account_update_seqs (account_id, seq) VALUES (@a, 1)
+    INSERT INTO platform.account_update_seqs (account_id, seq) VALUES (@a, 1)
     ON CONFLICT (account_id) DO UPDATE SET seq = account_update_seqs.seq + 1
     RETURNING seq)
-INSERT INTO account_updates (account_id, seq, kind) SELECT @a, seq, 'deal' FROM next`,
+INSERT INTO platform.account_updates (account_id, seq, kind) SELECT @a, seq, 'deal' FROM next`,
 		pgx.StrictNamedArgs{"a": a}); err != nil {
 		t.Fatal(err)
 	}

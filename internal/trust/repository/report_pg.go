@@ -69,7 +69,7 @@ func (s pgReports) Open(ctx context.Context, r domain.Report) (domain.Report, bo
 		// A report that commits after Erase waits for it here and finds the
 		// tombstone, so none outlives the worker's WithdrawAll.
 		postgres.QueueLockLiving(b, st.ReporterID, accountdomain.ErrSessionRevoked)
-		b.Queue(`INSERT INTO reports (`+reportColumns+`)
+		b.Queue(`INSERT INTO trust.reports (`+reportColumns+`)
 VALUES (@id, @reporter, @account, @listing, @conversation, @reason, @note, @created_at, @updated_at, NULL)
 ON CONFLICT `+target+` DO UPDATE
 SET reason = EXCLUDED.reason, note = EXCLUDED.note, conversation_id = EXCLUDED.conversation_id,
@@ -94,7 +94,7 @@ RETURNING `+reportSelect+`, xmax = 0`, pgx.StrictNamedArgs{
 }
 
 func (s pgReports) Get(ctx context.Context, id uuid.UUID) (domain.Report, error) {
-	r, err := scanReport(s.db.QueryRow(ctx, `SELECT `+reportSelect+` FROM reports WHERE id = @id`, pgx.StrictNamedArgs{"id": id}))
+	r, err := scanReport(s.db.QueryRow(ctx, `SELECT `+reportSelect+` FROM trust.reports WHERE id = @id`, pgx.StrictNamedArgs{"id": id}))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Report{}, ErrNotFound
 	}
@@ -102,7 +102,7 @@ func (s pgReports) Get(ctx context.Context, id uuid.UUID) (domain.Report, error)
 }
 
 func (s pgReports) ListMine(ctx context.Context, reporter uuid.UUID, p page.Request) ([]domain.Report, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+reportSelect+` FROM reports
+	rows, err := s.db.Query(ctx, `SELECT `+reportSelect+` FROM trust.reports
 WHERE reporter_id = @reporter AND id < @before ORDER BY id DESC LIMIT @limit`,
 		pgx.StrictNamedArgs{"reporter": reporter, "before": p.Before(), "limit": p.Fetch()})
 	if err != nil {
@@ -116,7 +116,7 @@ WHERE reporter_id = @reporter AND id < @before ORDER BY id DESC LIMIT @limit`,
 }
 
 func (s pgReports) Withdraw(ctx context.Context, id uuid.UUID, at time.Time) error {
-	if _, err := s.db.Exec(ctx, `UPDATE reports SET withdrawn_at = @at, updated_at = @at
+	if _, err := s.db.Exec(ctx, `UPDATE trust.reports SET withdrawn_at = @at, updated_at = @at
 WHERE id = @id AND withdrawn_at IS NULL`, pgx.StrictNamedArgs{"id": id, "at": at}); err != nil {
 		return fmt.Errorf("withdraw report: %w", err)
 	}
@@ -124,7 +124,7 @@ WHERE id = @id AND withdrawn_at IS NULL`, pgx.StrictNamedArgs{"id": id, "at": at
 }
 
 func (s pgReports) WithdrawAll(ctx context.Context, reporter uuid.UUID, at time.Time) error {
-	if _, err := s.db.Exec(ctx, `UPDATE reports SET withdrawn_at = coalesce(withdrawn_at, @at), note = '', updated_at = @at
+	if _, err := s.db.Exec(ctx, `UPDATE trust.reports SET withdrawn_at = coalesce(withdrawn_at, @at), note = '', updated_at = @at
 WHERE reporter_id = @reporter AND resolution_id IS NULL AND (withdrawn_at IS NULL OR note <> '')`,
 		pgx.StrictNamedArgs{"reporter": reporter, "at": at}); err != nil {
 		return fmt.Errorf("withdraw the reporter's reports: %w", err)
@@ -134,7 +134,7 @@ WHERE reporter_id = @reporter AND resolution_id IS NULL AND (withdrawn_at IS NUL
 
 func (s pgReports) CountOpen(ctx context.Context) (int, error) {
 	var n int
-	if err := s.db.QueryRow(ctx, `SELECT count(*) FROM reports WHERE withdrawn_at IS NULL AND resolution_id IS NULL`).
+	if err := s.db.QueryRow(ctx, `SELECT count(*) FROM trust.reports WHERE withdrawn_at IS NULL AND resolution_id IS NULL`).
 		Scan(&n); err != nil {
 		return 0, fmt.Errorf("count open reports: %w", err)
 	}

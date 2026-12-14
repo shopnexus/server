@@ -37,7 +37,7 @@ func (s pgAccounts) Put(ctx context.Context, r Row, open Guard) error {
 		b := &pgx.Batch{}
 		lockAccount(b, r.AccountID, r.Carrier)
 		var shop *string
-		b.Queue(`SELECT shop_code FROM carrier_accounts WHERE account_id = @owner AND carrier = @carrier`,
+		b.Queue(`SELECT shop_code FROM shipping.carrier_accounts WHERE account_id = @owner AND carrier = @carrier`,
 			pgx.StrictNamedArgs{"owner": r.AccountID, "carrier": r.Carrier}).QueryRow(func(row pgx.Row) error {
 			if err := row.Scan(&shop); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				return fmt.Errorf("read carrier account: %w", err)
@@ -52,7 +52,7 @@ func (s pgAccounts) Put(ctx context.Context, r Row, open Guard) error {
 				return err
 			}
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO carrier_accounts (`+accountColumns+`)
+		if _, err := tx.Exec(ctx, `INSERT INTO shipping.carrier_accounts (`+accountColumns+`)
 VALUES (@account, @carrier, @shop, @token, @linked_at)
 ON CONFLICT (account_id, carrier) DO UPDATE
 SET shop_code = EXCLUDED.shop_code, token = EXCLUDED.token, linked_at = EXCLUDED.linked_at`,
@@ -67,7 +67,7 @@ SET shop_code = EXCLUDED.shop_code, token = EXCLUDED.token, linked_at = EXCLUDED
 }
 
 func (s pgAccounts) Get(ctx context.Context, owner uuid.UUID, carrier string) (Row, error) {
-	r, err := scanAccount(s.db.QueryRow(ctx, `SELECT `+accountColumns+` FROM carrier_accounts
+	r, err := scanAccount(s.db.QueryRow(ctx, `SELECT `+accountColumns+` FROM shipping.carrier_accounts
 WHERE account_id = @owner AND carrier = @carrier`, pgx.StrictNamedArgs{"owner": owner, "carrier": carrier}))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Row{}, ErrNotFound
@@ -76,7 +76,7 @@ WHERE account_id = @owner AND carrier = @carrier`, pgx.StrictNamedArgs{"owner": 
 }
 
 func (s pgAccounts) List(ctx context.Context, owner uuid.UUID) ([]Row, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+accountColumns+` FROM carrier_accounts
+	rows, err := s.db.Query(ctx, `SELECT `+accountColumns+` FROM shipping.carrier_accounts
 WHERE account_id = @owner ORDER BY carrier`, pgx.StrictNamedArgs{"owner": owner})
 	if err != nil {
 		return nil, fmt.Errorf("select carrier accounts: %w", err)
@@ -99,7 +99,7 @@ func (s pgAccounts) Delete(ctx context.Context, owner uuid.UUID, carrier string,
 		if err := open(ctx); err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `DELETE FROM carrier_accounts WHERE account_id = @owner AND carrier = @carrier`,
+		tag, err := tx.Exec(ctx, `DELETE FROM shipping.carrier_accounts WHERE account_id = @owner AND carrier = @carrier`,
 			pgx.StrictNamedArgs{"owner": owner, "carrier": carrier})
 		if err != nil {
 			return fmt.Errorf("delete carrier account: %w", err)
@@ -111,7 +111,7 @@ func (s pgAccounts) Delete(ctx context.Context, owner uuid.UUID, carrier string,
 }
 
 func (s pgAccounts) DeleteAll(ctx context.Context, owner uuid.UUID) error {
-	if _, err := s.db.Exec(ctx, `DELETE FROM carrier_accounts WHERE account_id = @owner`, pgx.StrictNamedArgs{"owner": owner}); err != nil {
+	if _, err := s.db.Exec(ctx, `DELETE FROM shipping.carrier_accounts WHERE account_id = @owner`, pgx.StrictNamedArgs{"owner": owner}); err != nil {
 		return fmt.Errorf("delete carrier accounts: %w", err)
 	}
 	return nil

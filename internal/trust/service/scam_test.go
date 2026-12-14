@@ -18,13 +18,13 @@ import (
 	"github.com/shopnexus/server/internal/trust/service"
 )
 
-// raise writes a warning to victim about suspect in conversation c, as a
+// raise writes a warning to victim in conversation c, as a
 // check would.
-func raise(t *testing.T, e env, c chatdomain.Conversation, victim, suspect uuid.UUID, codes []domain.Code, at time.Time) {
+func raise(t *testing.T, e env, c chatdomain.Conversation, victim uuid.UUID, codes []domain.Code, at time.Time) {
 	t.Helper()
 	w, err := e.scams.Get(context.Background(), c.ID, victim)
 	if errors.Is(err, repository.ErrNotFound) {
-		w, err = domain.NewWarning(c.ID, victim, suspect), nil
+		w, err = domain.NewWarning(c.ID, victim), nil
 	}
 	if err != nil {
 		t.Fatal(err)
@@ -54,7 +54,7 @@ func TestScamWarningsView(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv(t)
 	c := pairOf(t, e)
-	raise(t, e, c, c.AccountB, c.AccountA, []domain.Code{domain.CodeOffApp, domain.CodePrepayment}, time.Now())
+	raise(t, e, c, c.AccountB, []domain.Code{domain.CodeOffApp, domain.CodePrepayment}, time.Now())
 	got, err := e.trust.ScamWarnings(ctx, c.AccountB, []uuid.UUID{c.ID, uuid.NewV7()}, locale.Vietnamese)
 	if err != nil || len(got) != 1 {
 		t.Fatalf("%v %v", got, err)
@@ -80,7 +80,7 @@ func TestDismissScamWarning(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv(t)
 	c := pairOf(t, e)
-	raise(t, e, c, c.AccountB, c.AccountA, []domain.Code{domain.CodePrepayment}, time.Now().Add(-time.Minute))
+	raise(t, e, c, c.AccountB, []domain.Code{domain.CodePrepayment}, time.Now().Add(-time.Minute))
 	// The warned member blocks the suspect and can still dismiss.
 	if err := e.accounts.Block(ctx, c.AccountB, c.AccountA); err != nil {
 		t.Fatal(err)
@@ -94,7 +94,7 @@ func TestDismissScamWarning(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 	// A new message code brings it back.
-	raise(t, e, c, c.AccountB, c.AccountA, []domain.Code{domain.CodeSensitive}, time.Now().Add(time.Minute))
+	raise(t, e, c, c.AccountB, []domain.Code{domain.CodeSensitive}, time.Now().Add(time.Minute))
 	if got, _ := e.trust.ScamWarnings(ctx, c.AccountB, []uuid.UUID{c.ID}, locale.Vietnamese); got[c.ID].Dismissed {
 		t.Fatalf("after a new code: %+v", got)
 	}
@@ -116,7 +116,7 @@ func TestClearAccount(t *testing.T) {
 	e := newEnv(t)
 	c := pairOf(t, e)
 	gone := c.AccountB
-	raise(t, e, c, gone, c.AccountA, []domain.Code{domain.CodePrepayment}, time.Now())
+	raise(t, e, c, gone, []domain.Code{domain.CodePrepayment}, time.Now())
 	seller, buyer, other := e.person(t), e.person(t), e.person(t)
 	report := func(in service.ReportInput) service.ReportView {
 		t.Helper()

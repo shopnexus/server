@@ -70,7 +70,6 @@ type SkillUpload struct {
 	SizeBytes   int64
 	SkillMD     string
 	Files       []SkillFile
-	UploadedBy  uuid.UUID
 	UploadedAt  time.Time
 }
 
@@ -82,9 +81,8 @@ type SkillFile struct {
 
 // SkillBundle is a bundle kept in the object store, by digest.
 type SkillBundle struct {
-	Digest    string
-	SizeBytes int64
-	At        time.Time
+	Digest string
+	At     time.Time
 }
 
 // FixedSkills are the skills and plugins a conversation's turns on an
@@ -156,7 +154,7 @@ func NewSkills(db *pgxpool.Pool) Skills { return pgSkills{db: db} }
 const skillColumns = `s.id, s.name, s.skill_version, s.description, s.use_when, s.requires, s.digest, s.size_bytes,
     s.file_count, s.skill_source, s.installed_by, s.installed_at, s.updated_at,
     COALESCE((SELECT jsonb_agg(jsonb_build_object('id', a.id, 'name', a.display_name) ORDER BY a.display_name)
-        FROM ai_agent_skills AS x JOIN ai_agents AS a ON a.id = x.agent_id WHERE x.skill_id = s.id), '[]')`
+        FROM agent.ai_agent_skills AS x JOIN agent.ai_agents AS a ON a.id = x.agent_id WHERE x.skill_id = s.id), '[]')`
 
 func scanSkill(r pgx.CollectableRow) (Skill, error) {
 	var x Skill
@@ -165,7 +163,7 @@ func scanSkill(r pgx.CollectableRow) (Skill, error) {
 }
 
 func (s pgSkills) list(ctx context.Context, where string, args pgx.StrictNamedArgs) ([]Skill, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+skillColumns+` FROM agent_skills AS s `+where+` ORDER BY s.name`, args)
+	rows, err := s.db.Query(ctx, `SELECT `+skillColumns+` FROM agent.skills AS s `+where+` ORDER BY s.name`, args)
 	if err != nil {
 		return nil, fmt.Errorf("select agent skills: %w", err)
 	}
@@ -192,14 +190,14 @@ func (s pgSkills) Skill(ctx context.Context, id uuid.UUID) (Skill, error) {
 }
 
 func (s pgSkills) AgentSkills(ctx context.Context, agent uuid.UUID) ([]Skill, error) {
-	return s.list(ctx, "JOIN ai_agent_skills AS on_ ON on_.skill_id = s.id AND on_.agent_id = @agent",
+	return s.list(ctx, "JOIN agent.ai_agent_skills AS on_ ON on_.skill_id = s.id AND on_.agent_id = @agent",
 		pgx.StrictNamedArgs{"agent": agent})
 }
 
 func (s pgSkills) KeepBundle(ctx context.Context, x SkillBundle) error {
-	if _, err := s.db.Exec(ctx, `INSERT INTO agent_skill_bundles (digest, size_bytes, created_at) VALUES (@digest, @size, @at)
+	if _, err := s.db.Exec(ctx, `INSERT INTO agent.skill_bundles (digest, created_at) VALUES (@digest, @at)
 ON CONFLICT (digest) DO UPDATE SET created_at = excluded.created_at`, pgx.StrictNamedArgs{
-		"digest": x.Digest, "size": x.SizeBytes, "at": x.At,
+		"digest": x.Digest, "at": x.At,
 	}); err != nil {
 		return fmt.Errorf("upsert agent skill bundle: %w", err)
 	}
@@ -207,13 +205,13 @@ ON CONFLICT (digest) DO UPDATE SET created_at = excluded.created_at`, pgx.Strict
 }
 
 func (s pgSkills) KeepUpload(ctx context.Context, u SkillUpload) error {
-	if _, err := s.db.Exec(ctx, `INSERT INTO agent_skill_uploads (id, name, skill_version, description, use_when, requires,
-    digest, size_bytes, skill_md, files, uploaded_by, uploaded_at)
-VALUES (@id, @name, @version, @description, @when, @requires, @digest, @size, @md, @files, @by, @at)
+	if _, err := s.db.Exec(ctx, `INSERT INTO agent.skill_uploads (id, name, skill_version, description, use_when, requires,
+    digest, size_bytes, skill_md, files, uploaded_at)
+VALUES (@id, @name, @version, @description, @when, @requires, @digest, @size, @md, @files, @at)
 ON CONFLICT (id) DO NOTHING`, pgx.StrictNamedArgs{
 		"id": u.ID, "name": u.Name, "version": u.Version, "description": u.Description, "when": u.When,
 		"requires": u.Requires, "digest": u.Digest, "size": u.SizeBytes, "md": u.SkillMD, "files": u.Files,
-		"by": u.UploadedBy, "at": u.UploadedAt,
+		"at": u.UploadedAt,
 	}); err != nil {
 		return fmt.Errorf("insert agent skill upload: %w", err)
 	}
@@ -223,8 +221,8 @@ ON CONFLICT (id) DO NOTHING`, pgx.StrictNamedArgs{
 // lockAgentsOf locks, in id order, the agents that have the skill named
 // name on, and the agents also, so their skill lists change one at a time.
 func lockAgentsOf(ctx context.Context, tx pgx.Tx, name string, also []uuid.UUID) error {
-	rows, err := tx.Query(ctx, `SELECT a.id FROM ai_agents AS a
-WHERE a.id = ANY(@also) OR a.id IN (SELECT x.agent_id FROM ai_agent_skills AS x JOIN agent_skills AS s ON s.id = x.skill_id
+	rows, err := tx.Query(ctx, `SELECT a.id FROM agent.ai_agents AS a
+WHERE a.id = ANY(@also) OR a.id IN (SELECT x.agent_id FROM agent.ai_agent_skills AS x JOIN agent.skills AS s ON s.id = x.skill_id
     WHERE s.name = @name)
 ORDER BY a.id FOR UPDATE OF a`, pgx.StrictNamedArgs{"name": name, "also": also})
 	if err != nil {
@@ -240,16 +238,16 @@ ORDER BY a.id FOR UPDATE OF a`, pgx.StrictNamedArgs{"name": name, "also": also})
 // listFull is ErrFull when an agent with skill on holds a skill list,
 // its plugins' skills too, past maxList bytes.
 func listFull(ctx context.Context, tx pgx.Tx, skill uuid.UUID, maxList int) error {
-	return overBudget(ctx, tx, `SELECT agent_id FROM ai_agent_skills WHERE skill_id = @skill`,
+	return overBudget(ctx, tx, `SELECT agent_id FROM agent.ai_agent_skills WHERE skill_id = @skill`,
 		pgx.StrictNamedArgs{"skill": skill}, Budget{List: maxList})
 }
 
 func (s pgSkills) Upload(ctx context.Context, id uuid.UUID) (SkillUpload, error) {
 	var u SkillUpload
 	err := s.db.QueryRow(ctx, `SELECT id, name, skill_version, description, use_when, requires, digest, size_bytes,
-    skill_md, files, uploaded_by, uploaded_at FROM agent_skill_uploads WHERE id = @id`, pgx.StrictNamedArgs{"id": id}).
+    skill_md, files, uploaded_at FROM agent.skill_uploads WHERE id = @id`, pgx.StrictNamedArgs{"id": id}).
 		Scan(&u.ID, &u.Name, &u.Version, &u.Description, &u.When, &u.Requires, &u.Digest, &u.SizeBytes, &u.SkillMD,
-			&u.Files, &u.UploadedBy, &u.UploadedAt)
+			&u.Files, &u.UploadedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return SkillUpload{}, ErrNotFound
 	}
@@ -260,7 +258,7 @@ func (s pgSkills) Upload(ctx context.Context, id uuid.UUID) (SkillUpload, error)
 }
 
 func (s pgSkills) DeleteUpload(ctx context.Context, id uuid.UUID) error {
-	tag, err := s.db.Exec(ctx, `DELETE FROM agent_skill_uploads WHERE id = @id`, pgx.StrictNamedArgs{"id": id})
+	tag, err := s.db.Exec(ctx, `DELETE FROM agent.skill_uploads WHERE id = @id`, pgx.StrictNamedArgs{"id": id})
 	if err != nil {
 		return fmt.Errorf("delete agent skill upload: %w", err)
 	}
@@ -274,7 +272,7 @@ func (s pgSkills) Install(ctx context.Context, upload, id, by uuid.UUID, at time
 	var got uuid.UUID
 	err := inTx(ctx, s.db, "install agent skill", func(tx pgx.Tx) error {
 		var name string
-		if err := tx.QueryRow(ctx, `SELECT name FROM agent_skill_uploads WHERE id = @upload FOR UPDATE`,
+		if err := tx.QueryRow(ctx, `SELECT name FROM agent.skill_uploads WHERE id = @upload FOR UPDATE`,
 			pgx.StrictNamedArgs{"upload": upload}).Scan(&name); errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		} else if err != nil {
@@ -287,15 +285,15 @@ func (s pgSkills) Install(ctx context.Context, upload, id, by uuid.UUID, at time
 			return err
 		}
 		var clash bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM agent_plugins WHERE name = @name)`,
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM agent.plugins WHERE name = @name)`,
 			pgx.StrictNamedArgs{"name": name}).Scan(&clash); err != nil {
 			return fmt.Errorf("read the plugins' names: %w", err)
 		}
 		if clash {
 			return ErrNameTaken
 		}
-		err := tx.QueryRow(ctx, `WITH u AS (DELETE FROM agent_skill_uploads WHERE id = @upload RETURNING *)
-INSERT INTO agent_skills (id, name, skill_version, description, use_when, requires, digest, size_bytes, file_count,
+		err := tx.QueryRow(ctx, `WITH u AS (DELETE FROM agent.skill_uploads WHERE id = @upload RETURNING *)
+INSERT INTO agent.skills (id, name, skill_version, description, use_when, requires, digest, size_bytes, file_count,
     skill_source, installed_by, installed_at, updated_at)
 SELECT @id, u.name, u.skill_version, u.description, u.use_when, u.requires, u.digest, u.size_bytes,
     jsonb_array_length(u.files), 'upload', @by, @at, @at FROM u
@@ -303,7 +301,7 @@ ON CONFLICT (name) DO UPDATE SET skill_version = excluded.skill_version, descrip
     use_when = excluded.use_when, requires = excluded.requires, digest = excluded.digest,
     size_bytes = excluded.size_bytes, file_count = excluded.file_count, installed_by = excluded.installed_by,
     installed_at = excluded.installed_at, updated_at = excluded.updated_at
-WHERE agent_skills.skill_source = 'upload'
+WHERE skills.skill_source = 'upload'
 RETURNING id`, pgx.StrictNamedArgs{"upload": upload, "id": id, "by": by, "at": at}).Scan(&got)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrBuiltIn
@@ -324,7 +322,7 @@ RETURNING id`, pgx.StrictNamedArgs{"upload": upload, "id": id, "by": by, "at": a
 
 func (s pgSkills) RemoveSkill(ctx context.Context, id uuid.UUID, e func(Skill) audit.Entry) error {
 	return inTx(ctx, s.db, "remove agent skill", func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT `+skillColumns+` FROM agent_skills AS s WHERE s.id = @id FOR UPDATE OF s`,
+		rows, err := tx.Query(ctx, `SELECT `+skillColumns+` FROM agent.skills AS s WHERE s.id = @id FOR UPDATE OF s`,
 			pgx.StrictNamedArgs{"id": id})
 		if err != nil {
 			return fmt.Errorf("select agent skill: %w", err)
@@ -339,7 +337,7 @@ func (s pgSkills) RemoveSkill(ctx context.Context, id uuid.UUID, e func(Skill) a
 			return ErrBuiltIn
 		}
 		b := &pgx.Batch{}
-		b.Queue(`DELETE FROM agent_skills WHERE id = @id`, pgx.StrictNamedArgs{"id": id}).Fn = postgres.ExecAs("delete agent skill", nil)
+		b.Queue(`DELETE FROM agent.skills WHERE id = @id`, pgx.StrictNamedArgs{"id": id}).Fn = postgres.ExecAs("delete agent skill", nil)
 		audit.Queue(b, e(x))
 		return tx.SendBatch(ctx, b).Close()
 	})
@@ -350,14 +348,14 @@ func (s pgSkills) SetAgentSkill(ctx context.Context, agent, skill uuid.UUID, on 
 	err := inTx(ctx, s.db, "set agent skill", func(tx pgx.Tx) error {
 		// The agent's row holds its skills, so two turns-on do not both
 		// pass the list's size.
-		if err := tx.QueryRow(ctx, `SELECT id FROM ai_agents WHERE id = @agent AND agent_kind = 'console' FOR UPDATE`,
+		if err := tx.QueryRow(ctx, `SELECT id FROM agent.ai_agents WHERE id = @agent AND agent_kind = 'console' FOR UPDATE`,
 			pgx.StrictNamedArgs{"agent": agent}).Scan(&agent); errors.Is(err, pgx.ErrNoRows) {
 			return ErrNoAgent
 		} else if err != nil {
 			return fmt.Errorf("lock the agent: %w", err)
 		}
 		// Shared, so an install of the skill's next version waits or is seen.
-		if err := tx.QueryRow(ctx, `SELECT id FROM agent_skills WHERE id = @skill FOR SHARE`,
+		if err := tx.QueryRow(ctx, `SELECT id FROM agent.skills WHERE id = @skill FOR SHARE`,
 			pgx.StrictNamedArgs{"skill": skill}).Scan(&skill); errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		} else if err != nil {
@@ -365,7 +363,7 @@ func (s pgSkills) SetAgentSkill(ctx context.Context, agent, skill uuid.UUID, on 
 		}
 		var tag pgconn.CommandTag
 		if on {
-			t, err := tx.Exec(ctx, `INSERT INTO ai_agent_skills (agent_id, skill_id) VALUES (@agent, @skill) ON CONFLICT DO NOTHING`,
+			t, err := tx.Exec(ctx, `INSERT INTO agent.ai_agent_skills (agent_id, skill_id) VALUES (@agent, @skill) ON CONFLICT DO NOTHING`,
 				pgx.StrictNamedArgs{"agent": agent, "skill": skill})
 			if err != nil {
 				return fmt.Errorf("insert agent skill: %w", err)
@@ -378,7 +376,7 @@ func (s pgSkills) SetAgentSkill(ctx context.Context, agent, skill uuid.UUID, on 
 			}
 			tag = t
 		} else {
-			t, err := tx.Exec(ctx, `DELETE FROM ai_agent_skills WHERE agent_id = @agent AND skill_id = @skill`,
+			t, err := tx.Exec(ctx, `DELETE FROM agent.ai_agent_skills WHERE agent_id = @agent AND skill_id = @skill`,
 				pgx.StrictNamedArgs{"agent": agent, "skill": skill})
 			if err != nil {
 				return fmt.Errorf("delete agent skill: %w", err)
@@ -397,7 +395,7 @@ func (s pgSkills) SetAgentSkill(ctx context.Context, agent, skill uuid.UUID, on 
 
 func (s pgSkills) DocsDigest(ctx context.Context) (string, error) {
 	var digest string
-	err := s.db.QueryRow(ctx, `SELECT digest FROM agent_skills WHERE name = @name AND skill_source = 'docs'`,
+	err := s.db.QueryRow(ctx, `SELECT digest FROM agent.skills WHERE name = @name AND skill_source = 'docs'`,
 		pgx.StrictNamedArgs{"name": domain.DocsSkill}).Scan(&digest)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
@@ -420,13 +418,13 @@ func (s pgSkills) PutDocs(ctx context.Context, k Skill, prev string, agent uuid.
 		}
 		// Insert the first, or compare and set on the digest read, so an
 		// older run never overwrites a newer bundle.
-		q := `INSERT INTO agent_skills (id, name, skill_version, description, use_when, requires, digest, size_bytes,
+		q := `INSERT INTO agent.skills (id, name, skill_version, description, use_when, requires, digest, size_bytes,
     file_count, skill_source, installed_at, updated_at)
 VALUES (@id, @name, @version, @description, @when, @requires, @digest, @size, @files, 'docs', @at, @at)
 ON CONFLICT (name) DO NOTHING RETURNING id`
 		args["id"] = k.ID
 		if prev != "" {
-			q = `UPDATE agent_skills SET skill_version = @version, description = @description, use_when = @when,
+			q = `UPDATE agent.skills SET skill_version = @version, description = @description, use_when = @when,
     requires = @requires, digest = @digest, size_bytes = @size, file_count = @files, updated_at = @at
 WHERE name = @name AND skill_source = 'docs' AND digest = @prev RETURNING id`
 			delete(args, "id")
@@ -440,9 +438,9 @@ WHERE name = @name AND skill_source = 'docs' AND digest = @prev RETURNING id`
 		}
 		if prev == "" {
 			// On only within agent's list; else an admin frees room and turns it on.
-			t, err := tx.Exec(ctx, `INSERT INTO ai_agent_skills (agent_id, skill_id)
-SELECT @agent, @id WHERE (SELECT octet_length(s.name) + octet_length(s.use_when) + 5 FROM agent_skills AS s WHERE s.id = @id)
-    + (SELECT `+listBytes+` FROM ai_agents AS a WHERE a.id = @agent) <= @max
+			t, err := tx.Exec(ctx, `INSERT INTO agent.ai_agent_skills (agent_id, skill_id)
+SELECT @agent, @id WHERE (SELECT octet_length(s.name) + octet_length(s.use_when) + 5 FROM agent.skills AS s WHERE s.id = @id)
+    + (SELECT `+listBytes+` FROM agent.ai_agents AS a WHERE a.id = @agent) <= @max
 ON CONFLICT DO NOTHING`, pgx.StrictNamedArgs{"agent": agent, "id": id, "max": maxList})
 			if err != nil {
 				return fmt.Errorf("turn the docs skill on: %w", err)
@@ -458,17 +456,17 @@ ON CONFLICT DO NOTHING`, pgx.StrictNamedArgs{"agent": agent, "id": id, "max": ma
 const sweepBatch = 100
 
 // bundleUnnamed is the condition that nothing names the bundle b.
-const bundleUnnamed = `NOT EXISTS (SELECT 1 FROM agent_skills AS s WHERE s.digest = b.digest)
-    AND NOT EXISTS (SELECT 1 FROM agent_skill_uploads AS u WHERE u.digest = b.digest)
-    AND NOT EXISTS (SELECT 1 FROM agent_conversation_skills AS c
+const bundleUnnamed = `NOT EXISTS (SELECT 1 FROM agent.skills AS s WHERE s.digest = b.digest)
+    AND NOT EXISTS (SELECT 1 FROM agent.skill_uploads AS u WHERE u.digest = b.digest)
+    AND NOT EXISTS (SELECT 1 FROM agent.conversation_skills AS c
         WHERE c.skills @> jsonb_build_array(jsonb_build_object('digest', b.digest)))`
 
 func (s pgSkills) Sweep(ctx context.Context, uploads, bundles time.Time, drop func(context.Context, string) error) ([]string, error) {
-	if _, err := s.db.Exec(ctx, `DELETE FROM agent_skill_uploads WHERE uploaded_at < @before`,
+	if _, err := s.db.Exec(ctx, `DELETE FROM agent.skill_uploads WHERE uploaded_at < @before`,
 		pgx.StrictNamedArgs{"before": uploads}); err != nil {
 		return nil, fmt.Errorf("delete old agent skill uploads: %w", err)
 	}
-	return sweepBundles(ctx, s.db, "agent_skill_bundles", bundleUnnamed, bundles, drop)
+	return sweepBundles(ctx, s.db, "agent.skill_bundles", bundleUnnamed, bundles, drop)
 }
 
 func (s pgSkills) FixSkills(ctx context.Context, conversation, agent uuid.UUID, refs []api.Skill, plugins []FixedPlugin,
@@ -484,7 +482,7 @@ func (s pgSkills) FixSkills(ctx context.Context, conversation, agent uuid.UUID, 
 		for i := range plugins {
 			digests = append(digests, plugins[i].Digest)
 		}
-		rows, err := tx.Query(ctx, `SELECT digest FROM agent_skill_bundles WHERE digest = ANY(@digests) FOR KEY SHARE`,
+		rows, err := tx.Query(ctx, `SELECT digest FROM agent.skill_bundles WHERE digest = ANY(@digests) FOR KEY SHARE`,
 			pgx.StrictNamedArgs{"digests": digests})
 		if err != nil {
 			return fmt.Errorf("share the skills' bundles: %w", err)
@@ -493,7 +491,7 @@ func (s pgSkills) FixSkills(ctx context.Context, conversation, agent uuid.UUID, 
 		if err != nil {
 			return fmt.Errorf("read the skills' bundles: %w", err)
 		}
-		rows, err = tx.Query(ctx, `SELECT digest FROM agent_plugin_bundles WHERE digest = ANY(@digests) FOR KEY SHARE`,
+		rows, err = tx.Query(ctx, `SELECT digest FROM agent.plugin_bundles WHERE digest = ANY(@digests) FOR KEY SHARE`,
 			pgx.StrictNamedArgs{"digests": digests})
 		if err != nil {
 			return fmt.Errorf("share the plugins' bundles: %w", err)
@@ -523,9 +521,9 @@ func (s pgSkills) FixSkills(ctx context.Context, conversation, agent uuid.UUID, 
 			return fmt.Errorf("encode the plugins: %w", err)
 		}
 		// A no-op update returns the row a concurrent first turn committed.
-		return tx.QueryRow(ctx, `INSERT INTO agent_conversation_skills (conversation_id, agent_id, skills, plugins)
+		return tx.QueryRow(ctx, `INSERT INTO agent.conversation_skills (conversation_id, agent_id, skills, plugins)
 VALUES (@conversation, @agent, @skills, @plugins)
-ON CONFLICT (conversation_id, agent_id) DO UPDATE SET skills = agent_conversation_skills.skills
+ON CONFLICT (conversation_id, agent_id) DO UPDATE SET skills = conversation_skills.skills
 RETURNING skills, plugins`,
 			pgx.StrictNamedArgs{"conversation": conversation, "agent": agent, "skills": sb, "plugins": pb}).
 			Scan(&got.Skills, &got.Plugins)
@@ -537,7 +535,7 @@ RETURNING skills, plugins`,
 }
 
 func (s pgSkills) ConversationSkills(ctx context.Context, conversation uuid.UUID) ([]FixedSkills, error) {
-	rows, err := s.db.Query(ctx, `SELECT agent_id, skills, plugins FROM agent_conversation_skills
+	rows, err := s.db.Query(ctx, `SELECT agent_id, skills, plugins FROM agent.conversation_skills
 WHERE conversation_id = @conversation ORDER BY agent_id`, pgx.StrictNamedArgs{"conversation": conversation})
 	if err != nil {
 		return nil, fmt.Errorf("select the conversation's skills: %w", err)

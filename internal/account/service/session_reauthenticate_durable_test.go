@@ -2,7 +2,6 @@ package service_test
 
 import (
 	"context"
-	"net/netip"
 	"testing"
 	"time"
 	"uuid"
@@ -54,7 +53,7 @@ func (e *reauthEnv) account(t *testing.T, addr contact.Address) uuid.UUID {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = e.credentials.SignUp(context.Background(), a, domain.NewCredentials(a.ID(), domain.NewIdentity(uuid.NewV7(), addr, now), now), uuid.Nil()); err != nil {
+	if err = e.credentials.SignUp(context.Background(), a, domain.NewCredentials(a.ID(), domain.NewIdentity(uuid.NewV7(), addr, now)), uuid.Nil()); err != nil {
 		t.Fatal(err)
 	}
 	return a.ID()
@@ -67,7 +66,7 @@ func (e *reauthEnv) challenge(t *testing.T, to string, purpose domain.Purpose, o
 	id := uuid.NewV7()
 	dest := email(t, to)
 	hash := testCodes.Hash(dest, testCodes.For(id))
-	c := domain.NewChallenge(id, purpose, dest, owner, netip.MustParseAddr("127.0.0.1"), hash, e.clock.Now())
+	c := domain.NewChallenge(id, purpose, dest, owner, hash, e.clock.Now())
 	if _, err := e.challenges.Create(context.Background(), c, uuid.Nil()); err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +90,7 @@ func (e *reauthEnv) reauth(t *testing.T, in service.ReauthenticateRun) service.R
 func (e *reauthEnv) identities(t *testing.T) int {
 	t.Helper()
 	var n int
-	if err := e.db.QueryRow(context.Background(), `SELECT count(*) FROM identities`).Scan(&n); err != nil {
+	if err := e.db.QueryRow(context.Background(), `SELECT count(*) FROM account.identities`).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	return n

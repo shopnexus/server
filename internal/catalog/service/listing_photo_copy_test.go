@@ -167,7 +167,7 @@ func TestCopyPhotosRetriedStepSavesOnce(t *testing.T) {
 		t.Fatalf("%+v %v", copies, err)
 	}
 	var n int
-	if err = e.db.QueryRow(ctx, `SELECT count(*) FROM uploads WHERE owner_id = @seller AND origin = 'listing'`,
+	if err = e.db.QueryRow(ctx, `SELECT count(*) FROM media.uploads WHERE owner_id = @seller AND origin = 'listing'`,
 		pgx.StrictNamedArgs{"seller": seller}).Scan(&n); err != nil || n != 2 {
 		t.Fatalf("%d copies stored, want 2: %v", n, err)
 	}

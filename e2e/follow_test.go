@@ -76,10 +76,10 @@ func TestFollowRefusals(t *testing.T) {
 	seller, _ := newAccount(t)
 	full, _ := newAccount(t)
 	if _, err := db.Exec(context.Background(), `WITH made AS (
-    INSERT INTO accounts (id, display_name, status, write_id, created_at, updated_at)
+    INSERT INTO account.accounts (id, display_name, status, write_id, created_at, updated_at)
     SELECT gen_random_uuid(), 'Linh', 'active', gen_random_uuid(), now(), now() FROM generate_series(1, 1000)
     RETURNING id)
-INSERT INTO account_follows (id, follower_id, followed_id, created_at)
+INSERT INTO account.follows (id, follower_id, followed_id, created_at)
 SELECT gen_random_uuid(), @follower, id, now() FROM made`, pgx.StrictNamedArgs{"follower": full.Account.ID}); err != nil {
 		t.Fatal(err)
 	}

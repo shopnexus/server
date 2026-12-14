@@ -33,17 +33,17 @@ func (s pgEvents) Add(ctx context.Context, c, code string, ev carrier.Event) (bo
 	b := &pgx.Batch{}
 	postgres.QueueLock(b, "shipment_events", c, code)
 	var added bool
-	b.Queue(`INSERT INTO shipment_events (carrier, tracking_code, `+eventColumns+`, received_at)
+	b.Queue(`INSERT INTO shipping.shipment_events (carrier, tracking_code, `+eventColumns+`)
 SELECT @carrier, @code, @at, @kind, @step, @status, @reason, @reason_code, @warehouse, @shipper_name, @shipper_phone,
-       @proof_url, @amount, now()
+       @proof_url, @amount
 WHERE NOT EXISTS (
-    SELECT 1 FROM shipment_events AS e
+    SELECT 1 FROM shipping.shipment_events AS e
     WHERE e.carrier = @carrier AND e.tracking_code = @code AND e.kind = @kind AND e.step IS NOT DISTINCT FROM @step
       AND e.carrier_status = @status AND e.amount = @amount
       AND (
           e.at BETWEEN @from AND @to
           OR e.id = (
-              SELECT n.id FROM shipment_events AS n
+              SELECT n.id FROM shipping.shipment_events AS n
               WHERE n.carrier = @carrier AND n.tracking_code = @code AND n.kind = @kind
               ORDER BY n.at DESC, n.id DESC LIMIT 1
           )
@@ -64,7 +64,7 @@ WHERE NOT EXISTS (
 }
 
 func (s pgEvents) List(ctx context.Context, c, code string, stepsOnly bool) ([]carrier.Event, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+eventColumns+` FROM shipment_events
+	rows, err := s.db.Query(ctx, `SELECT `+eventColumns+` FROM shipping.shipment_events
 WHERE carrier = @carrier AND tracking_code = @code AND (kind = 'step' OR NOT @steps)
 ORDER BY at DESC, id DESC`, pgx.StrictNamedArgs{"carrier": c, "code": code, "steps": stepsOnly})
 	if err != nil {

@@ -30,9 +30,9 @@ func chat(t *testing.T, db *pgxpool.Pool, person uuid.UUID) uuid.UUID {
 	t.Helper()
 	id := uuid.NewV7()
 	for _, q := range []string{
-		`INSERT INTO conversations (id, account_a, account_b, kind, created_at)
+		`INSERT INTO chat.conversations (id, account_a, account_b, kind, created_at)
 VALUES (@id, LEAST(@p::uuid, @s::uuid), GREATEST(@p::uuid, @s::uuid), 'support', now())`,
-		`INSERT INTO conversation_members (conversation_id, account_id) VALUES (@id, @p), (@id, @s)`,
+		`INSERT INTO chat.conversation_members (conversation_id, account_id) VALUES (@id, @p), (@id, @s)`,
 	} {
 		if _, err := db.Exec(context.Background(), q, pgx.StrictNamedArgs{"id": id, "p": person, "s": accountdomain.ShopNexusID}); err != nil {
 			t.Fatal(err)
@@ -45,7 +45,7 @@ VALUES (@id, LEAST(@p::uuid, @s::uuid), GREATEST(@p::uuid, @s::uuid), 'support',
 func message(t *testing.T, db *pgxpool.Pool, conversation, sender uuid.UUID) uuid.UUID {
 	t.Helper()
 	id := uuid.NewV7()
-	if _, err := db.Exec(context.Background(), `INSERT INTO messages (id, conversation_id, sender_id, body, photos, status, created_at)
+	if _, err := db.Exec(context.Background(), `INSERT INTO chat.messages (id, conversation_id, sender_id, body, photos, status, created_at)
 VALUES (@id, @c, @s, 'x', '[]', 'sent', now())`, pgx.StrictNamedArgs{"id": id, "c": conversation, "s": sender}); err != nil {
 		t.Fatal(err)
 	}
@@ -62,10 +62,10 @@ func shippedOrder(t *testing.T, db *pgxpool.Pool, buyer uuid.UUID) uuid.UUID {
 		"conversation": chattest.Pair(t, db, buyer, seller),
 	}
 	for _, q := range []string{
-		`INSERT INTO deals (id, conversation_id, listing_id, buyer_id, seller_id, status, listed_price, write_id, created_at,
+		`INSERT INTO deal.deals (id, conversation_id, listing_id, buyer_id, seller_id, status, listed_price, write_id, created_at,
     updated_at)
 VALUES (@deal, @conversation, @listing, @buyer, @seller, 'negotiating', 1500000, @deal, now(), now())`,
-		`INSERT INTO orders (id, deal_id, listing_id, buyer_id, seller_id, status, price, recipient_name, recipient_phone,
+		`INSERT INTO deal.orders (id, deal_id, listing_id, buyer_id, seller_id, status, price, recipient_name, recipient_phone,
     recipient_street, recipient_commune, recipient_kind, shipment_mode, carrier, tracking_code, shipment_status, requested_at, shipped_at)
 VALUES (@order, @deal, @listing, @buyer, @seller, 'shipped', 1500000, 'Hân', '+84912345678', '1 Lê Lợi', '00004', 'home',
     'manual', 'ghtk', 'S1.A1', 'in_transit', now(), now())`,
@@ -82,7 +82,7 @@ func member(t *testing.T, db *pgxpool.Pool, name string) uuid.UUID {
 	t.Helper()
 	id := uuid.NewV7()
 	if _, err := db.Exec(context.Background(), `
-INSERT INTO console_members (id, email, display_name, console_role, status, password_hash, must_change_password,
+INSERT INTO console.members (id, email, display_name, console_role, status, password_hash, must_change_password,
                            credentials_version, totp_last_step, created_at, updated_at, write_id)
 VALUES (@id, @email, @name, 'moderator', 'active', 'x', false, 1, 0, @at, @at, @id)`,
 		pgx.StrictNamedArgs{"id": id, "email": id.String() + "@console.test", "name": name, "at": at}); err != nil {
@@ -95,7 +95,7 @@ func ticket(t *testing.T, db *pgxpool.Pool, person uuid.UUID, kind domain.Kind, 
 	t.Helper()
 	var seller *uuid.UUID
 	if order != nil {
-		if err := db.QueryRow(context.Background(), `SELECT seller_id FROM orders WHERE id = @id`,
+		if err := db.QueryRow(context.Background(), `SELECT seller_id FROM deal.orders WHERE id = @id`,
 			pgx.StrictNamedArgs{"id": *order}).Scan(&seller); err != nil {
 			t.Fatal(err)
 		}
@@ -208,7 +208,8 @@ func TestResolveWritesTheAudit(t *testing.T) {
 	person, lan := accounttest.New(t, db), member(t, db, "Lan")
 	tk := open(t, s, ticket(t, db, person, domain.KindOther, nil, ""))
 	got, err := s.Resolve(ctx, tk.ID, uuid.NewV7(), actor(lan), at)
-	if err != nil || got.Status != domain.StatusResolved || got.ResolvedBy == nil || *got.ResolvedBy != lan {
+	if err != nil || got.Status != domain.StatusResolved || len(got.Events) == 0 ||
+		got.Events[len(got.Events)-1].MemberID == nil || *got.Events[len(got.Events)-1].MemberID != lan {
 		t.Fatalf("%+v %v", got, err)
 	}
 	// A retry answers the ticket as it is and writes nothing more.
@@ -226,7 +227,7 @@ func TestResolveWritesTheAudit(t *testing.T) {
 		t.Fatalf("no ticket: %v", err)
 	}
 	var n int
-	if err = db.QueryRow(ctx, `SELECT count(*) FROM console_actions WHERE target_kind = 'ticket' AND target_id = @id
+	if err = db.QueryRow(ctx, `SELECT count(*) FROM platform.console_actions WHERE target_kind = 'ticket' AND target_id = @id
 AND action_kind IN ('ticket.resolve', 'ticket.reopen')`, pgx.StrictNamedArgs{"id": tk.ID}).Scan(&n); err != nil || n != 2 {
 		t.Fatalf("audit rows %d, %v", n, err)
 	}

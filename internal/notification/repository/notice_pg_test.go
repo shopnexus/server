@@ -147,11 +147,11 @@ func TestTokens(t *testing.T) {
 	me := accounttest.New(t, db)
 	session := uuid.NewV7()
 	for _, tok := range []string{"a", "b"} {
-		if err := s.PutToken(ctx, session, me, tok, now); err != nil {
+		if err := s.PutToken(ctx, session, me, tok); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := s.PutToken(ctx, uuid.NewV7(), me, "c", now); err != nil {
+	if err := s.PutToken(ctx, uuid.NewV7(), me, "c"); err != nil {
 		t.Fatal(err)
 	}
 	got, err := s.Tokens(ctx, me)
@@ -175,10 +175,10 @@ func TestTokenMovesToTheNewSession(t *testing.T) {
 	ctx := context.Background()
 	s := repository.NewNotices(db)
 	first, second := accounttest.New(t, db), accounttest.New(t, db)
-	if err := s.PutToken(ctx, uuid.NewV7(), first, "phone", now); err != nil {
+	if err := s.PutToken(ctx, uuid.NewV7(), first, "phone"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.PutToken(ctx, uuid.NewV7(), second, "phone", now.Add(time.Minute)); err != nil {
+	if err := s.PutToken(ctx, uuid.NewV7(), second, "phone"); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := s.Tokens(ctx, first); err != nil || len(got) != 0 {
@@ -199,7 +199,7 @@ func TestForget(t *testing.T) {
 		if _, _, err := s.Add(ctx, uuid.NewV7(), uuid.NewV7(), notice(to, "", 1, now), now.Add(-domain.Retention)); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.PutToken(ctx, uuid.NewV7(), to, "token-"+to.String(), now); err != nil {
+		if err := s.PutToken(ctx, uuid.NewV7(), to, "token-"+to.String()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -316,8 +316,8 @@ func TestAddLosingTheRaceLogsNoUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err = tx.Exec(ctx, `INSERT INTO notifications (id, account_id, notice_type, collapse_key, params, event_id, created_at, bumped_at)
-VALUES (@id, @account, 'offer', 'deal:1', '{}', @event, @at, @at)`,
+	if _, err = tx.Exec(ctx, `INSERT INTO notification.notifications (id, account_id, notice_type, collapse_key, params, event_id, bumped_at)
+VALUES (@id, @account, 'offer', 'deal:1', '{}', @event, @at)`,
 		pgx.StrictNamedArgs{"id": newer, "account": me, "event": uuid.NewV7(), "at": now.Add(time.Minute)}); err != nil {
 		t.Fatal(err)
 	}
@@ -351,7 +351,7 @@ WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&waiting)
 		t.Fatalf("Add: %+v, want the newer notice %s, late", got, newer)
 	}
 	var updates int
-	if err = db.QueryRow(ctx, `SELECT count(*) FROM account_updates WHERE account_id = @account`,
+	if err = db.QueryRow(ctx, `SELECT count(*) FROM platform.account_updates WHERE account_id = @account`,
 		pgx.StrictNamedArgs{"account": me}).Scan(&updates); err != nil || updates != 0 {
 		t.Fatalf("updates %d: %v", updates, err)
 	}
@@ -405,12 +405,12 @@ func TestTokenOfADeletedAccount(t *testing.T) {
 	ctx := context.Background()
 	s := repository.NewNotices(db)
 	gone := accounttest.New(t, db)
-	if _, err := db.Exec(ctx, `UPDATE accounts
+	if _, err := db.Exec(ctx, `UPDATE account.accounts
 SET status = 'deleted', deleted_at = now(), display_name = NULL, bio = NULL, avatar_key = NULL WHERE id = @id`,
 		pgx.StrictNamedArgs{"id": gone}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.PutToken(ctx, uuid.NewV7(), gone, "phone", now); !errors.Is(err, accountdomain.ErrSessionRevoked) {
+	if err := s.PutToken(ctx, uuid.NewV7(), gone, "phone"); !errors.Is(err, accountdomain.ErrSessionRevoked) {
 		t.Fatalf("put: %v", err)
 	}
 	if got, err := s.Tokens(ctx, gone); err != nil || len(got) != 0 {

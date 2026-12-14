@@ -241,11 +241,11 @@ func TestPostListingRefusals(t *testing.T) {
 	full, _ := newAccount(t)
 	first := postListing(t, full.AccessToken, nil)
 	if _, err := db.Exec(context.Background(), `
-INSERT INTO listings (id, seller_id, title, price, description, category_code, condition, allow_offers, commune_code,
+INSERT INTO catalog.listings (id, seller_id, title, price, description, category_code, condition, allow_offers, commune_code,
                       photos, specs, status, rejection, write_id, created_at, updated_at, lat, lng, code)
 SELECT gen_random_uuid(), seller_id, title, price, description, category_code, condition, allow_offers, commune_code,
-       photos, specs, 'hidden', rejection, gen_random_uuid(), created_at, updated_at, lat, lng, listing_code(gen_random_uuid(), 0)
-FROM listings, generate_series(1, 19) n WHERE id = @id`, pgx.StrictNamedArgs{"id": first.ID}); err != nil {
+       photos, specs, 'hidden', rejection, gen_random_uuid(), created_at, updated_at, lat, lng, catalog.listing_code(gen_random_uuid(), 0)
+FROM catalog.listings, generate_series(1, 19) n WHERE id = @id`, pgx.StrictNamedArgs{"id": first.ID}); err != nil {
 		t.Fatal(err)
 	}
 	check(t, "at the cap", post(draftWith(upload(t, full.AccessToken, photo)), bearer(full.AccessToken)),
@@ -378,7 +378,7 @@ func TestListingSpecKeys(t *testing.T) {
 		}
 		var stored string
 		if err := db.QueryRow(context.Background(), `SELECT string_agg(coalesce(e ->> 'key', '-') || '=' || (e ->> 'label'), ',' ORDER BY i)
-FROM listings, jsonb_array_elements(specs) WITH ORDINALITY AS s (e, i) WHERE id = @id`, pgx.StrictNamedArgs{"id": posted.ID}).Scan(&stored); err != nil ||
+FROM catalog.listings, jsonb_array_elements(specs) WITH ORDINALITY AS s (e, i) WHERE id = @id`, pgx.StrictNamedArgs{"id": posted.ID}).Scan(&stored); err != nil ||
 			stored != "brand=Hãng,vehicle_type=Loại xe,frame_size=Cỡ khung,-=Phanh" {
 			t.Errorf("%s: stored %s %v", name, stored, err)
 		}

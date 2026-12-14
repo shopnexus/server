@@ -25,16 +25,16 @@ func NewViews(db *pgxpool.Pool) Views { return pgViews{db} }
 // and then find it so.
 const recordView = `
 WITH mark AS (
-    INSERT INTO listing_view_marks (listing_id, viewer_id, viewed_on)
+    INSERT INTO discovery.listing_view_marks (listing_id, viewer_id, viewed_on)
     SELECT l.id, a.id, @day::date
-    FROM listings l
-    JOIN accounts a ON a.id = @viewer AND a.status <> 'deleted'
+    FROM catalog.listing_refs l
+    JOIN account.public_accounts a ON a.id = @viewer AND a.status <> 'deleted'
     WHERE l.id = @listing AND l.seller_id <> a.id AND l.status = ANY(@public)
     ON CONFLICT (listing_id, viewer_id) DO UPDATE SET viewed_on = excluded.viewed_on
     WHERE listing_view_marks.viewed_on < excluded.viewed_on
     RETURNING listing_id
 )
-INSERT INTO listing_view_days (listing_id, viewed_on, view_count)
+INSERT INTO discovery.listing_view_days (listing_id, viewed_on, view_count)
 SELECT listing_id, @day::date, 1 FROM mark
 ON CONFLICT (listing_id, viewed_on) DO UPDATE SET view_count = listing_view_days.view_count + 1`
 
@@ -57,7 +57,7 @@ func (s pgViews) Record(ctx context.Context, listing, viewer uuid.UUID, day time
 
 func (s pgViews) Counts(ctx context.Context, ids []uuid.UUID, from time.Time) (map[uuid.UUID]Counts, error) {
 	rows, err := s.db.Query(ctx, `SELECT listing_id, sum(view_count)::int, coalesce(sum(view_count) FILTER (WHERE viewed_on >= @from::date), 0)::int
-FROM listing_view_days WHERE listing_id = ANY(@ids) GROUP BY listing_id`, pgx.StrictNamedArgs{"ids": ids, "from": from})
+FROM discovery.listing_view_days WHERE listing_id = ANY(@ids) GROUP BY listing_id`, pgx.StrictNamedArgs{"ids": ids, "from": from})
 	if err != nil {
 		return nil, fmt.Errorf("count views: %w", err)
 	}
@@ -65,7 +65,7 @@ FROM listing_view_days WHERE listing_id = ANY(@ids) GROUP BY listing_id`, pgx.St
 }
 
 func (s pgViews) Recent(ctx context.Context, viewer uuid.UUID, from time.Time, limit int) ([]domain.ViewMark, error) {
-	rows, err := s.db.Query(ctx, `SELECT listing_id, viewed_on FROM listing_view_marks
+	rows, err := s.db.Query(ctx, `SELECT listing_id, viewed_on FROM discovery.listing_view_marks
 WHERE viewer_id = @viewer AND viewed_on >= @from::date ORDER BY viewed_on DESC, listing_id DESC LIMIT @limit`,
 		pgx.StrictNamedArgs{"viewer": viewer, "from": from, "limit": limit})
 	if err != nil {
@@ -84,7 +84,7 @@ WHERE viewer_id = @viewer AND viewed_on >= @from::date ORDER BY viewed_on DESC, 
 func (s pgViews) Clear(ctx context.Context, viewer uuid.UUID) error {
 	b := &pgx.Batch{}
 	postgres.QueueLock(b, "views", viewer)
-	b.Queue(`DELETE FROM listing_view_marks WHERE viewer_id = @viewer`, pgx.StrictNamedArgs{"viewer": viewer})
+	b.Queue(`DELETE FROM discovery.listing_view_marks WHERE viewer_id = @viewer`, pgx.StrictNamedArgs{"viewer": viewer})
 	if err := s.db.SendBatch(ctx, b).Close(); err != nil {
 		return fmt.Errorf("clear views: %w", err)
 	}

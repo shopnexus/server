@@ -21,7 +21,7 @@ type pgSettings struct{ db *pgxpool.Pool }
 func NewSettings(db *pgxpool.Pool) Settings { return pgSettings{db} }
 
 func (s pgSettings) Tags(ctx context.Context) ([]Tag, error) {
-	rows, err := s.db.Query(ctx, `SELECT tag_name, tag_kind, sort_order FROM ai_tags ORDER BY sort_order`)
+	rows, err := s.db.Query(ctx, `SELECT tag_name, tag_kind, sort_order FROM agent.ai_tags ORDER BY sort_order`)
 	if err != nil {
 		return nil, fmt.Errorf("select ai tags: %w", err)
 	}
@@ -39,8 +39,8 @@ func (s pgSettings) Tags(ctx context.Context) ([]Tag, error) {
 }
 
 func (s pgSettings) ModelTags(ctx context.Context) (map[domain.ModelRef][]string, error) {
-	rows, err := s.db.Query(ctx, `SELECT m.provider, m.model_id, m.tag_name FROM ai_model_tags AS m
-JOIN ai_tags AS t ON t.tag_name = m.tag_name ORDER BY m.provider, m.model_id, t.sort_order`)
+	rows, err := s.db.Query(ctx, `SELECT m.provider, m.model_id, m.tag_name FROM agent.ai_model_tags AS m
+JOIN agent.ai_tags AS t ON t.tag_name = m.tag_name ORDER BY m.provider, m.model_id, t.sort_order`)
 	if err != nil {
 		return nil, fmt.Errorf("select model tags: %w", err)
 	}
@@ -66,8 +66,8 @@ func (s pgSettings) SetModelTags(ctx context.Context, model domain.ModelRef, tag
 	// Two sets of one model take turns, else each delete misses the other's
 	// insert and the model ends with both lists.
 	postgres.QueueLock(b, "model_tags", model.String())
-	b.Queue(`DELETE FROM ai_model_tags WHERE provider = @provider AND model_id = @model`, args).Fn = postgres.ExecAs("delete model tags", nil)
-	b.Queue(`INSERT INTO ai_model_tags (provider, model_id, tag_name) SELECT @provider, @model, unnest(@tags::text[])
+	b.Queue(`DELETE FROM agent.ai_model_tags WHERE provider = @provider AND model_id = @model`, args).Fn = postgres.ExecAs("delete model tags", nil)
+	b.Queue(`INSERT INTO agent.ai_model_tags (provider, model_id, tag_name) SELECT @provider, @model, unnest(@tags::text[])
 ON CONFLICT DO NOTHING`, pgx.StrictNamedArgs{"provider": model.Provider, "model": model.Model, "tags": tags}).Fn = func(br pgx.BatchResults) error {
 		_, err := br.Exec()
 		if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23503" {
@@ -91,7 +91,7 @@ ON CONFLICT DO NOTHING`, pgx.StrictNamedArgs{"provider": model.Provider, "model"
 func (s pgSettings) Prices(ctx context.Context) ([]Price, error) {
 	rows, err := s.db.Query(ctx, `SELECT provider, model_id, input_usd_per_token::float8, output_usd_per_token::float8,
     cache_read_usd_per_token::float8, cache_write_usd_per_token::float8, updated_by, updated_at
-FROM ai_model_prices ORDER BY provider, model_id`)
+FROM agent.ai_model_prices ORDER BY provider, model_id`)
 	if err != nil {
 		return nil, fmt.Errorf("select model prices: %w", err)
 	}
@@ -111,7 +111,7 @@ FROM ai_model_prices ORDER BY provider, model_id`)
 
 func (s pgSettings) SetPrice(ctx context.Context, p Price, e audit.Entry) error {
 	b := &pgx.Batch{}
-	b.Queue(`INSERT INTO ai_model_prices (provider, model_id, input_usd_per_token, output_usd_per_token,
+	b.Queue(`INSERT INTO agent.ai_model_prices (provider, model_id, input_usd_per_token, output_usd_per_token,
     cache_read_usd_per_token, cache_write_usd_per_token, updated_by, updated_at)
 VALUES (@provider, @model, @input, @output, @cache_read, @cache_write, @by, @at)
 ON CONFLICT (provider, model_id) DO UPDATE SET input_usd_per_token = EXCLUDED.input_usd_per_token,
@@ -138,8 +138,8 @@ const selectAgents = `SELECT a.id, a.agent_kind, a.display_name, a.slug, a.icon,
     a.runtime, a.monthly_budget_usd::float8, a.enabled, a.updated_by, a.updated_at, a.write_id,
     COALESCE((SELECT jsonb_agg(jsonb_build_object('name', c.caller_name, 'requests_per_min', c.requests_per_min,
         'tokens_per_min', c.tokens_per_min) ORDER BY c.caller_name)
-        FROM ai_agent_callers AS c WHERE c.agent_id = a.id), '[]')
-FROM ai_agents AS a JOIN ai_agent_versions AS v ON v.agent_id = a.id AND v.version_no = a.instructions_version`
+        FROM agent.ai_agent_callers AS c WHERE c.agent_id = a.id), '[]')
+FROM agent.ai_agents AS a JOIN agent.ai_agent_versions AS v ON v.agent_id = a.id AND v.version_no = a.instructions_version`
 
 func scanAgent(r pgx.CollectableRow) (Agent, error) {
 	var a Agent
@@ -221,7 +221,7 @@ func taken(what string) func(pgx.BatchResults) error {
 // queueVersion queues the insert of a's instructions as its version; a
 // version that exists fails the batch.
 func queueVersion(b *pgx.Batch, a Agent) {
-	b.Queue(`INSERT INTO ai_agent_versions (agent_id, version_no, instructions, created_by, created_at)
+	b.Queue(`INSERT INTO agent.ai_agent_versions (agent_id, version_no, instructions, created_by, created_at)
 VALUES (@id, @version, @instructions, @by, @at)`, pgx.StrictNamedArgs{
 		"id": a.ID, "version": a.InstructionsVersion, "instructions": a.Instructions, "by": a.UpdatedBy, "at": a.UpdatedAt,
 	}).Fn = postgres.ExecAs("insert agent version", nil)
@@ -229,12 +229,12 @@ VALUES (@id, @version, @instructions, @by, @at)`, pgx.StrictNamedArgs{
 
 func (s pgSettings) CreateAgent(ctx context.Context, a Agent, e audit.Entry) error {
 	b := &pgx.Batch{}
-	b.Queue(`INSERT INTO ai_agents (id, agent_kind, display_name, slug, icon, purpose, required_tags, model_provider,
+	b.Queue(`INSERT INTO agent.ai_agents (id, agent_kind, display_name, slug, icon, purpose, required_tags, model_provider,
     model_id, fallbacks, extra_body, instructions_version, capabilities, limits, runtime, monthly_budget_usd, enabled,
     updated_by, updated_at, write_id)
 VALUES (@id, @kind, @name, @slug, @icon, @purpose, @required, @provider, @model, @fallbacks, @extra, @version, @capabilities,
     @limits, @runtime, @budget, @enabled, @by, @at, @write_id)`, agentArgs(a)).Fn = taken("insert ai agent")
-	b.Queue(`INSERT INTO ai_agent_callers (caller_name, agent_id, requests_per_min, tokens_per_min)
+	b.Queue(`INSERT INTO agent.ai_agent_callers (caller_name, agent_id, requests_per_min, tokens_per_min)
 SELECT c.name, @id, c.requests_per_min, c.tokens_per_min
 FROM jsonb_to_recordset(@callers::jsonb) AS c(name text, requests_per_min int, tokens_per_min int)`,
 		pgx.StrictNamedArgs{"id": a.ID, "callers": callersOf(a)}).Fn = taken("insert agent callers")
@@ -264,7 +264,7 @@ func (s pgSettings) SaveAgent(ctx context.Context, a Agent, readWriteID uuid.UUI
 	args["read_write_id"] = readWriteID
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		b := &pgx.Batch{}
-		b.Queue(`UPDATE ai_agents SET display_name = @name, icon = @icon, purpose = @purpose,
+		b.Queue(`UPDATE agent.ai_agents SET display_name = @name, icon = @icon, purpose = @purpose,
     required_tags = @required, model_provider = @provider, model_id = @model, fallbacks = @fallbacks,
     extra_body = @extra, instructions_version = @version, capabilities = @capabilities, limits = @limits,
     runtime = @runtime, monthly_budget_usd = @budget, enabled = @enabled, updated_by = @by, updated_at = @at, write_id = @write_id
@@ -281,7 +281,7 @@ WHERE id = @id AND (write_id = @read_write_id OR write_id = @write_id)`, args).F
 			}
 			return nil
 		}
-		b.Queue(`UPDATE ai_agent_callers AS a SET requests_per_min = c.requests_per_min, tokens_per_min = c.tokens_per_min
+		b.Queue(`UPDATE agent.ai_agent_callers AS a SET requests_per_min = c.requests_per_min, tokens_per_min = c.tokens_per_min
 FROM jsonb_to_recordset(@callers::jsonb) AS c(name text, requests_per_min int, tokens_per_min int)
 WHERE a.caller_name = c.name AND a.agent_id = @id`, pgx.StrictNamedArgs{"id": a.ID, "callers": callersOf(a)}).Fn = postgres.ExecAs("update agent callers", nil)
 		if newVersion {
@@ -297,7 +297,7 @@ WHERE a.caller_name = c.name AND a.agent_id = @id`, pgx.StrictNamedArgs{"id": a.
 }
 
 func (s pgSettings) Versions(ctx context.Context, id uuid.UUID) ([]Version, error) {
-	rows, err := s.db.Query(ctx, `SELECT version_no, instructions, created_by, created_at FROM ai_agent_versions
+	rows, err := s.db.Query(ctx, `SELECT version_no, instructions, created_by, created_at FROM agent.ai_agent_versions
 WHERE agent_id = @id ORDER BY version_no DESC`, pgx.StrictNamedArgs{"id": id})
 	if err != nil {
 		return nil, fmt.Errorf("select agent versions: %w", err)

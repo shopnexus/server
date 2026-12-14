@@ -146,7 +146,7 @@ func (s ListingEmbed) Refresh(ctx restate.ObjectContext) error {
 			if embedErr != nil {
 				return false, fmt.Errorf("embed text: %w", embedErr)
 			}
-			return false, s.Vectors.PutText(rc, id, s.TextVersion, p.TextHash, vs[0], at)
+			return false, s.Vectors.PutText(rc, id, s.TextVersion, p.TextHash, vs[0])
 		})
 		if runErr != nil {
 			return fmt.Errorf("text vector: %w", runErr)
@@ -180,7 +180,7 @@ func (s ListingEmbed) Refresh(ctx restate.ObjectContext) error {
 			if embedErr != nil {
 				return fmt.Errorf("embed photo: %w", embedErr)
 			}
-			return s.Vectors.PutPhoto(rc, id, key, s.ImageVersion, vs[0], at)
+			return s.Vectors.PutPhoto(rc, id, key, s.ImageVersion, vs[0])
 		}); err != nil {
 			return fmt.Errorf("photo vector %s: %w", key, err)
 		}

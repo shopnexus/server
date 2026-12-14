@@ -139,7 +139,7 @@ func TestLoginCountsConcurrentFailures(t *testing.T) {
 	close(start)
 	wg.Wait()
 	var failures int
-	if err := e.db.QueryRow(context.Background(), `SELECT failures FROM console_login_locks`).Scan(&failures); err != nil || failures != 4 {
+	if err := e.db.QueryRow(context.Background(), `SELECT failures FROM console.login_locks`).Scan(&failures); err != nil || failures != 4 {
 		t.Fatalf("failures %d, want 4: %v", failures, err)
 	}
 }

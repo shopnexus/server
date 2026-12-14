@@ -22,7 +22,7 @@ func (s pgQuotas) Get(ctx context.Context, key string) (domain.Quota, error) {
 		sentAt  []time.Time
 		writeID uuid.UUID
 	)
-	err := s.db.QueryRow(ctx, `SELECT sent_at, write_id FROM otp_quotas WHERE subject = @subject`, pgx.StrictNamedArgs{"subject": key}).Scan(&sentAt, &writeID)
+	err := s.db.QueryRow(ctx, `SELECT sent_at, write_id FROM account.otp_quotas WHERE subject = @subject`, pgx.StrictNamedArgs{"subject": key}).Scan(&sentAt, &writeID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.NewQuota(key), nil
 	}
@@ -36,7 +36,7 @@ func (s pgQuotas) Get(ctx context.Context, key string) (domain.Quota, error) {
 // never saved carries the zero UUID, which no row holds, so two first saves
 // of one key conflict.
 const saveQuota = `
-INSERT INTO otp_quotas (subject, sent_at, write_id) VALUES (@subject, @sent_at, @write_id)
+INSERT INTO account.otp_quotas (subject, sent_at, write_id) VALUES (@subject, @sent_at, @write_id)
 ON CONFLICT (subject) DO UPDATE SET sent_at = EXCLUDED.sent_at, write_id = EXCLUDED.write_id
 WHERE otp_quotas.write_id = @read_write_id OR otp_quotas.write_id = @write_id`
 

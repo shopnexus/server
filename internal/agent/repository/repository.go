@@ -68,7 +68,6 @@ type Conversation struct {
 	SubjectID      *uuid.UUID
 	Title          string
 	CreatedAt      time.Time
-	UpdatedAt      time.Time
 	LastActivityAt time.Time
 	// RequestKey is the creator's Idempotency-Key, kept for a conversation
 	// without a subject.
@@ -217,8 +216,6 @@ type ApprovalFilter struct {
 type Call struct {
 	TurnID    uuid.UUID
 	Operation string
-	Method    string
-	Path      string
 	Status    int
 	TookMS    int64
 	At        time.Time
@@ -248,7 +245,7 @@ type Conversations interface {
 	Conversations(ctx context.Context, member uuid.UUID, f ConversationFilter, limit int) ([]Conversation, error)
 	// Conversation reads one; ErrNotFound when there is none.
 	Conversation(ctx context.Context, id uuid.UUID) (Conversation, error)
-	RenameConversation(ctx context.Context, id uuid.UUID, title string, at time.Time) (Conversation, error)
+	RenameConversation(ctx context.Context, id uuid.UUID, title string) (Conversation, error)
 	// DeleteConversation deletes one with what it holds; ErrBusy while a
 	// turn runs.
 	DeleteConversation(ctx context.Context, id uuid.UUID) error
@@ -334,7 +331,7 @@ type Conversations interface {
 	AgentDays(ctx context.Context, from time.Time) ([]DayCount, error)
 
 	// RecordLimit notes that the rate limit refused a member's message.
-	RecordLimit(ctx context.Context, member uuid.UUID, at time.Time) error
+	RecordLimit(ctx context.Context, at time.Time) error
 	// DeleteLimitsBefore deletes at most limit rate limit notes older than
 	// before.
 	DeleteLimitsBefore(ctx context.Context, before time.Time, limit int) (int, error)
@@ -440,7 +437,6 @@ type Workspace struct {
 	Version        uuid.UUID
 	ConversationID *uuid.UUID
 	ObjectKey      string
-	Bytes          int64
 	SavedAt        time.Time
 }
 

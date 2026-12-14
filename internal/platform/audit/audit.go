@@ -211,7 +211,7 @@ type Entry struct {
 }
 
 const insertActions = `
-INSERT INTO console_actions (id, actor_kind, member_id, actor_name, session_id, ip, action_kind, target_kind, target_id, details, acted_at)
+INSERT INTO platform.console_actions (id, actor_kind, member_id, actor_name, session_id, ip, action_kind, target_kind, target_id, details, acted_at)
 SELECT id, actor_kind, member_id, actor_name, session_id, ip, action_kind, target_kind, target_id, details, acted_at
 FROM unnest(@ids::uuid[], @actor_kinds::text[], @member_ids::uuid[], @actor_names::text[], @session_ids::uuid[],
     @ips::inet[], @action_kinds::text[], @target_kinds::text[], @target_ids::uuid[], @details::jsonb[], @acted_at::timestamptz[])

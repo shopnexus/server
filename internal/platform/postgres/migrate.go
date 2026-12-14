@@ -48,8 +48,8 @@ const migrateLock = 7_301_001
 
 // The tables that record applied expand and contract files.
 const (
-	expandTable   = "schema_migrations"
-	contractTable = "schema_contracts"
+	expandTable   = "public.schema_migrations"
+	contractTable = "public.schema_contracts"
 )
 
 // A statement waits this long for a lock and the file is retried, so a
@@ -204,7 +204,7 @@ func runInTx(ctx context.Context, conn *pgx.Conn, table string, m Migration) err
 func runOutsideTx(ctx context.Context, conn *pgx.Conn, table string, m Migration) error {
 	rows, err := conn.Query(ctx, `SELECT format('%I.%I', n.nspname, c.relname)
 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_namespace n ON n.oid = c.relnamespace
-WHERE NOT i.indisvalid AND n.nspname = current_schema()`)
+WHERE NOT i.indisvalid AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg_toast%'`)
 	if err != nil {
 		return fmt.Errorf("list invalid indexes: %w", err)
 	}

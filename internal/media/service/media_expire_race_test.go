@@ -48,7 +48,7 @@ func TestExpireThatLosesToAnExtensionGoesOn(t *testing.T) {
 	clock := restatetest.NewClock(time.Now())
 	var id uuid.UUID
 	uploads := &racingUploads{Uploads: repository.NewUploads(db), race: func() {
-		if _, err := db.Exec(ctx, `UPDATE uploads SET expires_at = expires_at + interval '1 second', write_id = gen_random_uuid() WHERE id = @id`,
+		if _, err := db.Exec(ctx, `UPDATE media.uploads SET expires_at = expires_at + interval '1 second', write_id = gen_random_uuid() WHERE id = @id`,
 			pgx.StrictNamedArgs{"id": id}); err != nil {
 			t.Error(err)
 		}

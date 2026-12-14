@@ -94,7 +94,7 @@ func (s *Agent) AgentActivity(ctx context.Context, _ authn.ConsoleMember, rng st
 
 // limited notes a refusal of the rate limit, for the guardrails.
 func (s *Agent) limited(ctx context.Context, caller authn.ConsoleMember) {
-	if err := s.d.Conversations.RecordLimit(context.WithoutCancel(ctx), caller.MemberID, s.d.Now().UTC()); err != nil {
+	if err := s.d.Conversations.RecordLimit(context.WithoutCancel(ctx), s.d.Now().UTC()); err != nil {
 		s.d.Log.WarnContext(ctx, "agent: note a rate limit", "member_id", caller.MemberID, "err", err)
 	}
 }

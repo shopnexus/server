@@ -96,7 +96,7 @@ func Empty(tb testing.TB) *pgxpool.Pool {
 // EventKinds lists the kinds of the events about subject, oldest first.
 func EventKinds(tb testing.TB, db *pgxpool.Pool, subject uuid.UUID) []string {
 	tb.Helper()
-	rows, err := db.Query(context.Background(), `SELECT kind FROM events WHERE subject_id = @id ORDER BY id`, pgx.StrictNamedArgs{"id": subject})
+	rows, err := db.Query(context.Background(), `SELECT kind FROM platform.events WHERE subject_id = @id ORDER BY id`, pgx.StrictNamedArgs{"id": subject})
 	if err != nil {
 		tb.Fatal(err)
 	}

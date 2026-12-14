@@ -198,8 +198,8 @@ func importDraft(t *testing.T, token string) (iphone int64, imp chototImport) {
 	// The listings are costly to read, so the wait reads the import's row.
 	testenv.Eventually(t, time.Minute, func() error {
 		var state string
-		if err := db.QueryRow(context.Background(), `SELECT import_state FROM chotot_imports
-WHERE account_id = (SELECT account_id FROM chotot_links WHERE oid = @oid) AND list_id = @list`,
+		if err := db.QueryRow(context.Background(), `SELECT import_state FROM chotot.imports
+WHERE account_id = (SELECT account_id FROM chotot.links WHERE oid = @oid) AND list_id = @list`,
 			pgx.StrictNamedArgs{"oid": oid, "list": iphone}).Scan(&state); err != nil {
 			t.Fatal(err)
 		}
@@ -282,11 +282,11 @@ func TestChototDraftRefusals(t *testing.T) {
 	photos := []string{imp.Draft.Photos[0].UploadID}
 	first := postListing(t, full.AccessToken, nil)
 	if _, err := db.Exec(context.Background(), `
-INSERT INTO listings (id, seller_id, title, price, description, category_code, condition, allow_offers, commune_code,
+INSERT INTO catalog.listings (id, seller_id, title, price, description, category_code, condition, allow_offers, commune_code,
                       photos, specs, status, rejection, write_id, created_at, updated_at, lat, lng, code)
 SELECT gen_random_uuid(), seller_id, title, price, description, category_code, condition, allow_offers, commune_code,
-       photos, specs, 'hidden', rejection, gen_random_uuid(), created_at, updated_at, lat, lng, listing_code(gen_random_uuid(), 0)
-FROM listings, generate_series(1, 19) n WHERE id = @id`, pgx.StrictNamedArgs{"id": first.ID}); err != nil {
+       photos, specs, 'hidden', rejection, gen_random_uuid(), created_at, updated_at, lat, lng, catalog.listing_code(gen_random_uuid(), 0)
+FROM catalog.listings, generate_series(1, 19) n WHERE id = @id`, pgx.StrictNamedArgs{"id": first.ID}); err != nil {
 		t.Fatal(err)
 	}
 	path := "/v1/me/chotot/drafts/" + strconv.FormatInt(iphone, 10) + "/listing"

@@ -85,7 +85,7 @@ func TestSendTimesOut(t *testing.T) {
 	go func() { _, err := bus.dispatch(ctx); done <- err }()
 	testenv.Eventually(t, sendTimeout, func() error {
 		var claimed bool
-		if err := db.QueryRow(ctx, `SELECT coalesce(next_attempt_at > now(), false) FROM events WHERE id = @id FOR UPDATE NOWAIT`,
+		if err := db.QueryRow(ctx, `SELECT coalesce(next_attempt_at > now(), false) FROM platform.events WHERE id = @id FOR UPDATE NOWAIT`,
 			pgx.StrictNamedArgs{"id": e.ID}).Scan(&claimed); err != nil {
 			t.Fatalf("the round holds a lock while it sends: %v", err)
 		}
@@ -103,7 +103,7 @@ func TestSendTimesOut(t *testing.T) {
 		t.Fatal("dispatch hangs on a silent Restate")
 	}
 	var free bool
-	if err := db.QueryRow(ctx, `SELECT next_attempt_at IS NULL FROM events WHERE id = @id`,
+	if err := db.QueryRow(ctx, `SELECT next_attempt_at IS NULL FROM platform.events WHERE id = @id`,
 		pgx.StrictNamedArgs{"id": e.ID}).Scan(&free); err != nil || !free {
 		t.Fatalf("the event stays claimed after the round: %v", err)
 	}
@@ -160,7 +160,7 @@ func TestRefusedEventBacksOff(t *testing.T) {
 		t.Fatal(err)
 	}
 	state := func() (attempts int, waits bool) {
-		if err := db.QueryRow(ctx, `SELECT attempts, next_attempt_at > now() FROM events WHERE id = @id`,
+		if err := db.QueryRow(ctx, `SELECT attempts, next_attempt_at > now() FROM platform.events WHERE id = @id`,
 			pgx.StrictNamedArgs{"id": e.ID}).Scan(&attempts, &waits); err != nil {
 			t.Fatal(err)
 		}
@@ -174,7 +174,7 @@ func TestRefusedEventBacksOff(t *testing.T) {
 	if attempts, waits := state(); attempts != 1 || !waits {
 		t.Fatalf("after a refusal: %d attempts, waiting %v", attempts, waits)
 	}
-	if _, err := db.Exec(ctx, `UPDATE events SET next_attempt_at = now() - interval '1 second'`); err != nil {
+	if _, err := db.Exec(ctx, `UPDATE platform.events SET next_attempt_at = now() - interval '1 second'`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := bus.dispatch(ctx); err != nil {

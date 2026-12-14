@@ -18,7 +18,7 @@ type pgQuickReplies struct{ db *pgxpool.Pool }
 func NewQuickReplies(db *pgxpool.Pool) QuickReplies { return pgQuickReplies{db} }
 
 func (s pgQuickReplies) Get(ctx context.Context, account uuid.UUID) (items []string, saved bool, err error) {
-	err = s.db.QueryRow(ctx, `SELECT items FROM quick_replies WHERE account_id = @account`,
+	err = s.db.QueryRow(ctx, `SELECT items FROM chat.quick_replies WHERE account_id = @account`,
 		pgx.StrictNamedArgs{"account": account}).Scan(&items)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, false, nil
@@ -35,7 +35,7 @@ func (s pgQuickReplies) Get(ctx context.Context, account uuid.UUID) (items []str
 func (s pgQuickReplies) Put(ctx context.Context, account uuid.UUID, items []string) error {
 	b := &pgx.Batch{}
 	postgres.QueueLockLiving(b, account, accountdomain.ErrSessionRevoked)
-	b.Queue(`INSERT INTO quick_replies (account_id, items) VALUES (@account, @items)
+	b.Queue(`INSERT INTO chat.quick_replies (account_id, items) VALUES (@account, @items)
 ON CONFLICT (account_id) DO UPDATE SET items = excluded.items`, pgx.StrictNamedArgs{"account": account, "items": items})
 	// QueueLockLiving's callback aborts, so the batch needs a transaction.
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
@@ -48,7 +48,7 @@ ON CONFLICT (account_id) DO UPDATE SET items = excluded.items`, pgx.StrictNamedA
 }
 
 func (s pgQuickReplies) Delete(ctx context.Context, account uuid.UUID) error {
-	if _, err := s.db.Exec(ctx, `DELETE FROM quick_replies WHERE account_id = @account`,
+	if _, err := s.db.Exec(ctx, `DELETE FROM chat.quick_replies WHERE account_id = @account`,
 		pgx.StrictNamedArgs{"account": account}); err != nil {
 		return fmt.Errorf("delete quick replies: %w", err)
 	}

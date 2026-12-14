@@ -68,7 +68,7 @@ func (s pgMembers) scan(row pgx.CollectableRow) (domain.Member, error) {
 }
 
 const insertMember = `
-INSERT INTO console_members (` + columns + `)
+INSERT INTO console.members (` + columns + `)
 VALUES (@id, @email, @display_name, @console_role, @status, @password_hash, @must_change_password, @credentials_version,
         @totp_secret, @totp_pending_secret, @totp_last_step, @created_at, @updated_at, @write_id)
 ON CONFLICT (id) DO NOTHING`
@@ -112,11 +112,11 @@ func (s pgMembers) Create(ctx context.Context, m domain.Member, entry audit.Entr
 }
 
 func (s pgMembers) Get(ctx context.Context, id uuid.UUID) (domain.Member, error) {
-	return s.one(s.db.Query(ctx, `SELECT `+columns+` FROM console_members WHERE id = @id`, pgx.StrictNamedArgs{"id": id}))
+	return s.one(s.db.Query(ctx, `SELECT `+columns+` FROM console.members WHERE id = @id`, pgx.StrictNamedArgs{"id": id}))
 }
 
 func (s pgMembers) FindByEmail(ctx context.Context, email string) (domain.Member, error) {
-	return s.one(s.db.Query(ctx, `SELECT `+columns+` FROM console_members WHERE email = @email`, pgx.StrictNamedArgs{"email": email}))
+	return s.one(s.db.Query(ctx, `SELECT `+columns+` FROM console.members WHERE email = @email`, pgx.StrictNamedArgs{"email": email}))
 }
 
 // one reads the member of a query that selects one at most, or ErrNotFound.
@@ -135,7 +135,7 @@ func (s pgMembers) one(rows pgx.Rows, err error) (domain.Member, error) {
 }
 
 func (s pgMembers) List(ctx context.Context, p page.Request) ([]domain.Member, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+columns+` FROM console_members WHERE id < @before ORDER BY id DESC LIMIT @limit`,
+	rows, err := s.db.Query(ctx, `SELECT `+columns+` FROM console.members WHERE id < @before ORDER BY id DESC LIMIT @limit`,
 		pgx.StrictNamedArgs{"before": p.Before(), "limit": p.Fetch()})
 	if err != nil {
 		return nil, fmt.Errorf("select console members: %w", err)
@@ -148,7 +148,7 @@ func (s pgMembers) List(ctx context.Context, p page.Request) ([]domain.Member, e
 }
 
 const saveMember = `
-UPDATE console_members
+UPDATE console.members
 SET display_name = @display_name, console_role = @console_role, status = @status, password_hash = @password_hash,
     must_change_password = @must_change_password, credentials_version = @credentials_version,
     totp_secret = @totp_secret, totp_pending_secret = @totp_pending_secret, totp_last_step = @totp_last_step,

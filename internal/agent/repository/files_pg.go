@@ -27,7 +27,7 @@ func scanFile(row pgx.CollectableRow) (File, error) {
 }
 
 func (s pgFiles) AddFile(ctx context.Context, f File) error {
-	if _, err := s.db.Exec(ctx, `INSERT INTO agent_files (id, member_id, name, content_type, size, sha256, object_key, created_at)
+	if _, err := s.db.Exec(ctx, `INSERT INTO agent.files (id, member_id, name, content_type, size, sha256, object_key, created_at)
 VALUES (@id, @member, @name, @type, @size, @sha256, @key, @at)`, pgx.StrictNamedArgs{
 		"id": f.ID, "member": f.MemberID, "name": f.Name, "type": f.ContentType, "size": f.Size, "sha256": f.SHA256,
 		"key": f.ObjectKey, "at": f.CreatedAt,
@@ -38,7 +38,7 @@ VALUES (@id, @member, @name, @type, @size, @sha256, @key, @at)`, pgx.StrictNamed
 }
 
 func (s pgFiles) AddResultFile(ctx context.Context, f File) error {
-	if _, err := s.db.Exec(ctx, `INSERT INTO agent_files (id, member_id, conversation_id, name, content_type, size, sha256,
+	if _, err := s.db.Exec(ctx, `INSERT INTO agent.files (id, member_id, conversation_id, name, content_type, size, sha256,
     object_key, created_at, sent_at)
 VALUES (@id, @member, @conversation, @name, @type, @size, @digest, @key, @at, @at) ON CONFLICT (id) DO NOTHING`,
 		pgx.StrictNamedArgs{
@@ -51,7 +51,7 @@ VALUES (@id, @member, @conversation, @name, @type, @size, @digest, @key, @at, @a
 }
 
 func (s pgFiles) File(ctx context.Context, id uuid.UUID) (File, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+fileColumns+` FROM agent_files WHERE id = @id`, pgx.StrictNamedArgs{"id": id})
+	rows, err := s.db.Query(ctx, `SELECT `+fileColumns+` FROM agent.files WHERE id = @id`, pgx.StrictNamedArgs{"id": id})
 	if err != nil {
 		return File{}, fmt.Errorf("read agent file: %w", err)
 	}
@@ -68,7 +68,7 @@ func (s pgFiles) File(ctx context.Context, id uuid.UUID) (File, error) {
 func (s pgFiles) ClaimFiles(ctx context.Context, member, conversation uuid.UUID, ids []uuid.UUID, at time.Time) ([]File, error) {
 	var out []File
 	err := inTx(ctx, s.db, "claim agent files", func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `UPDATE agent_files SET conversation_id = @conversation, sent_at = @at
+		rows, err := tx.Query(ctx, `UPDATE agent.files SET conversation_id = @conversation, sent_at = @at
 WHERE id = ANY(@ids) AND member_id = @member AND sent_at IS NULL
 RETURNING `+fileColumns, pgx.StrictNamedArgs{"conversation": conversation, "at": at, "ids": ids, "member": member})
 		if err != nil {
@@ -98,7 +98,7 @@ RETURNING `+fileColumns, pgx.StrictNamedArgs{"conversation": conversation, "at":
 }
 
 func (s pgFiles) ReleaseFiles(ctx context.Context, ids []uuid.UUID) error {
-	if _, err := s.db.Exec(ctx, `UPDATE agent_files SET conversation_id = NULL, sent_at = NULL WHERE id = ANY(@ids)`,
+	if _, err := s.db.Exec(ctx, `UPDATE agent.files SET conversation_id = NULL, sent_at = NULL WHERE id = ANY(@ids)`,
 		pgx.StrictNamedArgs{"ids": ids}); err != nil {
 		return fmt.Errorf("release agent files: %w", err)
 	}
@@ -108,7 +108,7 @@ func (s pgFiles) ReleaseFiles(ctx context.Context, ids []uuid.UUID) error {
 func (s pgFiles) DeleteUnsentFile(ctx context.Context, member, id uuid.UUID) (File, error) {
 	var out File
 	err := inTx(ctx, s.db, "delete agent file", func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT `+fileColumns+` FROM agent_files WHERE id = @id AND member_id = @member FOR UPDATE`,
+		rows, err := tx.Query(ctx, `SELECT `+fileColumns+` FROM agent.files WHERE id = @id AND member_id = @member FOR UPDATE`,
 			pgx.StrictNamedArgs{"id": id, "member": member})
 		if err != nil {
 			return fmt.Errorf("lock agent file: %w", err)
@@ -122,7 +122,7 @@ func (s pgFiles) DeleteUnsentFile(ctx context.Context, member, id uuid.UUID) (Fi
 		case f.SentAt != nil:
 			return ErrSent
 		}
-		if _, err = tx.Exec(ctx, `DELETE FROM agent_files WHERE id = @id`, pgx.StrictNamedArgs{"id": id}); err != nil {
+		if _, err = tx.Exec(ctx, `DELETE FROM agent.files WHERE id = @id`, pgx.StrictNamedArgs{"id": id}); err != nil {
 			return fmt.Errorf("delete agent file: %w", err)
 		}
 		out = f
@@ -138,8 +138,8 @@ func (s pgFiles) DeleteUnsentFile(ctx context.Context, member, id uuid.UUID) (Fi
 }
 
 func (s pgFiles) DeleteLooseFiles(ctx context.Context, before time.Time, limit int) ([]string, error) {
-	rows, err := s.db.Query(ctx, `DELETE FROM agent_files WHERE id IN (
-    SELECT id FROM agent_files WHERE conversation_id IS NULL AND (sent_at IS NOT NULL OR created_at < @before)
+	rows, err := s.db.Query(ctx, `DELETE FROM agent.files WHERE id IN (
+    SELECT id FROM agent.files WHERE conversation_id IS NULL AND (sent_at IS NOT NULL OR created_at < @before)
     LIMIT @limit FOR UPDATE SKIP LOCKED)
 RETURNING object_key`, pgx.StrictNamedArgs{"before": before, "limit": limit})
 	if err != nil {
@@ -155,7 +155,7 @@ RETURNING object_key`, pgx.StrictNamedArgs{"before": before, "limit": limit})
 func (s pgFiles) AddSentFile(ctx context.Context, f File) (File, error) {
 	// The no-op update locks and returns the row a concurrent run of the
 	// call committed, which DO NOTHING would hide.
-	rows, err := s.db.Query(ctx, `INSERT INTO agent_files (id, member_id, conversation_id, name, content_type, size, sha256,
+	rows, err := s.db.Query(ctx, `INSERT INTO agent.files (id, member_id, conversation_id, name, content_type, size, sha256,
     object_key, created_at, sent_at, turn_id, call_id)
 VALUES (@id, @member, @conversation, @name, @type, @size, @sha256, @key, @at, @at, @turn, @call)
 ON CONFLICT (turn_id, call_id) DO UPDATE SET call_id = excluded.call_id
@@ -174,7 +174,7 @@ RETURNING `+fileColumns, pgx.StrictNamedArgs{
 }
 
 func (s pgFiles) SentFile(ctx context.Context, turn uuid.UUID, call string) (File, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+fileColumns+` FROM agent_files WHERE turn_id = @turn AND call_id = @call`,
+	rows, err := s.db.Query(ctx, `SELECT `+fileColumns+` FROM agent.files WHERE turn_id = @turn AND call_id = @call`,
 		pgx.StrictNamedArgs{"turn": turn, "call": call})
 	if err != nil {
 		return File{}, fmt.Errorf("read a sent agent file: %w", err)
@@ -190,7 +190,7 @@ func (s pgFiles) SentFile(ctx context.Context, turn uuid.UUID, call string) (Fil
 }
 
 func (s pgFiles) SentFiles(ctx context.Context, conversation uuid.UUID, turn *uuid.UUID) ([]File, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+fileColumns+` FROM agent_files
+	rows, err := s.db.Query(ctx, `SELECT `+fileColumns+` FROM agent.files
 WHERE conversation_id = @conversation AND turn_id IS NOT NULL AND (@turn::uuid IS NULL OR turn_id = @turn)
 ORDER BY created_at, id`, pgx.StrictNamedArgs{"conversation": conversation, "turn": turn})
 	if err != nil {

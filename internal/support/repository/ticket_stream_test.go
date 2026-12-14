@@ -89,7 +89,7 @@ func TestTicketNotifyFailureRollsBackStatusEventAndReceipt(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(ctx, `CREATE FUNCTION refuse_ticket_hint() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'test hint failure'; END $$;
-CREATE TRIGGER refuse_ticket_hint BEFORE INSERT ON account_updates FOR EACH ROW EXECUTE FUNCTION refuse_ticket_hint()`); err != nil {
+CREATE TRIGGER refuse_ticket_hint BEFORE INSERT ON platform.account_updates FOR EACH ROW EXECUTE FUNCTION refuse_ticket_hint()`); err != nil {
 		t.Fatal(err)
 	}
 	msg := uuid.NewV7()
@@ -101,14 +101,14 @@ CREATE TRIGGER refuse_ticket_hint BEFORE INSERT ON account_updates FOR EACH ROW 
 		t.Fatalf("rolled-back ticket: %+v %v", got, err)
 	}
 	var receipts int
-	if err = db.QueryRow(ctx, `SELECT count(*) FROM ticket_message_receipts WHERE message_id = @id`, pgx.StrictNamedArgs{"id": msg}).Scan(&receipts); err != nil || receipts != 0 {
+	if err = db.QueryRow(ctx, `SELECT count(*) FROM support.ticket_message_receipts WHERE message_id = @id`, pgx.StrictNamedArgs{"id": msg}).Scan(&receipts); err != nil || receipts != 0 {
 		t.Fatalf("receipt: %d %v", receipts, err)
 	}
 	log := stream.PGLog{DB: db}
 	if seq, seqErr := log.Current(ctx, owner); seqErr != nil || seq != 2 {
 		t.Fatalf("rollback seq: %d %v", seq, seqErr)
 	}
-	if _, err = db.Exec(ctx, `DROP TRIGGER refuse_ticket_hint ON account_updates`); err != nil {
+	if _, err = db.Exec(ctx, `DROP TRIGGER refuse_ticket_hint ON platform.account_updates`); err != nil {
 		t.Fatal(err)
 	}
 	if reopened, retryErr := s.Messaged(ctx, tk.ConversationID, msg, domain.FromPerson, at.Add(time.Minute)); retryErr != nil || !reopened {
@@ -167,7 +167,7 @@ func TestTicketMessageReplayCannotUndoConcurrentResolution(t *testing.T) {
 func messageAt(t *testing.T, db *pgxpool.Pool, conversation, sender uuid.UUID, sentAt time.Time) uuid.UUID {
 	t.Helper()
 	id := message(t, db, conversation, sender)
-	if _, err := db.Exec(t.Context(), `UPDATE messages SET created_at = @at WHERE id = @id`, pgx.StrictNamedArgs{"at": sentAt, "id": id}); err != nil {
+	if _, err := db.Exec(t.Context(), `UPDATE chat.messages SET created_at = @at WHERE id = @id`, pgx.StrictNamedArgs{"at": sentAt, "id": id}); err != nil {
 		t.Fatal(err)
 	}
 	return id
@@ -330,7 +330,7 @@ func TestInitialAttachmentRollsBackMetadataWithFailedHint(t *testing.T) {
 	sentAt := at.Add(time.Hour)
 	msg := messageAt(t, db, tk.ConversationID, owner, sentAt)
 	if _, err := db.Exec(ctx, `CREATE FUNCTION refuse_ticket_hint() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'test hint failure'; END $$;
-CREATE TRIGGER refuse_ticket_hint BEFORE INSERT ON account_updates FOR EACH ROW EXECUTE FUNCTION refuse_ticket_hint()`); err != nil {
+CREATE TRIGGER refuse_ticket_hint BEFORE INSERT ON platform.account_updates FOR EACH ROW EXECUTE FUNCTION refuse_ticket_hint()`); err != nil {
 		t.Fatal(err)
 	}
 	if err := repo.SetFirstMessage(ctx, tk.ID, msg); err == nil {
@@ -341,10 +341,10 @@ CREATE TRIGGER refuse_ticket_hint BEFORE INSERT ON account_updates FOR EACH ROW 
 		t.Fatalf("metadata survived rollback: %+v %v", got, err)
 	}
 	var receipts int
-	if err = db.QueryRow(ctx, `SELECT count(*) FROM ticket_message_receipts WHERE message_id = @id`, pgx.StrictNamedArgs{"id": msg}).Scan(&receipts); err != nil || receipts != 0 {
+	if err = db.QueryRow(ctx, `SELECT count(*) FROM support.ticket_message_receipts WHERE message_id = @id`, pgx.StrictNamedArgs{"id": msg}).Scan(&receipts); err != nil || receipts != 0 {
 		t.Fatalf("receipt survived rollback: %d %v", receipts, err)
 	}
-	if _, err = db.Exec(ctx, `DROP TRIGGER refuse_ticket_hint ON account_updates`); err != nil {
+	if _, err = db.Exec(ctx, `DROP TRIGGER refuse_ticket_hint ON platform.account_updates`); err != nil {
 		t.Fatal(err)
 	}
 	if err = repo.SetFirstMessage(ctx, tk.ID, msg); err != nil {
@@ -367,7 +367,7 @@ func TestProcessingFirstMessageIsTheCard(t *testing.T) {
 	tk := open(t, repo, ticket(t, db, owner, domain.KindOther, nil, ""))
 	sentAt := at.Add(time.Hour)
 	msg := messageAt(t, db, tk.ConversationID, owner, sentAt)
-	if _, err := db.Exec(ctx, `UPDATE messages SET status = 'processing' WHERE id = @id`, pgx.StrictNamedArgs{"id": msg}); err != nil {
+	if _, err := db.Exec(ctx, `UPDATE chat.messages SET status = 'processing' WHERE id = @id`, pgx.StrictNamedArgs{"id": msg}); err != nil {
 		t.Fatal(err)
 	}
 	if err := repo.SetFirstMessage(ctx, tk.ID, msg); err != nil {
@@ -378,10 +378,10 @@ func TestProcessingFirstMessageIsTheCard(t *testing.T) {
 		t.Fatalf("processing first message: %+v %v", got, err)
 	}
 	var receipts int
-	if err = db.QueryRow(ctx, `SELECT count(*) FROM ticket_message_receipts WHERE message_id = @id`, pgx.StrictNamedArgs{"id": msg}).Scan(&receipts); err != nil || receipts != 0 {
+	if err = db.QueryRow(ctx, `SELECT count(*) FROM support.ticket_message_receipts WHERE message_id = @id`, pgx.StrictNamedArgs{"id": msg}).Scan(&receipts); err != nil || receipts != 0 {
 		t.Fatalf("a message not sent was recorded: %d %v", receipts, err)
 	}
-	if _, err = db.Exec(ctx, `UPDATE messages SET status = 'sent' WHERE id = @id`, pgx.StrictNamedArgs{"id": msg}); err != nil {
+	if _, err = db.Exec(ctx, `UPDATE chat.messages SET status = 'sent' WHERE id = @id`, pgx.StrictNamedArgs{"id": msg}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = repo.Messaged(ctx, tk.ConversationID, msg, domain.FromPerson, sentAt); err != nil {

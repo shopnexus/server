@@ -55,7 +55,7 @@ func TestDisableAndEnableOnlyOnce(t *testing.T) {
 	}
 	var disables, enables int
 	if err := e.db.QueryRow(ctx, `SELECT count(*) FILTER (WHERE action_kind = 'member.disable'), count(*) FILTER (WHERE action_kind = 'member.enable')
-FROM console_actions WHERE target_id = @id`, pgx.StrictNamedArgs{"id": v.ID}).Scan(&disables, &enables); err != nil {
+FROM platform.console_actions WHERE target_id = @id`, pgx.StrictNamedArgs{"id": v.ID}).Scan(&disables, &enables); err != nil {
 		t.Fatal(err)
 	}
 	if disables != 1 || enables != 1 {

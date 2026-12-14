@@ -140,8 +140,8 @@ func TestDashboardSessionFollowsTheConsoleSession(t *testing.T) {
 		t.Fatalf("at the console session's end: %v", err)
 	}
 	for name, q := range map[string][2]string{
-		"disabled":            {`UPDATE console_members SET status = 'disabled' WHERE id = @id`, `UPDATE console_members SET status = 'active' WHERE id = @id`},
-		"credentials changed": {`UPDATE console_members SET credentials_version = 2 WHERE id = @id`, `UPDATE console_members SET credentials_version = 1 WHERE id = @id`},
+		"disabled":            {`UPDATE console.members SET status = 'disabled' WHERE id = @id`, `UPDATE console.members SET status = 'active' WHERE id = @id`},
+		"credentials changed": {`UPDATE console.members SET credentials_version = 2 WHERE id = @id`, `UPDATE console.members SET credentials_version = 1 WHERE id = @id`},
 	} {
 		if _, err := db.Exec(ctx, q[0], pgx.StrictNamedArgs{"id": m.ID()}); err != nil {
 			t.Fatal(err)
@@ -166,12 +166,12 @@ func TestDashboardSessionFollowsTheConsoleSession(t *testing.T) {
 	if _, err := st.Redeem(ctx, pending, cookieHash(), domain.AppRestate, now); !errors.Is(err, repository.ErrNotFound) {
 		t.Fatalf("a ticket after a sign-out: %v", err)
 	}
-	if _, err := db.Exec(ctx, `DELETE FROM console_sessions WHERE id = @id`, pgx.StrictNamedArgs{"id": s.ID}); err != nil {
+	if _, err := db.Exec(ctx, `DELETE FROM console.sessions WHERE id = @id`, pgx.StrictNamedArgs{"id": s.ID}); err != nil {
 		t.Fatal(err)
 	}
 	var left int
 	if err := db.QueryRow(ctx, `
-SELECT (SELECT count(*) FROM console_dashboard_tickets) + (SELECT count(*) FROM console_dashboard_sessions)`, pgx.StrictNamedArgs{}).
+SELECT (SELECT count(*) FROM console.dashboard_tickets) + (SELECT count(*) FROM console.dashboard_sessions)`, pgx.StrictNamedArgs{}).
 		Scan(&left); err != nil || left != 0 {
 		t.Fatalf("%d rows left: %v", left, err)
 	}
@@ -191,7 +191,7 @@ func TestCreateTicketDeletesExpiredOnes(t *testing.T) {
 		t.Fatal(err)
 	}
 	var n int
-	if err := db.QueryRow(context.Background(), `SELECT count(*) FROM console_dashboard_tickets`, pgx.StrictNamedArgs{}).Scan(&n); err != nil || n != 1 {
+	if err := db.QueryRow(context.Background(), `SELECT count(*) FROM console.dashboard_tickets`, pgx.StrictNamedArgs{}).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("%d tickets: %v", n, err)
 	}
 }

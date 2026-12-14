@@ -47,7 +47,7 @@ func queueLockBook(b *pgx.Batch, owner uuid.UUID) {
 // becomes the default, since the unique index on the default is checked
 // row by row.
 func queueClearDefault(b *pgx.Batch, owner, keep, writeID uuid.UUID) {
-	queue(b, "clear the default", `UPDATE addresses SET is_default = false, write_id = @write_id
+	queue(b, "clear the default", `UPDATE account.addresses SET is_default = false, write_id = @write_id
 WHERE account_id = @account AND is_default AND id <> @keep`,
 		pgx.StrictNamedArgs{"account": owner, "keep": keep, "write_id": writeID}, nil)
 }
@@ -62,7 +62,7 @@ func (s pgAddresses) Insert(ctx context.Context, key uuid.UUID, a *domain.Addres
 		postgres.QueueLockLiving(b, a.AccountID(), domain.ErrSessionRevoked)
 		queueLockBook(b, a.AccountID())
 		b.Queue(`SELECT `+addressColumns+`
-FROM addresses a WHERE a.account_id = @account AND a.request_key = @key`,
+FROM account.addresses a WHERE a.account_id = @account AND a.request_key = @key`,
 			pgx.StrictNamedArgs{"account": a.AccountID(), "key": key}).QueryRow(func(row pgx.Row) error {
 			got, err := scanAddress(row)
 			if errors.Is(err, pgx.ErrNoRows) {
@@ -75,7 +75,7 @@ FROM addresses a WHERE a.account_id = @account AND a.request_key = @key`,
 			return nil
 		})
 		var n int
-		b.Queue(`SELECT count(*) FROM addresses WHERE account_id = @account`,
+		b.Queue(`SELECT count(*) FROM account.addresses WHERE account_id = @account`,
 			pgx.StrictNamedArgs{"account": a.AccountID()}).QueryRow(func(row pgx.Row) error {
 			if err := row.Scan(&n); err != nil {
 				return fmt.Errorf("count addresses: %w", err)
@@ -96,7 +96,7 @@ FROM addresses a WHERE a.account_id = @account AND a.request_key = @key`,
 		if isDefault {
 			queueClearDefault(b, a.AccountID(), a.ID(), a.WriteID())
 		}
-		queue(b, "insert address", `INSERT INTO addresses
+		queue(b, "insert address", `INSERT INTO account.addresses
     (id, account_id, recipient_name, phone, street, commune_code, kind, is_default, request_key, write_id, created_at)
 VALUES (@id, @account, @name, @phone, @street, @commune_code, @kind, @is_default, @key, @write_id, @created_at)`,
 			pgx.StrictNamedArgs{
@@ -121,7 +121,7 @@ VALUES (@id, @account, @name, @phone, @street, @commune_code, @kind, @is_default
 
 func (s pgAddresses) Get(ctx context.Context, owner, id uuid.UUID) (domain.Address, error) {
 	a, err := scanAddress(s.db.QueryRow(ctx, `SELECT `+addressColumns+`
-FROM addresses a WHERE a.id = @id AND a.account_id = @account`, pgx.StrictNamedArgs{"id": id, "account": owner}))
+FROM account.addresses a WHERE a.id = @id AND a.account_id = @account`, pgx.StrictNamedArgs{"id": id, "account": owner}))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Address{}, ErrNotFound
 	}
@@ -132,7 +132,7 @@ FROM addresses a WHERE a.id = @id AND a.account_id = @account`, pgx.StrictNamedA
 }
 
 // saveAddress writes an address's fields under its write ID.
-const saveAddress = `UPDATE addresses
+const saveAddress = `UPDATE account.addresses
 SET recipient_name = @name, phone = @phone, street = @street, commune_code = @commune_code, kind = @kind,
     write_id = @write_id
 WHERE id = @id AND (write_id = @read_write_id OR write_id = @write_id)`
@@ -161,7 +161,7 @@ func (s pgAddresses) Save(ctx context.Context, a *domain.Address, writeID uuid.U
 	queueLockBook(b, a.AccountID())
 	queue(b, "update address", saveAddress, args, ErrConflict)
 	queueClearDefault(b, a.AccountID(), a.ID(), writeID)
-	queue(b, "set the default", `UPDATE addresses SET is_default = true WHERE id = @id`, pgx.StrictNamedArgs{"id": a.ID()}, nil)
+	queue(b, "set the default", `UPDATE account.addresses SET is_default = true WHERE id = @id`, pgx.StrictNamedArgs{"id": a.ID()}, nil)
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		return tx.SendBatch(ctx, b).Close()
 	})
@@ -181,7 +181,7 @@ func (s pgAddresses) SetDefault(ctx context.Context, owner, id, writeID uuid.UUI
 		b := &pgx.Batch{}
 		queueLockBook(b, owner)
 		var isDefault bool
-		b.Queue(`SELECT is_default FROM addresses WHERE id = @id AND account_id = @account`,
+		b.Queue(`SELECT is_default FROM account.addresses WHERE id = @id AND account_id = @account`,
 			pgx.StrictNamedArgs{"id": id, "account": owner}).QueryRow(func(row pgx.Row) error {
 			err := row.Scan(&isDefault)
 			if errors.Is(err, pgx.ErrNoRows) {
@@ -200,7 +200,7 @@ func (s pgAddresses) SetDefault(ctx context.Context, owner, id, writeID uuid.UUI
 		}
 		b = &pgx.Batch{}
 		queueClearDefault(b, owner, id, writeID)
-		queue(b, "set the default", `UPDATE addresses SET is_default = true, write_id = @write_id WHERE id = @id`,
+		queue(b, "set the default", `UPDATE account.addresses SET is_default = true, write_id = @write_id WHERE id = @id`,
 			pgx.StrictNamedArgs{"id": id, "write_id": writeID}, nil)
 		return tx.SendBatch(ctx, b).Close()
 	})
@@ -215,7 +215,7 @@ func (s pgAddresses) Delete(ctx context.Context, owner, id, writeID uuid.UUID) e
 		b := &pgx.Batch{}
 		queueLockBook(b, owner)
 		var wasDefault bool
-		b.Queue(`DELETE FROM addresses WHERE id = @id AND account_id = @account RETURNING is_default`,
+		b.Queue(`DELETE FROM account.addresses WHERE id = @id AND account_id = @account RETURNING is_default`,
 			pgx.StrictNamedArgs{"id": id, "account": owner}).QueryRow(func(row pgx.Row) error {
 			err := row.Scan(&wasDefault)
 			if errors.Is(err, pgx.ErrNoRows) {
@@ -232,8 +232,8 @@ func (s pgAddresses) Delete(ctx context.Context, owner, id, writeID uuid.UUID) e
 		if !wasDefault {
 			return nil
 		}
-		if _, err := tx.Exec(ctx, `UPDATE addresses SET is_default = true, write_id = @write_id
-WHERE id = (SELECT id FROM addresses WHERE account_id = @account ORDER BY id DESC LIMIT 1)`,
+		if _, err := tx.Exec(ctx, `UPDATE account.addresses SET is_default = true, write_id = @write_id
+WHERE id = (SELECT id FROM account.addresses WHERE account_id = @account ORDER BY id DESC LIMIT 1)`,
 			pgx.StrictNamedArgs{"account": owner, "write_id": writeID}); err != nil {
 			return fmt.Errorf("move the default: %w", err)
 		}
@@ -247,7 +247,7 @@ WHERE id = (SELECT id FROM addresses WHERE account_id = @account ORDER BY id DES
 
 func (s pgAddresses) List(ctx context.Context, owner uuid.UUID) ([]PlacedAddress, error) {
 	rows, err := s.db.Query(ctx, `SELECT `+addressColumns+`, c.display_name, p.display_name, p.code
-FROM addresses a JOIN communes c ON c.code = a.commune_code JOIN provinces p ON p.code = c.province_code
+FROM account.addresses a JOIN region.communes c ON c.code = a.commune_code JOIN region.provinces p ON p.code = c.province_code
 WHERE a.account_id = @account ORDER BY a.is_default DESC, a.id DESC`, pgx.StrictNamedArgs{"account": owner})
 	if err != nil {
 		return nil, fmt.Errorf("select addresses: %w", err)
@@ -266,7 +266,7 @@ WHERE a.account_id = @account ORDER BY a.is_default DESC, a.id DESC`, pgx.Strict
 func (s pgAddresses) Commune(ctx context.Context, code string) (Place, error) {
 	var p Place
 	err := s.db.QueryRow(ctx, `SELECT c.display_name, p.display_name, p.code
-FROM communes c JOIN provinces p ON p.code = c.province_code WHERE c.code = @code`, pgx.StrictNamedArgs{"code": code}).
+FROM region.communes c JOIN region.provinces p ON p.code = c.province_code WHERE c.code = @code`, pgx.StrictNamedArgs{"code": code}).
 		Scan(&p.Commune, &p.Province, &p.ProvinceCode)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Place{}, ErrNotFound

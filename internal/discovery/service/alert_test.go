@@ -29,14 +29,14 @@ func TestSetAlertSavesAndTells(t *testing.T) {
 	if err != nil || len(p.Items) != 1 || p.Items[0].AlertBelow == nil || *p.Items[0].AlertBelow != 1_500_000 {
 		t.Fatalf("the alert saves the listing: %+v %v", p, err)
 	}
-	if _, err = e.db.Exec(ctx, `UPDATE listings SET price = 1400000 WHERE id = $1`, l); err != nil {
+	if _, err = e.db.Exec(ctx, `UPDATE catalog.listings SET price = 1400000 WHERE id = $1`, l); err != nil {
 		t.Fatal(err)
 	}
 	if err = e.discovery.PriceMoved(ctx, l); err != nil {
 		t.Fatal(err)
 	}
 	var save string
-	if err = e.db.QueryRow(ctx, `SELECT subject_id::text FROM events WHERE kind = 'saved.price_dropped'`).Scan(&save); err != nil {
+	if err = e.db.QueryRow(ctx, `SELECT subject_id::text FROM platform.events WHERE kind = 'saved.price_dropped'`).Scan(&save); err != nil {
 		t.Fatal(err)
 	}
 	f, found, err := e.discovery.PriceDropFacts(ctx, p.Items[0].ID)

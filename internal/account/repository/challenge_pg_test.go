@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"net/netip"
 	"testing"
 	"time"
 	"uuid"
@@ -15,8 +14,6 @@ import (
 	"github.com/shopnexus/server/internal/platform/contact"
 	"github.com/shopnexus/server/internal/platform/postgres/pgtest"
 )
-
-var ip = netip.MustParseAddr("203.0.113.7")
 
 // TestPGChallenges checks that the Postgres store behaves as
 // repository.Challenges promises.
@@ -32,7 +29,7 @@ func TestPGChallenges(t *testing.T) {
 	other, _ := contact.ParseEmail("linh2@example.com")
 	create := func(t *testing.T, s repository.Challenges, dest contact.Address, purpose domain.Purpose, when time.Time) domain.Challenge {
 		t.Helper()
-		c := domain.NewChallenge(uuid.NewV7(), purpose, dest, nil, ip, []byte("hash-"+when.String()), when)
+		c := domain.NewChallenge(uuid.NewV7(), purpose, dest, nil, []byte("hash-"+when.String()), when)
 		if _, err := s.Create(ctx, c, uuid.Nil()); err != nil {
 			t.Fatal(err)
 		}
@@ -45,7 +42,7 @@ func TestPGChallenges(t *testing.T) {
 		db := pgtest.New(t)
 		s := repository.NewChallenges(db)
 		acc := accounttest.New(t, db)
-		c := domain.NewChallenge(uuid.NewV7(), domain.PurposeAddIdentity, addr, &acc, ip, []byte{1}, at)
+		c := domain.NewChallenge(uuid.NewV7(), domain.PurposeAddIdentity, addr, &acc, []byte{1}, at)
 		if _, err := s.Create(ctx, c, uuid.Nil()); err != nil {
 			t.Fatal(err)
 		}
@@ -73,11 +70,11 @@ func TestPGChallenges(t *testing.T) {
 		t.Parallel()
 		s := newStore(t)
 		c := create(t, s, addr, domain.PurposeSignIn, at)
-		if _, err := s.Create(ctx, domain.NewChallenge(c.ID(), domain.PurposeSignIn, other, nil, ip, []byte("x"), at), uuid.Nil()); err != nil {
+		if _, err := s.Create(ctx, domain.NewChallenge(c.ID(), domain.PurposeSignIn, other, nil, []byte("x"), at), uuid.Nil()); err != nil {
 			t.Fatal(err)
 		}
 		got, err := s.Get(ctx, c.ID())
-		if err != nil || got.Destination() != addr || got.IP() != ip || !bytes.Equal(got.CodeHash(), c.CodeHash()) ||
+		if err != nil || got.Destination() != addr || !bytes.Equal(got.CodeHash(), c.CodeHash()) ||
 			got.Attempts() != 0 || !got.CreatedAt().Equal(at) || !got.ExpiresAt().Equal(at.Add(domain.CodeTTL)) ||
 			got.ConsumedAt() != nil || got.WriteID() != c.ID() {
 			t.Fatalf("got %+v %v", got, err)
@@ -122,7 +119,7 @@ func TestPGChallenges(t *testing.T) {
 		second := create(t, s, addr, domain.PurposeSignIn, at.Add(time.Second))
 		elsewhere := create(t, s, other, domain.PurposeSignIn, at.Add(2*time.Second))
 		acc := accounttest.New(t, db)
-		add := domain.NewChallenge(uuid.NewV7(), domain.PurposeAddIdentity, addr, &acc, ip, []byte("x"), at.Add(3*time.Second))
+		add := domain.NewChallenge(uuid.NewV7(), domain.PurposeAddIdentity, addr, &acc, []byte("x"), at.Add(3*time.Second))
 		if _, err := s.Create(ctx, add, uuid.Nil()); err != nil {
 			t.Fatal(err)
 		}

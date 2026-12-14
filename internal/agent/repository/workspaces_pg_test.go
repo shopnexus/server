@@ -22,7 +22,7 @@ func TestWorkspacesKeepAndSweep(t *testing.T) {
 	db := pgtest.New(t)
 	member := uuid.NewV7()
 	if _, err := db.Exec(ctx, `
-INSERT INTO console_members (id, email, display_name, console_role, status, password_hash, must_change_password,
+INSERT INTO console.members (id, email, display_name, console_role, status, password_hash, must_change_password,
                            credentials_version, totp_last_step, created_at, updated_at, write_id)
 VALUES (@id, @email, 'Lan', 'moderator', 'active', 'x', false, 1, 0, @at, @at, @id)`,
 		pgx.StrictNamedArgs{"id": member, "email": member.String() + "@console.test", "at": now}); err != nil {
@@ -30,15 +30,15 @@ VALUES (@id, @email, 'Lan', 'moderator', 'active', 'x', false, 1, 0, @at, @at, @
 	}
 	conversation := func() uuid.UUID {
 		id := uuid.NewV7()
-		if _, err := db.Exec(ctx, `INSERT INTO agent_conversations (id, member_id, created_at, updated_at, last_activity_at)
-VALUES (@id, @member, @at, @at, @at)`, pgx.StrictNamedArgs{"id": id, "member": member, "at": now}); err != nil {
+		if _, err := db.Exec(ctx, `INSERT INTO agent.agent_conversations (id, member_id, created_at, last_activity_at)
+VALUES (@id, @member, @at, @at)`, pgx.StrictNamedArgs{"id": id, "member": member, "at": now}); err != nil {
 			t.Fatal(err)
 		}
 		return id
 	}
 	s := repository.NewWorkspaces(db)
 	save := func(c uuid.UUID, at time.Time) (repository.Workspace, []string) {
-		w := repository.Workspace{Version: uuid.NewV7(), ConversationID: &c, Bytes: 10, SavedAt: at}
+		w := repository.Workspace{Version: uuid.NewV7(), ConversationID: &c, SavedAt: at}
 		w.ObjectKey = "agent/workspaces/" + c.String() + "/" + w.Version.String()
 		old, err := s.AddWorkspace(ctx, w, 2)
 		if err != nil {
@@ -61,7 +61,7 @@ VALUES (@id, @member, @at, @at, @at)`, pgx.StrictNamedArgs{"id": id, "member": m
 	}
 	idleOne, _ := save(idle, now.Add(-40*24*time.Hour))
 	goneOne, _ := save(gone, now)
-	if _, err := db.Exec(ctx, `DELETE FROM agent_conversations WHERE id = @id`, pgx.StrictNamedArgs{"id": gone}); err != nil {
+	if _, err := db.Exec(ctx, `DELETE FROM agent.agent_conversations WHERE id = @id`, pgx.StrictNamedArgs{"id": gone}); err != nil {
 		t.Fatal(err)
 	}
 	keys, err := s.DeleteLooseWorkspaces(ctx, now.Add(-30*24*time.Hour), 10)

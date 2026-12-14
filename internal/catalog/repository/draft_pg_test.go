@@ -143,13 +143,13 @@ func TestExpiredDraftsGo(t *testing.T) {
 		t.Fatalf("%d drafts", len(list))
 	}
 	var n int
-	if err := db.QueryRow(ctx, `SELECT count(*) FROM listing_drafts WHERE account_id = @a`, pgx.StrictNamedArgs{"a": them}).Scan(&n); err != nil || n != 1 {
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM catalog.listing_drafts WHERE account_id = @a`, pgx.StrictNamedArgs{"a": them}).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("their draft: %d %v", n, err)
 	}
 	if list, _ := s.List(ctx, them, end); len(list) != 0 {
 		t.Fatal("an expired draft was listed")
 	}
-	if err := db.QueryRow(ctx, `SELECT count(*) FROM listing_drafts WHERE account_id = @a`, pgx.StrictNamedArgs{"a": them}).Scan(&n); err != nil || n != 0 {
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM catalog.listing_drafts WHERE account_id = @a`, pgx.StrictNamedArgs{"a": them}).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("their expired draft after their list: %d %v", n, err)
 	}
 }
@@ -162,7 +162,7 @@ func TestDraftPutRefusesATombstone(t *testing.T) {
 	s := repository.NewDrafts(db)
 	ctx := context.Background()
 	gone := accounttest.New(t, db)
-	if _, err := db.Exec(ctx, `UPDATE accounts
+	if _, err := db.Exec(ctx, `UPDATE account.accounts
 SET status = 'deleted', deleted_at = now(), display_name = NULL, bio = NULL, avatar_key = NULL WHERE id = @id`,
 		pgx.StrictNamedArgs{"id": gone}); err != nil {
 		t.Fatal(err)

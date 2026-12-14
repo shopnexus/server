@@ -33,7 +33,7 @@ func scanUpload(row pgx.CollectableRow) (domain.Upload, error) {
 func (s pgUploads) Create(ctx context.Context, u domain.Upload) error {
 	st := u.State()
 	_, err := s.db.Exec(ctx, `
-INSERT INTO uploads (id, owner_id, content_type, size, origin, status, write_id, created_at, updated_at, expires_at)
+INSERT INTO media.uploads (id, owner_id, content_type, size, origin, status, write_id, created_at, updated_at, expires_at)
 VALUES (@id, @owner_id, @content_type, @size, @origin, @status, @write_id, @created_at, @updated_at, @expires_at)
 ON CONFLICT (id) DO NOTHING`, pgx.StrictNamedArgs{
 		"id": st.ID, "owner_id": st.OwnerID, "content_type": st.ContentType, "size": st.Size, "origin": st.Origin,
@@ -47,7 +47,7 @@ ON CONFLICT (id) DO NOTHING`, pgx.StrictNamedArgs{
 }
 
 func (s pgUploads) Get(ctx context.Context, id uuid.UUID) (domain.Upload, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+uploadColumns+` FROM uploads WHERE id = @id`, pgx.StrictNamedArgs{"id": id})
+	rows, err := s.db.Query(ctx, `SELECT `+uploadColumns+` FROM media.uploads WHERE id = @id`, pgx.StrictNamedArgs{"id": id})
 	if err != nil {
 		return domain.Upload{}, fmt.Errorf("select upload: %w", err)
 	}
@@ -62,7 +62,7 @@ func (s pgUploads) Get(ctx context.Context, id uuid.UUID) (domain.Upload, error)
 }
 
 func (s pgUploads) GetMany(ctx context.Context, ids []uuid.UUID) ([]domain.Upload, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+uploadColumns+` FROM uploads WHERE id = ANY(@ids)`, pgx.StrictNamedArgs{"ids": ids})
+	rows, err := s.db.Query(ctx, `SELECT `+uploadColumns+` FROM media.uploads WHERE id = ANY(@ids)`, pgx.StrictNamedArgs{"ids": ids})
 	if err != nil {
 		return nil, fmt.Errorf("select uploads: %w", err)
 	}
@@ -75,7 +75,7 @@ func (s pgUploads) GetMany(ctx context.Context, ids []uuid.UUID) ([]domain.Uploa
 
 // saveUploads updates every upload of its arrays under its read write ID.
 const saveUploads = `
-UPDATE uploads u SET status = v.status, holder_id = NULLIF(v.holder_id, '00000000-0000-0000-0000-000000000000'::uuid),
+UPDATE media.uploads u SET status = v.status, holder_id = NULLIF(v.holder_id, '00000000-0000-0000-0000-000000000000'::uuid),
        shape = NULLIF(v.shape, ''), photo_key = NULLIF(v.photo_key, ''), thumb_key = NULLIF(v.thumb_key, ''),
        failure = NULLIF(v.failure, ''), expires_at = v.expires_at, updated_at = v.updated_at, write_id = @write_id
 FROM unnest(@ids::uuid[], @read_write_ids::uuid[], @statuses::text[], @holder_ids::uuid[], @shapes::text[], @photo_keys::text[],

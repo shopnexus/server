@@ -214,9 +214,9 @@ type Vectors interface {
 	// none, and the photo keys that have a vector.
 	State(ctx context.Context, listing uuid.UUID, textVersion, photoVersion string) (VectorState, error)
 	// PutText writes listing's text vector, replacing any.
-	PutText(ctx context.Context, listing uuid.UUID, version string, hash []byte, v []float32, at time.Time) error
+	PutText(ctx context.Context, listing uuid.UUID, version string, hash []byte, v []float32) error
 	// PutPhoto writes the vector of one processed photo, replacing any.
-	PutPhoto(ctx context.Context, listing uuid.UUID, key, version string, v []float32, at time.Time) error
+	PutPhoto(ctx context.Context, listing uuid.UUID, key, version string, v []float32) error
 	// DropPhotosExcept deletes listing's photo vectors whose key is not in
 	// keys, of any version.
 	DropPhotosExcept(ctx context.Context, listing uuid.UUID, keys []string) error

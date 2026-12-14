@@ -51,7 +51,7 @@ type Reviews interface {
 	// MarkHelpful records that account found the review helpful; a second
 	// mark changes nothing. A deleted or unknown review is ErrNotFound, a
 	// deleted account accountdomain.ErrSessionRevoked.
-	MarkHelpful(ctx context.Context, review, account uuid.UUID, at time.Time) error
+	MarkHelpful(ctx context.Context, review, account uuid.UUID) error
 	// UnmarkAll takes back every helpful mark of a deleted account.
 	UnmarkAll(ctx context.Context, account uuid.UUID) error
 	// UnmarkHelpful takes account's mark back; an absent one is fine.

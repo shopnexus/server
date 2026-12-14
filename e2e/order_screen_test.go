@@ -132,7 +132,7 @@ func TestOrderScreenOwnReviewAndCompletion(t *testing.T) {
 	}
 	check(t, "delete once shown", call(t, "DELETE", path, nil, bearer(buyer.AccessToken)), 409, "review_locked")
 	check(t, "locked review", call(t, "PUT", path, map[string]any{"stars": 1}, bearer(buyer.AccessToken)), 409, "review_locked")
-	if _, err := db.Exec(context.Background(), `UPDATE orders SET completed_by = 'system' WHERE id = @order`, pgx.StrictNamedArgs{"order": d.Order.ID}); err != nil {
+	if _, err := db.Exec(context.Background(), `UPDATE deal.orders SET completed_by = 'system' WHERE id = @order`, pgx.StrictNamedArgs{"order": d.Order.ID}); err != nil {
 		t.Fatal(err)
 	}
 	if orderScreen(t, buyer.AccessToken, d.Order.ID).Order.CompletedBy != "system" {
@@ -251,7 +251,7 @@ func TestOrdersScreen(t *testing.T) {
 	}
 
 	expectStatus(t, call(t, "DELETE", review, nil, bearer(buyer.AccessToken)), http.StatusNoContent)
-	if _, err := db.Exec(context.Background(), `UPDATE reviews SET created_at = now() - interval '8 days' WHERE order_id = @order`, pgx.StrictNamedArgs{"order": shipped}); err != nil {
+	if _, err := db.Exec(context.Background(), `UPDATE trust.reviews SET created_at = now() - interval '8 days' WHERE order_id = @order`, pgx.StrictNamedArgs{"order": shipped}); err != nil {
 		t.Fatal(err)
 	}
 	if r := ordersScreen(t, buyer.AccessToken, "role=buying").Items[1].review(t); r.State != "deleted" || !r.Locked || r.Stars != nil || r.Text != nil || r.ID == nil {

@@ -27,7 +27,7 @@ func TestApproveNeedsTheApproversRole(t *testing.T) {
 	t.Parallel()
 	ctx, db, admin := context.Background(), pgtest.New(t), uuid.NewV7()
 	if _, err := db.Exec(ctx, `
-INSERT INTO console_members (id, email, display_name, console_role, status, password_hash, must_change_password,
+INSERT INTO console.members (id, email, display_name, console_role, status, password_hash, must_change_password,
                            credentials_version, totp_last_step, created_at, updated_at, write_id)
 VALUES (@id, @email, 'Minh', 'admin', 'active', 'x', false, 1, 0, @at, @at, @id)`,
 		pgx.StrictNamedArgs{"id": admin, "email": admin.String() + "@console.test", "at": settingsNow}); err != nil {
@@ -50,7 +50,7 @@ VALUES (@id, @email, 'Minh', 'admin', 'active', 'x', false, 1, 0, @at, @at, @id)
 	})
 
 	var turn, conversation uuid.UUID
-	if err = db.QueryRow(ctx, `SELECT id, conversation_id FROM agent_turns WHERE member_id = @admin`,
+	if err = db.QueryRow(ctx, `SELECT id, conversation_id FROM agent.turns WHERE member_id = @admin`,
 		pgx.StrictNamedArgs{"admin": admin}).Scan(&turn, &conversation); err != nil {
 		t.Fatal(err)
 	}

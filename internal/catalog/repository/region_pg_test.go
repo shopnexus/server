@@ -66,27 +66,22 @@ func TestCategories(t *testing.T) {
 		specs[0].Names[locale.Vietnamese] != "Dòng máy" || specs[0].Names[locale.English] != "Model" {
 		t.Errorf("iphone specs %v, %v", specs, leafErr)
 	}
-	// spec_labels, which the release before reads, names the keys in
-	// Vietnamese, and every key a category asks for is named in every
-	// language.
-	var stored map[string][]string
-	if err = db.QueryRow(ctx, `SELECT jsonb_object_agg(code, spec_labels) FROM categories`).Scan(&stored); err != nil {
-		t.Fatal(err)
-	}
+	// The labels name the keys in Vietnamese, and every key a category asks
+	// for is named in every language.
 	for _, c := range tree {
 		names := make([]string, len(c.Specs))
 		for i, sp := range c.Specs {
 			names[i] = sp.Name
 		}
-		if c.Specs == nil || !slices.Equal(c.SpecLabels, names) || !slices.Equal(c.SpecLabels, stored[c.Code]) {
-			t.Errorf("%s: specs %v, labels %v, stored %v", c.Code, c.Specs, c.SpecLabels, stored[c.Code])
+		if c.Specs == nil || !slices.Equal(c.SpecLabels, names) {
+			t.Errorf("%s: specs %v, labels %v", c.Code, c.Specs, c.SpecLabels)
 		}
 	}
 	for _, tag := range locale.Supported[1:] {
 		var missing []string
-		if err = db.QueryRow(ctx, `SELECT coalesce(array_agg(DISTINCT k.key), '{}') FROM categories c
+		if err = db.QueryRow(ctx, `SELECT coalesce(array_agg(DISTINCT k.key), '{}') FROM catalog.categories c
 CROSS JOIN LATERAL unnest(c.spec_keys) AS k (key)
-LEFT JOIN specs s ON s.key = k.key LEFT JOIN spec_names n ON n.key = k.key AND n.locale = @locale
+LEFT JOIN catalog.specs s ON s.key = k.key LEFT JOIN catalog.spec_names n ON n.key = k.key AND n.locale = @locale
 WHERE s.key IS NULL OR n.key IS NULL`, pgx.StrictNamedArgs{"locale": string(tag)}).Scan(&missing); err != nil || len(missing) > 0 {
 			t.Errorf("spec keys without a %s name: %v, %v", tag, missing, err)
 		}
@@ -99,8 +94,8 @@ WHERE s.key IS NULL OR n.key IS NULL`, pgx.StrictNamedArgs{"locale": string(tag)
 	// in English.
 	for _, tag := range locale.Supported[1:] {
 		var missing []string
-		if err = db.QueryRow(ctx, `SELECT coalesce(array_agg(c.code), '{}') FROM categories c
-LEFT JOIN category_names n ON n.code = c.code AND n.locale = @locale WHERE n.code IS NULL`,
+		if err = db.QueryRow(ctx, `SELECT coalesce(array_agg(c.code), '{}') FROM catalog.categories c
+LEFT JOIN catalog.category_names n ON n.code = c.code AND n.locale = @locale WHERE n.code IS NULL`,
 			pgx.StrictNamedArgs{"locale": string(tag)}).Scan(&missing); err != nil || len(missing) > 0 {
 			t.Errorf("%s lacks %v, %v", tag, missing, err)
 		}

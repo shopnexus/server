@@ -56,7 +56,7 @@ func TestListingStats(t *testing.T) {
 		t.Fatal(err)
 	}
 	var marks int
-	if err = e.db.QueryRow(ctx, `SELECT count(*) FROM listing_view_marks WHERE viewer_id = @ann`,
+	if err = e.db.QueryRow(ctx, `SELECT count(*) FROM discovery.listing_view_marks WHERE viewer_id = @ann`,
 		pgx.StrictNamedArgs{"ann": ann}).Scan(&marks); err != nil || marks != 0 {
 		t.Fatalf("marks after the erasure: %d %v", marks, err)
 	}

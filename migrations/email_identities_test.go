@@ -25,7 +25,7 @@ func TestEmailIdentities(t *testing.T) {
 		return err
 	}
 	identity := func(kind, value string) error {
-		return exec(`INSERT INTO identities (id, account_id, kind, identifier) VALUES (@id, @acc, @kind, @value)`,
+		return exec(`INSERT INTO account.identities (id, account_id, kind, identifier) VALUES (@id, @acc, @kind, @value)`,
 			pgx.StrictNamedArgs{"id": uuid.NewV7(), "acc": acc, "kind": kind, "value": value})
 	}
 	code := func(err error) string {
@@ -35,8 +35,8 @@ func TestEmailIdentities(t *testing.T) {
 		return ""
 	}
 	for _, q := range []string{
-		`INSERT INTO accounts (id, write_id) VALUES (@acc, @acc)`,
-		`INSERT INTO credentials (account_id, write_id) VALUES (@acc, @acc)`,
+		`INSERT INTO account.accounts (id, write_id) VALUES (@acc, @acc)`,
+		`INSERT INTO account.credentials (account_id, write_id) VALUES (@acc, @acc)`,
 	} {
 		if err := exec(q, pgx.StrictNamedArgs{"acc": acc}); err != nil {
 			t.Fatal(err)
@@ -54,8 +54,8 @@ func TestEmailIdentities(t *testing.T) {
 	if err := identity("google", "linh@gmail.com"); code(err) != "23514" {
 		t.Fatalf("kind google: %v", err)
 	}
-	challenge := `INSERT INTO otp_challenges (id, purpose, kind, destination, account_id, code_hash, ip, expires_at, created_at, write_id)
-VALUES (@id, @purpose, @kind, 'linh@example.com', @acc, '\x00', '127.0.0.1', @at, @at, @id)`
+	challenge := `INSERT INTO account.otp_challenges (id, purpose, kind, destination, account_id, code_hash, expires_at, created_at, write_id)
+VALUES (@id, @purpose, @kind, 'linh@example.com', @acc, '\x00', @at, @at, @id)`
 	at := time.Now()
 	for _, c := range []struct {
 		name, purpose, kind string

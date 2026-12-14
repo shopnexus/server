@@ -29,17 +29,17 @@ func TestConnectorsWriteIDAndAgents(t *testing.T) {
 		args pgx.StrictNamedArgs
 	}{
 		{
-			`INSERT INTO console_members (id, email, display_name, console_role, status, password_hash, must_change_password,
+			`INSERT INTO console.members (id, email, display_name, console_role, status, password_hash, must_change_password,
     credentials_version, totp_last_step, created_at, updated_at, write_id)
 VALUES (@m, @email, 'Minh', 'admin', 'active', 'x', false, 1, 0, @at, @at, @m)`,
 			pgx.StrictNamedArgs{"m": member, "email": member.String() + "@console.test", "at": now},
 		},
 		{
-			`INSERT INTO agent_conversations (id, member_id, created_at, updated_at, last_activity_at) VALUES (@c, @m, @at, @at, @at)`,
+			`INSERT INTO agent.agent_conversations (id, member_id, created_at, last_activity_at) VALUES (@c, @m, @at, @at)`,
 			pgx.StrictNamedArgs{"c": conversation, "m": member, "at": now},
 		},
 		{
-			`INSERT INTO agent_turns (id, conversation_id, member_id, agent_id, agent_name, model, capabilities, member_role, status,
+			`INSERT INTO agent.turns (id, conversation_id, member_id, agent_id, agent_name, model, capabilities, member_role, status,
     started_at, run_started_at, deadline_at)
 VALUES (@t, @c, @m, @a, 'Console assistant', 'm', '{}', 'admin', 'succeeded', @at, @at, @at)`,
 			pgx.StrictNamedArgs{"t": turn, "c": conversation, "m": member, "a": domain.ConsoleAssistant, "at": now},

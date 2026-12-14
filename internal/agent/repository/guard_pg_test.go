@@ -31,23 +31,23 @@ func TestHiddenValuesNamedAndErased(t *testing.T) {
 		args pgx.StrictNamedArgs
 	}{
 		{
-			`INSERT INTO console_members (id, email, display_name, console_role, status, password_hash, must_change_password,
+			`INSERT INTO console.members (id, email, display_name, console_role, status, password_hash, must_change_password,
     credentials_version, totp_last_step, created_at, updated_at, write_id)
 VALUES (@m, @email, 'Lan', 'moderator', 'active', 'x', false, 1, 0, @at, @at, @m)`,
 			pgx.StrictNamedArgs{"m": member, "email": member.String() + "@console.test", "at": now},
 		},
 		{
-			`INSERT INTO agent_conversations (id, member_id, subject_kind, subject_id, created_at, updated_at, last_activity_at)
-VALUES (@c, @m, 'account', @a, @at, @at, @at)`,
+			`INSERT INTO agent.agent_conversations (id, member_id, subject_kind, subject_id, created_at, last_activity_at)
+VALUES (@c, @m, 'account', @a, @at, @at)`,
 			pgx.StrictNamedArgs{"c": conversation, "m": member, "a": account, "at": now},
 		},
 		{
-			`INSERT INTO agent_conversations (id, member_id, created_at, updated_at, last_activity_at) VALUES (@c, @m, @at, @at, @at)`,
+			`INSERT INTO agent.agent_conversations (id, member_id, created_at, last_activity_at) VALUES (@c, @m, @at, @at)`,
 			pgx.StrictNamedArgs{"c": other, "m": member, "at": now},
 		},
 		{
 			// A member's secret from before guard names were kept for the guard.
-			`INSERT INTO agent_conversation_secrets (conversation_id, name, value, created_by, created_at) VALUES (@c, 'PHONE_2', 'x', @m, @at)`,
+			`INSERT INTO agent.conversation_secrets (conversation_id, name, value, created_by, created_at) VALUES (@c, 'PHONE_2', 'x', @m, @at)`,
 			pgx.StrictNamedArgs{"c": other, "m": member, "at": now},
 		},
 	} {
@@ -149,7 +149,7 @@ func TestGuardrailsSet(t *testing.T) {
 		t.Fatalf("unset %v %v", ok, err)
 	}
 	member := uuid.NewV7()
-	if _, err := db.Exec(ctx, `INSERT INTO console_members (id, email, display_name, console_role, status, password_hash,
+	if _, err := db.Exec(ctx, `INSERT INTO console.members (id, email, display_name, console_role, status, password_hash,
     must_change_password, credentials_version, totp_last_step, created_at, updated_at, write_id)
 VALUES (@m, @email, 'Lan', 'admin', 'active', 'x', false, 1, 0, @at, @at, @m)`,
 		pgx.StrictNamedArgs{"m": member, "email": member.String() + "@console.test", "at": now}); err != nil {
@@ -165,7 +165,7 @@ VALUES (@m, @email, 'Lan', 'admin', 'active', 'x', false, 1, 0, @at, @at, @m)`,
 		t.Fatalf("set %+v %v %v", x, ok, err)
 	}
 	var n int
-	if err := db.QueryRow(ctx, `SELECT count(*) FROM console_actions WHERE action_kind = 'ai.guardrails'`).Scan(&n); err != nil || n != 2 {
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM platform.console_actions WHERE action_kind = 'ai.guardrails'`).Scan(&n); err != nil || n != 2 {
 		t.Fatalf("actions %d %v", n, err)
 	}
 }

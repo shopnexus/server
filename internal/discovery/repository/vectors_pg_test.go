@@ -52,7 +52,7 @@ func hitsOf(t *testing.T, db *pgxpool.Pool, text string) int {
 	t.Helper()
 	var n int
 	h := sha256.Sum256([]byte(text))
-	if err := db.QueryRow(context.Background(), `SELECT hits FROM search_text_vectors
+	if err := db.QueryRow(context.Background(), `SELECT hits FROM discovery.search_text_vectors
 WHERE model_version = 'm1' AND text_hash = $1`, h[:]).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestPhotoVectors(t *testing.T) {
 		t.Fatal(err)
 	}
 	var n int
-	_ = db.QueryRow(ctx, `SELECT count(*) FROM search_photo_vectors`).Scan(&n)
+	_ = db.QueryRow(ctx, `SELECT count(*) FROM discovery.search_photo_vectors`).Scan(&n)
 	if n != 1 {
 		t.Fatalf("the expired row stays: %d rows", n)
 	}

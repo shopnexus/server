@@ -34,7 +34,7 @@ func scan(row pgx.CollectableRow) (domain.Payment, error) {
 func (s pgStore) Insert(ctx context.Context, p domain.Payment) (domain.Payment, error) {
 	st := p.State()
 	b := &pgx.Batch{}
-	b.Queue(`INSERT INTO payments (id, account_id, product, product_id, amount, gateway, status, pay_url, created_at, expires_at, write_id)
+	b.Queue(`INSERT INTO payment.payments (id, account_id, product, product_id, amount, gateway, status, pay_url, created_at, expires_at, write_id)
 VALUES (@id, @account, @product, @product_id, @amount, @gateway, @status, @pay_url, @created_at, @expires_at, @write_id)
 ON CONFLICT (product, product_id) DO NOTHING`, pgx.StrictNamedArgs{
 		"id": st.ID, "account": st.AccountID, "product": st.Product, "product_id": st.ProductID, "amount": st.Amount,
@@ -42,7 +42,7 @@ ON CONFLICT (product, product_id) DO NOTHING`, pgx.StrictNamedArgs{
 		"expires_at": st.ExpiresAt, "write_id": st.WriteID,
 	})
 	var out domain.Payment
-	b.Queue(`SELECT `+columns+` FROM payments WHERE product = @product AND product_id = @product_id`,
+	b.Queue(`SELECT `+columns+` FROM payment.payments WHERE product = @product AND product_id = @product_id`,
 		pgx.StrictNamedArgs{"product": st.Product, "product_id": st.ProductID}).Query(func(rows pgx.Rows) error {
 		var err error
 		if out, err = pgx.CollectExactlyOneRow(rows, scan); err != nil {
@@ -57,7 +57,7 @@ ON CONFLICT (product, product_id) DO NOTHING`, pgx.StrictNamedArgs{
 }
 
 func (s pgStore) Get(ctx context.Context, id uuid.UUID) (domain.Payment, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+columns+` FROM payments WHERE id = @id`, pgx.StrictNamedArgs{"id": id})
+	rows, err := s.db.Query(ctx, `SELECT `+columns+` FROM payment.payments WHERE id = @id`, pgx.StrictNamedArgs{"id": id})
 	if err != nil {
 		return domain.Payment{}, fmt.Errorf("select payment: %w", err)
 	}
@@ -76,7 +76,7 @@ func (s pgStore) GetMany(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]do
 	if len(ids) == 0 {
 		return out, nil
 	}
-	rows, err := s.db.Query(ctx, `SELECT `+columns+` FROM payments WHERE id = ANY(@ids)`, pgx.StrictNamedArgs{"ids": ids})
+	rows, err := s.db.Query(ctx, `SELECT `+columns+` FROM payment.payments WHERE id = ANY(@ids)`, pgx.StrictNamedArgs{"ids": ids})
 	if err != nil {
 		return nil, fmt.Errorf("select payments: %w", err)
 	}
@@ -93,7 +93,7 @@ func (s pgStore) GetMany(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]do
 func (s pgStore) Save(ctx context.Context, p *domain.Payment, writeID uuid.UUID, evs ...events.Event) error {
 	st := p.State()
 	b := &pgx.Batch{}
-	b.Queue(`UPDATE payments SET status = @status, gateway_ref = @gateway_ref, bank_code = @bank_code, result_code = @result_code,
+	b.Queue(`UPDATE payment.payments SET status = @status, gateway_ref = @gateway_ref, bank_code = @bank_code, result_code = @result_code,
     paid_at = @paid_at, closed_at = @closed_at, write_id = @write_id
 WHERE id = @id AND write_id = @read_write_id`, pgx.StrictNamedArgs{
 		"id": st.ID, "status": st.Status, "gateway_ref": st.GatewayRef, "bank_code": st.BankCode, "result_code": st.ResultCode,

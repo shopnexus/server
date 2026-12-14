@@ -54,7 +54,7 @@ func (c *Contracts) Run(ctx context.Context) {
 	defer func() {
 		dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), unlockWait)
 		defer cancel()
-		if _, err := c.pool.Exec(dctx, `DELETE FROM server_processes WHERE id = @id`, pgx.StrictNamedArgs{"id": c.id}); err != nil {
+		if _, err := c.pool.Exec(dctx, `DELETE FROM platform.server_processes WHERE id = @id`, pgx.StrictNamedArgs{"id": c.id}); err != nil {
 			c.log.WarnContext(dctx, "contracts: delete process row", "err", err)
 		}
 	}()
@@ -72,7 +72,7 @@ func (c *Contracts) Run(ctx context.Context) {
 
 // Tick beats once and applies what the gate lets through.
 func (c *Contracts) Tick(ctx context.Context) {
-	if _, err := c.pool.Exec(ctx, `INSERT INTO server_processes (id, contracts) VALUES (@id, @contracts)
+	if _, err := c.pool.Exec(ctx, `INSERT INTO platform.server_processes (id, contracts) VALUES (@id, @contracts)
 ON CONFLICT (id) DO UPDATE SET seen_at = now()`, pgx.StrictNamedArgs{"id": c.id, "contracts": c.versions}); err != nil {
 		if ctx.Err() == nil {
 			c.log.WarnContext(ctx, "contracts: beat", "err", err)
@@ -100,7 +100,7 @@ ON CONFLICT (id) DO UPDATE SET seen_at = now()`, pgx.StrictNamedArgs{"id": c.id,
 // Held is the gate of Contracts: it holds contract m back while a live
 // process's binary does not embed m.
 func Held(ctx context.Context, conn *pgx.Conn, m Migration) error {
-	rows, err := conn.Query(ctx, `SELECT id::text || ' since ' || to_char(started_at, 'YYYY-MM-DD HH24:MI') FROM server_processes
+	rows, err := conn.Query(ctx, `SELECT id::text || ' since ' || to_char(started_at, 'YYYY-MM-DD HH24:MI') FROM platform.server_processes
 WHERE seen_at > now() - make_interval(secs => @dead) AND NOT (@version = ANY (contracts))`,
 		pgx.StrictNamedArgs{"dead": deadAfter.Seconds(), "version": m.Version})
 	if err != nil {

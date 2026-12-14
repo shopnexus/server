@@ -2,7 +2,6 @@ package service_test
 
 import (
 	"context"
-	"net/netip"
 	"testing"
 	"uuid"
 
@@ -47,7 +46,7 @@ func (e *addEnv) account(t *testing.T, addr contact.Address) uuid.UUID {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = e.credentials.SignUp(context.Background(), a, domain.NewCredentials(a.ID(), domain.NewIdentity(uuid.NewV7(), addr, now), now), uuid.Nil()); err != nil {
+	if err = e.credentials.SignUp(context.Background(), a, domain.NewCredentials(a.ID(), domain.NewIdentity(uuid.NewV7(), addr, now)), uuid.Nil()); err != nil {
 		t.Fatal(err)
 	}
 	return a.ID()
@@ -60,7 +59,7 @@ func (e *addEnv) addChallenge(t *testing.T, owner uuid.UUID, to string) *service
 	id := uuid.NewV7()
 	dest := email(t, to)
 	hash := testCodes.Hash(dest, testCodes.For(id))
-	c := domain.NewChallenge(id, domain.PurposeAddIdentity, dest, &owner, netip.MustParseAddr("127.0.0.1"), hash, now)
+	c := domain.NewChallenge(id, domain.PurposeAddIdentity, dest, &owner, hash, now)
 	if _, err := e.challenges.Create(context.Background(), c, uuid.Nil()); err != nil {
 		t.Fatal(err)
 	}

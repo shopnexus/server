@@ -106,7 +106,7 @@ func (l *Loader) Load(ctx context.Context, pl *Plan, prog seedpack.Progress) (Re
 	}
 	workers := max(pl.opts.Workers, 1)
 
-	there, err := existing(ctx, db, "accounts", idsOf(pl.accounts, func(a seedpack.Account) uuid.UUID { return pl.ids[a.Key] }))
+	there, err := existing(ctx, db, "account.accounts", idsOf(pl.accounts, func(a seedpack.Account) uuid.UUID { return pl.ids[a.Key] }))
 	if err != nil {
 		return r.res, err
 	}
@@ -121,7 +121,7 @@ func (l *Loader) Load(ctx context.Context, pl *Plan, prog seedpack.Progress) (Re
 	}
 
 	ids := append(idsOf(pl.sales, func(s saleRow) uuid.UUID { return s.id }), idsOf(pl.onSale, func(x row) uuid.UUID { return x.id })...)
-	if there, err = existing(ctx, db, "listings", ids); err != nil {
+	if there, err = existing(ctx, db, "catalog.listings", ids); err != nil {
 		return r.res, err
 	}
 	if err = stage(ctx, prog, "sold", workers, pl.sales, func(ctx context.Context, s saleRow) error {
@@ -205,7 +205,7 @@ func (r *run) person(ctx context.Context, a seedpack.Account) error {
 		r.count(&r.res.People, false)
 		return nil
 	}
-	creds := accountdomain.NewCredentials(id, accountdomain.NewIdentity(seedpack.ID(r.name, "identity", a.Key, at), phone, at), at)
+	creds := accountdomain.NewCredentials(id, accountdomain.NewIdentity(seedpack.ID(r.name, "identity", a.Key, at), phone, at))
 	if err = r.credentials.SignUp(ctx, acc, creds, uuid.Nil()); errors.Is(err, accountdomain.ErrIdentityTaken) {
 		r.warnf("person %s: another account holds %s", a.Key, a.Phone)
 		r.count(&r.res.People, false)
@@ -518,7 +518,7 @@ func idsOf[T any](items []T, id func(T) uuid.UUID) []uuid.UUID {
 // existing returns which of ids have a row in table, accounts or listings.
 // A read of IDs only; no repository lists them in bulk.
 func existing(ctx context.Context, db *pgxpool.Pool, table string, ids []uuid.UUID) (map[uuid.UUID]bool, error) {
-	if !slices.Contains([]string{"accounts", "listings"}, table) {
+	if !slices.Contains([]string{"account.accounts", "catalog.listings"}, table) {
 		return nil, fmt.Errorf("existing: unknown table %s", table)
 	}
 	out := map[uuid.UUID]bool{}

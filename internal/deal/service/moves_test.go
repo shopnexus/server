@@ -23,7 +23,7 @@ func TestMoves(t *testing.T) {
 	v := e.open(t, buyer, l)
 	must(t)(e.deals.Offer(ctx, buyer, v.ID, 1_000_000))
 	var offer uuid.UUID
-	if err := e.db.QueryRow(ctx, `SELECT id FROM deal_moves WHERE deal_id = @id AND kind = 'offer'`,
+	if err := e.db.QueryRow(ctx, `SELECT id FROM deal.moves WHERE deal_id = @id AND kind = 'offer'`,
 		pgx.StrictNamedArgs{"id": v.ID}).Scan(&offer); err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestMovesNameTheirOrders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rows, err := e.db.Query(ctx, `SELECT id FROM deal_moves WHERE deal_id = @id`, pgx.StrictNamedArgs{"id": first.ID})
+	rows, err := e.db.Query(ctx, `SELECT id FROM deal.moves WHERE deal_id = @id`, pgx.StrictNamedArgs{"id": first.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func TestMovesNameTheirOrders(t *testing.T) {
 		t.Fatalf("latest order %+v", f.Order)
 	}
 	var offered uuid.UUID
-	if err = e.db.QueryRow(ctx, `SELECT id FROM deal_moves WHERE deal_id = @id AND kind = 'offer'`,
+	if err = e.db.QueryRow(ctx, `SELECT id FROM deal.moves WHERE deal_id = @id AND kind = 'offer'`,
 		pgx.StrictNamedArgs{"id": first.ID}).Scan(&offered); err != nil {
 		t.Fatal(err)
 	}

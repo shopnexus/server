@@ -2,7 +2,6 @@ package service_test
 
 import (
 	"context"
-	"net/netip"
 	"testing"
 	"time"
 	"uuid"
@@ -62,7 +61,7 @@ func (e *signInEnv) count(t *testing.T, table string) int {
 	t.Helper()
 	var n int
 	q := `SELECT count(*) FROM ` + table
-	if table == "accounts" {
+	if table == "account.accounts" {
 		// The ShopNexus system account is in every database; it is not counted.
 		q += ` WHERE id <> '` + domain.ShopNexusID.String() + `'`
 	}
@@ -87,7 +86,7 @@ func TestSignInCreatesThenFindsTheAccount(t *testing.T) {
 	first := e.signIn(t, "0901234567")
 	second := e.signIn(t, "+84 90 123 4567")
 	if first.Refused != nil || !first.IsNew || second.Refused != nil || second.IsNew || second.AccountID != first.AccountID ||
-		e.count(t, "accounts") != 1 || e.count(t, "identities") != 1 {
+		e.count(t, "account.accounts") != 1 || e.count(t, "account.identities") != 1 {
 		t.Fatalf("first %+v, second %+v", first, second)
 	}
 }
@@ -101,7 +100,7 @@ func TestSignInRetriedKey(t *testing.T) {
 	in := service.ProvenSignIn{Address: new(phone(t, "0901234567")), Key: uuid.NewV7()}
 	a, err1 := e.run.Request(context.Background(), in)
 	b, err2 := e.run.Request(context.Background(), in)
-	if err1 != nil || err2 != nil || a.AccountID != b.AccountID || !a.IsNew || !b.IsNew || e.count(t, "accounts") != 1 {
+	if err1 != nil || err2 != nil || a.AccountID != b.AccountID || !a.IsNew || !b.IsNew || e.count(t, "account.accounts") != 1 {
 		t.Fatalf("a %+v %v, b %+v %v", a, err1, b, err2)
 	}
 	in.Key = uuid.NewV7()
@@ -121,21 +120,6 @@ func TestSignInLetsASuspendedAccountIn(t *testing.T) {
 	}
 }
 
-// UC-ACC-01.
-func TestSignInMarksTheIdentityUsed(t *testing.T) {
-	t.Parallel()
-	e := startSignIn(t)
-	first := e.signIn(t, "0901234567")
-	e.clock.Add(time.Hour)
-	e.signIn(t, "0901234567")
-	var used time.Time
-	e.db.QueryRow(context.Background(), `SELECT last_used_at FROM identities WHERE account_id = @id`,
-		pgx.StrictNamedArgs{"id": first.AccountID}).Scan(&used)
-	if !used.Equal(now.Add(time.Hour)) {
-		t.Fatalf("last used %v", used)
-	}
-}
-
 type credentialsCommitThenFail struct {
 	repository.Credentials
 	restatetest.CommitThenFail
@@ -150,8 +134,8 @@ func TestSignInSurvivesCommitThenFail(t *testing.T) {
 	t.Parallel()
 	e := startSignIn(t, func(s *service.SignIn) { s.Credentials = &credentialsCommitThenFail{Credentials: s.Credentials} })
 	res := e.signIn(t, "0901234567")
-	if res.Refused != nil || !res.IsNew || e.count(t, "accounts") != 1 || e.count(t, "credentials") != 1 {
-		t.Fatalf("%+v, accounts %d, credentials %d", res, e.count(t, "accounts"), e.count(t, "credentials"))
+	if res.Refused != nil || !res.IsNew || e.count(t, "account.accounts") != 1 || e.count(t, "account.credentials") != 1 {
+		t.Fatalf("%+v, accounts %d, credentials %d", res, e.count(t, "account.accounts"), e.count(t, "account.credentials"))
 	}
 }
 
@@ -187,7 +171,7 @@ func TestSignInRacingADeletionTriesAgain(t *testing.T) {
 	t.Parallel()
 	e := startSignIn(t)
 	first := e.signIn(t, "0901234567")
-	if _, err := e.db.Exec(context.Background(), `UPDATE accounts
+	if _, err := e.db.Exec(context.Background(), `UPDATE account.accounts
 SET status = 'deleted', deleted_at = now(), display_name = NULL, bio = NULL, avatar_key = NULL WHERE id = @id`,
 		pgx.StrictNamedArgs{"id": first.AccountID}); err != nil {
 		t.Fatal(err)
@@ -201,7 +185,7 @@ func (e *signInEnv) challenge(t *testing.T, to string, purpose domain.Purpose, o
 	id := uuid.NewV7()
 	dest := email(t, to)
 	code = testCodes.For(id)
-	c = domain.NewChallenge(id, purpose, dest, owner, netip.MustParseAddr("127.0.0.1"), testCodes.Hash(dest, code), e.clock.Now())
+	c = domain.NewChallenge(id, purpose, dest, owner, testCodes.Hash(dest, code), e.clock.Now())
 	if _, err := e.challenges.Create(context.Background(), c, uuid.Nil()); err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +227,7 @@ func TestSignInByEmailCode(t *testing.T) {
 		t.Fatalf("second %+v", second)
 	}
 	var kind string
-	if err := e.db.QueryRow(context.Background(), `SELECT kind FROM identities WHERE account_id = @id`,
+	if err := e.db.QueryRow(context.Background(), `SELECT kind FROM account.identities WHERE account_id = @id`,
 		pgx.StrictNamedArgs{"id": first.AccountID}).Scan(&kind); err != nil || kind != "email" {
 		t.Fatalf("kind %q %v", kind, err)
 	}
@@ -292,7 +276,7 @@ func TestSignInByGoogleFindsTheEmailAccount(t *testing.T) {
 	byCode := e.guess(t, c, code)
 	res, err := e.run.Request(context.Background(), service.ProvenSignIn{Address: new(email(t, "Linh@Gmail.com"))},
 		restate.WithIdempotencyKey(uuid.NewV7().String()))
-	if err != nil || res.Refused != nil || res.IsNew || res.AccountID != byCode.AccountID || e.count(t, "accounts") != 1 {
+	if err != nil || res.Refused != nil || res.IsNew || res.AccountID != byCode.AccountID || e.count(t, "account.accounts") != 1 {
 		t.Fatalf("%+v %v", res, err)
 	}
 }

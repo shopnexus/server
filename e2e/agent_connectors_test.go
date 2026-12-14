@@ -340,7 +340,7 @@ func TestConsoleAgentConnectors(t *testing.T) {
 	waitTurn(t, lan, started.TurnID)
 
 	var kinds []string
-	if err := db.QueryRow(context.Background(), `SELECT array_agg(action_kind ORDER BY acted_at, id) FROM console_actions
+	if err := db.QueryRow(context.Background(), `SELECT array_agg(action_kind ORDER BY acted_at, id) FROM platform.console_actions
 WHERE target_kind = 'ai_connector' AND target_id = @id`, pgx.StrictNamedArgs{"id": c.ID}).Scan(&kinds); err != nil {
 		t.Fatal(err)
 	}
@@ -350,7 +350,7 @@ WHERE target_kind = 'ai_connector' AND target_id = @id`, pgx.StrictNamedArgs{"id
 		t.Errorf("the connector's console actions %v", kinds)
 	}
 	var background int
-	if err := db.QueryRow(context.Background(), `SELECT count(*) FROM console_actions
+	if err := db.QueryRow(context.Background(), `SELECT count(*) FROM platform.console_actions
 WHERE target_kind = 'ai_connector' AND target_id = @id AND details->'tools_background' = '["find_ticket"]'`,
 		pgx.StrictNamedArgs{"id": c.ID}).Scan(&background); err != nil || background != 1 {
 		t.Errorf("the background change's console actions %d %v", background, err)

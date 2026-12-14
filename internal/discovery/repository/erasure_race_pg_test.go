@@ -22,7 +22,7 @@ func TestDeletedAccountGetsNoSaveOrHistory(t *testing.T) {
 	db := pgtest.New(t)
 	gone := accounttest.New(t, db)
 	listing := listings(t, db, 1)[0]
-	if _, err := db.Exec(ctx, `UPDATE accounts
+	if _, err := db.Exec(ctx, `UPDATE account.accounts
 SET status = 'deleted', deleted_at = now(), display_name = NULL, bio = NULL, avatar_key = NULL WHERE id = @id`,
 		pgx.StrictNamedArgs{"id": gone}); err != nil {
 		t.Fatal(err)

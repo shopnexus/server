@@ -16,7 +16,7 @@ func (s *Console) UnlockMember(ctx context.Context, id uuid.UUID, by audit.Actor
 		return MemberView{}, err
 	}
 	now := s.d.Now()
-	err = s.d.Locks.Unlock(ctx, domain.LockKey(s.d.Keys.Locks, m.Email()), now, audit.Entry{Actor: by, Action: audit.MemberUnlock, Target: audit.Member(id), At: now})
+	err = s.d.Locks.Unlock(ctx, domain.LockKey(s.d.Keys.Locks, m.Email()), audit.Entry{Actor: by, Action: audit.MemberUnlock, Target: audit.Member(id), At: now})
 	if err != nil {
 		return MemberView{}, fmt.Errorf("unlock console member: %w", err)
 	}

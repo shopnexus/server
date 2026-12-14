@@ -57,7 +57,7 @@ func (s *Agent) CreateConversation(ctx context.Context, caller authn.ConsoleMemb
 	now := s.d.Now().UTC()
 	c, err := s.d.Conversations.OpenConversation(ctx, repository.Conversation{
 		ID: uuid.NewV7(), MemberID: caller.MemberID, SubjectKind: string(in.SubjectKind), SubjectID: in.SubjectID,
-		CreatedAt: now, UpdatedAt: now, LastActivityAt: now, RequestKey: in.Key,
+		CreatedAt: now, LastActivityAt: now, RequestKey: in.Key,
 	})
 	if err != nil {
 		return Conversation{}, fmt.Errorf("open the conversation: %w", err)
@@ -159,7 +159,7 @@ func (s *Agent) RenameConversation(ctx context.Context, caller authn.ConsoleMemb
 	if err := s.changeable(ctx, caller, id); err != nil {
 		return Conversation{}, err
 	}
-	c, err := s.d.Conversations.RenameConversation(ctx, id, title, s.d.Now().UTC())
+	c, err := s.d.Conversations.RenameConversation(ctx, id, title)
 	if errors.Is(err, repository.ErrNotFound) {
 		return Conversation{}, domain.ErrConversationNotFound
 	}

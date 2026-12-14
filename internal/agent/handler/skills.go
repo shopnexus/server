@@ -21,11 +21,11 @@ func (h *Handler) ListSkills(w http.ResponseWriter, r *http.Request) {
 // the file's bytes, which the request validator leaves unread.
 func (h *Handler) UploadSkill(w http.ResponseWriter, r *http.Request) {
 	h.extend(r, http.NewResponseController(w).SetReadDeadline)
-	httpx.ServeConsole(w, r, h.log, http.StatusCreated, func(c authn.ConsoleMember, in uploadRequest) (service.SkillUploadView, error) {
+	httpx.ServeConsole(w, r, h.log, http.StatusCreated, func(_ authn.ConsoleMember, in uploadRequest) (service.SkillUploadView, error) {
 		if r.ContentLength > domain.MaxSkillUploadBytes {
 			return service.SkillUploadView{}, domain.ErrSkillTooLarge
 		}
-		return h.svc.UploadSkill(r.Context(), c, in.Name, http.MaxBytesReader(w, r.Body, domain.MaxSkillUploadBytes+1))
+		return h.svc.UploadSkill(r.Context(), in.Name, http.MaxBytesReader(w, r.Body, domain.MaxSkillUploadBytes+1))
 	})
 }
 

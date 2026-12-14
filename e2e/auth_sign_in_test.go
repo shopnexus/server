@@ -143,7 +143,7 @@ func TestSignInRace(t *testing.T) {
 			}
 		}
 		var n int
-		if err := db.QueryRow(context.Background(), `SELECT count(*) FROM identities WHERE identifier = @phone`,
+		if err := db.QueryRow(context.Background(), `SELECT count(*) FROM account.identities WHERE identifier = @phone`,
 			pgx.StrictNamedArgs{"phone": phone}).Scan(&n); err != nil || n != 1 {
 			t.Fatalf("identities of %s: %d %v", phone, n, err)
 		}

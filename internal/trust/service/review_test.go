@@ -128,7 +128,7 @@ func TestReviewRetries(t *testing.T) {
 		t.Fatalf("the reviewer's reply: %v", err)
 	}
 	var replies int
-	if err = e.db.QueryRow(ctx, `SELECT count(*) FROM events WHERE kind = 'review.replied' AND subject_id = $1`, first.ID).Scan(&replies); err != nil || replies != 1 {
+	if err = e.db.QueryRow(ctx, `SELECT count(*) FROM platform.events WHERE kind = 'review.replied' AND subject_id = $1`, first.ID).Scan(&replies); err != nil || replies != 1 {
 		t.Fatalf("review.replied: %d %v", replies, err)
 	}
 }
@@ -193,7 +193,7 @@ func TestTwoSidesAndReply(t *testing.T) {
 		t.Fatalf("buyer's own review: %+v %v", own, err)
 	}
 	var replies int
-	if err = e.db.QueryRow(ctx, `SELECT count(*) FROM events WHERE kind = 'review.replied' AND subject_id = $1`, first.ID).Scan(&replies); err != nil || replies != 1 {
+	if err = e.db.QueryRow(ctx, `SELECT count(*) FROM platform.events WHERE kind = 'review.replied' AND subject_id = $1`, first.ID).Scan(&replies); err != nil || replies != 1 {
 		t.Fatalf("review.replied: %d %v", replies, err)
 	}
 }

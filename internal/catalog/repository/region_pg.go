@@ -20,13 +20,13 @@ func (s pgCategories) Tree(ctx context.Context, t locale.Tag) ([]domain.Category
 	rows, err := s.db.Query(ctx, `
 SELECT c.code, coalesce(c.parent_code, ''), coalesce(n.name, c.display_name),
        coalesce((SELECT json_agg(json_build_object('key', s.key, 'name', coalesce(sn.name, s.display_name)) ORDER BY k.i)
-                 FROM unnest(c.spec_keys) WITH ORDINALITY AS k (key, i) JOIN specs s ON s.key = k.key
-                 LEFT JOIN spec_names sn ON sn.key = s.key AND sn.locale = @locale), '[]'),
+                 FROM unnest(c.spec_keys) WITH ORDINALITY AS k (key, i) JOIN catalog.specs s ON s.key = k.key
+                 LEFT JOIN catalog.spec_names sn ON sn.key = s.key AND sn.locale = @locale), '[]'),
        ARRAY(SELECT s.display_name FROM unnest(c.spec_keys) WITH ORDINALITY AS k (key, i)
-             JOIN specs s ON s.key = k.key ORDER BY k.i)
-FROM categories c
-LEFT JOIN categories p ON p.code = c.parent_code
-LEFT JOIN category_names n ON n.code = c.code AND n.locale = @locale
+             JOIN catalog.specs s ON s.key = k.key ORDER BY k.i)
+FROM catalog.categories c
+LEFT JOIN catalog.categories p ON p.code = c.parent_code
+LEFT JOIN catalog.category_names n ON n.code = c.code AND n.locale = @locale
 ORDER BY c.parent_code IS NOT NULL, coalesce(p.sort_order, c.sort_order), c.sort_order`, pgx.StrictNamedArgs{"locale": string(t)})
 	if err != nil {
 		return nil, fmt.Errorf("select categories: %w", err)
@@ -43,9 +43,9 @@ func (s pgCategories) Leaf(ctx context.Context, code string) (bool, []domain.Spe
 	err := s.db.QueryRow(ctx, `
 SELECT coalesce((SELECT json_agg(json_build_object('key', s.key, 'names',
                     jsonb_build_object(@vi::text, s.display_name) ||
-                    coalesce((SELECT jsonb_object_agg(n.locale, n.name) FROM spec_names n WHERE n.key = s.key), '{}')) ORDER BY k.i)
-                 FROM unnest(c.spec_keys) WITH ORDINALITY AS k (key, i) JOIN specs s ON s.key = k.key), '[]')
-FROM categories c WHERE c.code = @code AND c.parent_code IS NOT NULL`,
+                    coalesce((SELECT jsonb_object_agg(n.locale, n.name) FROM catalog.spec_names n WHERE n.key = s.key), '{}')) ORDER BY k.i)
+                 FROM unnest(c.spec_keys) WITH ORDINALITY AS k (key, i) JOIN catalog.specs s ON s.key = k.key), '[]')
+FROM catalog.categories c WHERE c.code = @code AND c.parent_code IS NOT NULL`,
 		pgx.StrictNamedArgs{"code": code, "vi": string(locale.Vietnamese)}).Scan(&specs)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil, nil
@@ -57,8 +57,8 @@ FROM categories c WHERE c.code = @code AND c.parent_code IS NOT NULL`,
 }
 
 func (s pgCategories) SpecNames(ctx context.Context, t locale.Tag, keys []string) (map[string]string, error) {
-	rows, err := s.db.Query(ctx, `SELECT s.key, coalesce(n.name, s.display_name) FROM specs s
-LEFT JOIN spec_names n ON n.key = s.key AND n.locale = @locale WHERE s.key = ANY(@keys)`,
+	rows, err := s.db.Query(ctx, `SELECT s.key, coalesce(n.name, s.display_name) FROM catalog.specs s
+LEFT JOIN catalog.spec_names n ON n.key = s.key AND n.locale = @locale WHERE s.key = ANY(@keys)`,
 		pgx.StrictNamedArgs{"locale": string(t), "keys": keys})
 	if err != nil {
 		return nil, fmt.Errorf("select spec names: %w", err)
@@ -79,7 +79,7 @@ type pgRegions struct{ db *pgxpool.Pool }
 func NewRegions(db *pgxpool.Pool) Regions { return pgRegions{db} }
 
 func (s pgRegions) Provinces(ctx context.Context) ([]domain.Province, error) {
-	rows, err := s.db.Query(ctx, `SELECT code, display_name FROM provinces ORDER BY code`)
+	rows, err := s.db.Query(ctx, `SELECT code, display_name FROM region.provinces ORDER BY code`)
 	if err != nil {
 		return nil, fmt.Errorf("select provinces: %w", err)
 	}
@@ -91,7 +91,7 @@ func (s pgRegions) Provinces(ctx context.Context) ([]domain.Province, error) {
 }
 
 func (s pgRegions) Communes(ctx context.Context, provinceCode string) ([]domain.Commune, error) {
-	rows, err := s.db.Query(ctx, `SELECT code, province_code, display_name, lat, lng FROM communes
+	rows, err := s.db.Query(ctx, `SELECT code, province_code, display_name, lat, lng FROM region.communes
 WHERE province_code = @province ORDER BY display_name`, pgx.StrictNamedArgs{"province": provinceCode})
 	if err != nil {
 		return nil, fmt.Errorf("select communes: %w", err)
@@ -105,7 +105,7 @@ WHERE province_code = @province ORDER BY display_name`, pgx.StrictNamedArgs{"pro
 
 func (s pgRegions) Places(ctx context.Context, codes []string) ([]Place, error) {
 	rows, err := s.db.Query(ctx, `SELECT c.code, c.province_code, c.display_name, c.lat, c.lng, p.display_name
-FROM communes c JOIN provinces p ON p.code = c.province_code WHERE c.code = ANY(@codes)`, pgx.StrictNamedArgs{"codes": codes})
+FROM region.communes c JOIN region.provinces p ON p.code = c.province_code WHERE c.code = ANY(@codes)`, pgx.StrictNamedArgs{"codes": codes})
 	if err != nil {
 		return nil, fmt.Errorf("select communes: %w", err)
 	}
@@ -120,13 +120,13 @@ func (s pgRegions) FindPlaces(ctx context.Context, names []string) (map[string][
 	rows, err := s.db.Query(ctx, `
 WITH asked AS (SELECT DISTINCT unnest(@names::text[]) AS place_name)
 SELECT avg(c.lat), avg(c.lng), a.place_name FROM asked a
-JOIN provinces p ON lower(p.display_name) = lower(a.place_name)
+JOIN region.provinces p ON lower(p.display_name) = lower(a.place_name)
    OR lower(regexp_replace(p.display_name, '^(Thành phố|Tỉnh) ', '')) = lower(a.place_name)
-JOIN communes c ON c.province_code = p.code
+JOIN region.communes c ON c.province_code = p.code
 GROUP BY a.place_name, p.code
 UNION ALL
 SELECT c.lat, c.lng, a.place_name FROM asked a
-JOIN communes c ON lower(c.display_name) = lower(a.place_name)
+JOIN region.communes c ON lower(c.display_name) = lower(a.place_name)
    OR lower(regexp_replace(c.display_name, '^(Phường|Xã|Đặc khu) ', '')) = lower(a.place_name)`,
 		pgx.StrictNamedArgs{"names": names})
 	if err != nil {
@@ -149,7 +149,7 @@ JOIN communes c ON lower(c.display_name) = lower(a.place_name)
 
 func (s pgRegions) Nearest(ctx context.Context, p domain.Point) (Place, error) {
 	rows, err := s.db.Query(ctx, `SELECT c.code, c.province_code, c.display_name, c.lat, c.lng, p.display_name
-FROM communes c JOIN provinces p ON p.code = c.province_code
+FROM region.communes c JOIN region.provinces p ON p.code = c.province_code
 ORDER BY power(c.lat - @lat, 2) + power((c.lng - @lng) * cos(radians(@lat)), 2), c.code LIMIT 1`,
 		pgx.StrictNamedArgs{"lat": p.Lat, "lng": p.Lng})
 	if err != nil {

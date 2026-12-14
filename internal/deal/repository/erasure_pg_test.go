@@ -41,7 +41,7 @@ func TestOpenOrdersActiveOfAndScrub(t *testing.T) {
 		t.Fatal(err)
 	}
 	var name, phone, street, commune string
-	if err = db.QueryRow(ctx, `SELECT recipient_name, recipient_phone, recipient_street, recipient_commune FROM orders WHERE deal_id = @id`,
+	if err = db.QueryRow(ctx, `SELECT recipient_name, recipient_phone, recipient_street, recipient_commune FROM deal.orders WHERE deal_id = @id`,
 		pgx.StrictNamedArgs{"id": d.ID()}).Scan(&name, &phone, &street, &commune); err != nil {
 		t.Fatal(err)
 	}

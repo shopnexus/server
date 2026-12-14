@@ -433,7 +433,7 @@ func (l *Loader) countThere(ctx context.Context, pl *Plan) error {
 		a := &pl.accounts[i]
 		ids = append(ids, pl.ids[a.Key])
 	}
-	there, err := existing(ctx, l.d.Pool, "accounts", ids)
+	there, err := existing(ctx, l.d.Pool, "account.accounts", ids)
 	if err != nil {
 		return err
 	}
@@ -443,7 +443,7 @@ func (l *Loader) countThere(ctx context.Context, pl *Plan) error {
 		r := &pl.onSale[i]
 		ids = append(ids, r.id)
 	}
-	if there, err = existing(ctx, l.d.Pool, "listings", ids); err != nil {
+	if there, err = existing(ctx, l.d.Pool, "catalog.listings", ids); err != nil {
 		return err
 	}
 	pl.Listings = Count{Total: len(ids), There: len(there)}
@@ -452,7 +452,7 @@ func (l *Loader) countThere(ctx context.Context, pl *Plan) error {
 		s := &pl.sales[i]
 		ids = append(ids, s.id)
 	}
-	if there, err = existing(ctx, l.d.Pool, "listings", ids); err != nil {
+	if there, err = existing(ctx, l.d.Pool, "catalog.listings", ids); err != nil {
 		return err
 	}
 	pl.Sold = Count{Total: len(ids), There: len(there)}

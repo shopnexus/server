@@ -17,7 +17,7 @@ const approvalColumns = `a.id, a.conversation_id, a.turn_id, a.member_id, a.oper
     a.claimed_by, a.claimed_at`
 
 // approvalFrom is the approvals with their connectors.
-const approvalFrom = ` FROM agent_approvals AS a LEFT JOIN agent_connectors AS k ON k.id = a.connector_id`
+const approvalFrom = ` FROM agent.approvals AS a LEFT JOIN agent.connectors AS k ON k.id = a.connector_id`
 
 func scanApproval(r pgx.CollectableRow) (Approval, error) {
 	var a Approval
@@ -58,7 +58,7 @@ func filesOrNil(files []ResultFile) any {
 }
 
 func (s pgConversations) AddApproval(ctx context.Context, a Approval) error {
-	if _, err := s.db.Exec(ctx, `INSERT INTO agent_approvals (id, conversation_id, turn_id, member_id, operation, method,
+	if _, err := s.db.Exec(ctx, `INSERT INTO agent.approvals (id, conversation_id, turn_id, member_id, operation, method,
     path, headers, body, status, created_at, call_id, call_input, kind, connector_id, call_source)
 VALUES (@id, @conversation, @turn, @member, @operation, @method, @path, @headers, @body, 'pending', @at,
     nullif(@call_id, ''), @call_input, @kind, @connector, nullif(@source, ''))
@@ -87,7 +87,7 @@ func (s pgConversations) Approval(ctx context.Context, id uuid.UUID) (Approval, 
 
 func (s pgConversations) Approvals(ctx context.Context, f ApprovalFilter) ([]Approval, error) {
 	return collectApprovals(s.db.Query(ctx, `SELECT `+approvalColumns+approvalFrom+`
-JOIN agent_conversations AS c ON c.id = a.conversation_id
+JOIN agent.agent_conversations AS c ON c.id = a.conversation_id
 WHERE (c.subject_kind IS NOT NULL OR c.member_id = @member)
     AND (@conversation::uuid IS NULL OR a.conversation_id = @conversation)
     AND (@status = '' OR a.status = @status)
@@ -117,7 +117,7 @@ func (s pgConversations) Decide(ctx context.Context, id uuid.UUID, decide func(A
 		if err != nil {
 			return err
 		}
-		if _, err = tx.Exec(ctx, `UPDATE agent_approvals SET status = @status, decided_by = @by, decided_at = @at,
+		if _, err = tx.Exec(ctx, `UPDATE agent.approvals SET status = @status, decided_by = @by, decided_at = @at,
     result_status = @result_status, result_body = @result_body, result_attachments = @attachments
 WHERE id = @id`, pgx.StrictNamedArgs{
 			"id": id, "status": d.Status, "by": d.By, "at": d.At, "result_status": d.ResultStatus,
@@ -134,7 +134,7 @@ WHERE id = @id`, pgx.StrictNamedArgs{
 }
 
 func (s pgConversations) ClaimApproval(ctx context.Context, id, by uuid.UUID, at time.Time) (Approval, error) {
-	tag, err := s.db.Exec(ctx, `UPDATE agent_approvals SET claimed_by = @by, claimed_at = @at
+	tag, err := s.db.Exec(ctx, `UPDATE agent.approvals SET claimed_by = @by, claimed_at = @at
 WHERE id = @id AND status = 'pending' AND claimed_at IS NULL`, pgx.StrictNamedArgs{"id": id, "by": by, "at": at})
 	if err != nil {
 		return Approval{}, fmt.Errorf("claim agent approval: %w", err)
@@ -143,7 +143,7 @@ WHERE id = @id AND status = 'pending' AND claimed_at IS NULL`, pgx.StrictNamedAr
 }
 
 func (s pgConversations) SettleClaim(ctx context.Context, id uuid.UUID, claimedAt time.Time, d Decision) (Approval, error) {
-	tag, err := s.db.Exec(ctx, `UPDATE agent_approvals SET status = @status, decided_by = @by, decided_at = @at,
+	tag, err := s.db.Exec(ctx, `UPDATE agent.approvals SET status = @status, decided_by = @by, decided_at = @at,
     result_status = @result_status, result_body = @result_body, result_attachments = @attachments
 WHERE id = @id AND status = 'pending' AND claimed_by = @by AND claimed_at = @claimed`, pgx.StrictNamedArgs{
 		"id": id, "status": d.Status, "by": d.By, "at": d.At, "result_status": d.ResultStatus,
@@ -157,7 +157,7 @@ WHERE id = @id AND status = 'pending' AND claimed_by = @by AND claimed_at = @cla
 
 func (s pgConversations) SettleLost(ctx context.Context, id uuid.UUID, before, at time.Time, body json.RawMessage,
 ) (Approval, bool, error) {
-	tag, err := s.db.Exec(ctx, `UPDATE agent_approvals SET status = 'failed', decided_by = claimed_by, decided_at = @at,
+	tag, err := s.db.Exec(ctx, `UPDATE agent.approvals SET status = 'failed', decided_by = claimed_by, decided_at = @at,
     result_body = @body
 WHERE id = @id AND status = 'pending' AND claimed_at < @before`, pgx.StrictNamedArgs{
 		"id": id, "at": at, "body": jsonOrNil(body), "before": before,
@@ -192,7 +192,7 @@ func (s pgConversations) MarkReported(ctx context.Context, ids []uuid.UUID, at t
 	if len(ids) == 0 {
 		return nil
 	}
-	if _, err := s.db.Exec(ctx, `UPDATE agent_approvals SET reported_at = @at WHERE id = ANY(@ids)`,
+	if _, err := s.db.Exec(ctx, `UPDATE agent.approvals SET reported_at = @at WHERE id = ANY(@ids)`,
 		pgx.StrictNamedArgs{"ids": ids, "at": at}); err != nil {
 		return fmt.Errorf("mark agent approvals reported: %w", err)
 	}

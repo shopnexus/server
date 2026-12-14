@@ -71,7 +71,7 @@ func TestQuickSignUpLimits(t *testing.T) {
 	if res := e.quick(t, "203.0.113.1", uuid.NewV7()); res.Refused != nil {
 		t.Fatalf("a day later: %+v", res.Refused)
 	}
-	if n := e.count(t, "accounts"); n != 22 {
+	if n := e.count(t, "account.accounts"); n != 22 {
 		t.Fatalf("%d accounts, want 22", n)
 	}
 }
@@ -88,7 +88,7 @@ func TestQuickSignUpRetriedKey(t *testing.T) {
 	if err != nil || again.Refused != nil || again.AccountID != first.AccountID || !again.IsNew || !again.Quick {
 		t.Fatalf("%+v, first %+v, %v", again, first, err)
 	}
-	if n := e.count(t, "accounts"); n != 1 {
+	if n := e.count(t, "account.accounts"); n != 1 {
 		t.Fatalf("%d accounts", n)
 	}
 }

@@ -168,22 +168,6 @@ func (s SignIn) Run(ctx restate.Context, in ProvenSignIn) (SignInResult, error) 
 		case domain.StatusActive:
 		default: // the CHECK on accounts.status allows no other status
 		}
-		// last_used_at is a hint for the dormant check. A lost race or an
-		// identity removed meanwhile costs nothing, so the step ignores both.
-		markWrite := restatex.NewID(ctx, at)
-		if err := restate.RunVoid(ctx, func(rc restate.RunContext) error {
-			c, stepErr := s.Credentials.Get(rc, f.Ref.AccountID)
-			if stepErr == nil {
-				stepErr = c.MarkUsed(f.Ref.IdentityID, at)
-			}
-			if stepErr == nil {
-				stepErr = restatex.Ignore(s.Credentials.Save(rc, &c, markWrite), repository.ErrConflict)
-			}
-			stepErr = restatex.Ignore(stepErr, domain.ErrUnknownIdentity)
-			return restatex.Ignore(stepErr, repository.ErrNotFound)
-		}); err != nil {
-			return SignInResult{}, fmt.Errorf("mark identity used: %w", err)
-		}
 		return SignInResult{AccountID: f.Ref.AccountID, IsNew: st.SignedUp, Quick: st.Quick}, nil
 	}
 
@@ -196,7 +180,7 @@ func (s SignIn) Run(ctx restate.Context, in ProvenSignIn) (SignInResult, error) 
 	if in.Quick != nil {
 		a = domain.NewQuick(accountID, domain.QuickName(in.Key), at)
 	}
-	c := domain.NewCredentials(accountID, domain.NewIdentity(identityID, addr, at), at)
+	c := domain.NewCredentials(accountID, domain.NewIdentity(identityID, addr, at))
 	created := events.Event{ID: eventID, Kind: events.AccountCreated, SubjectID: accountID, OccurredAt: at}
 	taken, err := restate.Run(ctx, func(rc restate.RunContext) (bool, error) {
 		return restatex.Outcome(s.Credentials.SignUp(rc, a, c, in.Key, created), domain.ErrIdentityTaken)
