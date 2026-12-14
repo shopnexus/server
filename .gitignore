@@ -10,6 +10,8 @@
 !/.golangci.yml
 !/.sqlfluff
 !/.sqlfluffignore
+!/.squawk.toml
+!/.squawk-contract.toml
 !/.superdesign/
 !/AGENTS.md
 !/CONTRIBUTING.md

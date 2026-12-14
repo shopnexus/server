@@ -63,6 +63,17 @@ jobs:
           mapfile -t files < <(git diff --name-only --diff-filter=A "$BASE" HEAD -- 'migrations/*.sql')
           [[ ${#files[@]} -gt 0 ]] || exit 0
           pipx run sqlfluff==4.5.0 lint "${files[@]}"
+      # Expand files may not drop or rename what the version before uses;
+      # contract files may drop.
+      - name: squawk on new migrations
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          [[ -n $BASE && ! $BASE =~ ^0+$ ]] || exit 0
+          mapfile -t expand < <(git diff --name-only --diff-filter=A "$BASE" HEAD -- 'migrations/[0-9]*.sql')
+          mapfile -t contract < <(git diff --name-only --diff-filter=A "$BASE" HEAD -- 'migrations/contract/*.sql')
+          [[ ${#expand[@]} -eq 0 ]] || pipx run --spec squawk-cli==2.75.0 squawk -c .squawk.toml "${expand[@]}"
+          [[ ${#contract[@]} -eq 0 ]] || pipx run --spec squawk-cli==2.75.0 squawk -c .squawk-contract.toml "${contract[@]}"
 
   # Runs beside check and pushes the image by digest only, so nothing can
   # deploy it yet. Only the final stage's layers go to the cache: the build

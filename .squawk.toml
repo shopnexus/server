@@ -1,0 +1,11 @@
+# Lints the new migrations in CI. The migrator sets lock_timeout and runs each
+# file in a transaction; int keys are the house style.
+pg_version = "18.0"
+assume_in_transaction = true
+excluded_rules = [
+    "require-lock-timeout",
+    "require-statement-timeout",
+    "prefer-bigint-over-int",
+    "prefer-bigint-over-smallint",
+    "prefer-identity",
+]

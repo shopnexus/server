@@ -98,6 +98,9 @@ that must survive a crash and delivers events between modules.
 - A rule one row can show is also a CHECK (added `NOT VALID` on a table
   with rows). Every foreign key has an index. No column is named after an
   SQL keyword. Never edit an applied migration.
+- A migration in `migrations/` only adds, so the version before still runs
+  on it; drops and renames go through a new column plus a file in
+  `migrations/contract/` in the same change (`architecture/data`).
 - A cap or "only one" rule holds under an advisory lock on the owner, in
   the insert's transaction, backed by a partial unique index where it can
   be. A write that keeps a row of the caller share-locks the account row

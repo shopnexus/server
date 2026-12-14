@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/url"
 	"os"
 	"strings"
@@ -116,18 +117,21 @@ func NewForMain(adminURL string) (*pgxpool.Pool, func(), error) {
 }
 
 // template returns the name of a template database holding the current
-// migrations, building it when it does not exist. The name carries a hash of
-// each migration's file name and content, so adding, changing or renumbering
-// one produces a new template.
+// migrations, expand then contract, building it when it does not exist. The
+// name carries a hash of each migration's file name and content, so adding,
+// changing or renumbering one produces a new template.
 func template(adminURL string) (string, error) {
-	migs, loadErr := postgres.LoadMigrations(migrations.FS)
-	if loadErr != nil {
-		return "", fmt.Errorf("load migrations: %w", loadErr)
-	}
 	h := sha256.New()
-	for _, m := range migs {
-		h.Write([]byte(m.File()))
-		h.Write(m.Checksum[:])
+	for i, fsys := range []fs.FS{migrations.FS, migrations.ContractFS} {
+		migs, loadErr := postgres.LoadMigrations(fsys)
+		if loadErr != nil {
+			return "", fmt.Errorf("load migrations: %w", loadErr)
+		}
+		h.Write([]byte{byte(i)})
+		for _, m := range migs {
+			h.Write([]byte(m.File()))
+			h.Write(m.Checksum[:])
+		}
 	}
 	name := "server_tpl_" + hex.EncodeToString(h.Sum(nil))[:12]
 
@@ -154,6 +158,9 @@ func template(adminURL string) (string, error) {
 			return fmt.Errorf("connect to template: %w", err)
 		}
 		_, err = postgres.Migrate(ctx, pool, migrations.FS)
+		if err == nil {
+			_, err = postgres.Contract(ctx, pool, migrations.ContractFS, nil)
+		}
 		// CREATE DATABASE ... TEMPLATE fails while anyone is connected to
 		// the template, so close before renaming and cloning.
 		pool.Close()

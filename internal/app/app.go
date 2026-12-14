@@ -289,16 +289,21 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, opts ...Optio
 		return nil, err
 	}
 	a.bg.Go(func() {
-		if err := bus.Run(runCtx); err != nil {
-			log.ErrorContext(runCtx, "event bus stopped", "err", err)
+		if runErr := bus.Run(runCtx); runErr != nil {
+			log.ErrorContext(runCtx, "event bus stopped", "err", runErr)
 		}
 	})
 	a.bg.Go(func() {
-		if err := a.hub.Run(runCtx); err != nil {
-			log.ErrorContext(runCtx, "stream hub stopped", "err", err)
+		if runErr := a.hub.Run(runCtx); runErr != nil {
+			log.ErrorContext(runCtx, "stream hub stopped", "err", runErr)
 		}
 	})
 	a.bg.Go(func() { a.relay.Run(runCtx) })
+	contracts, err := postgres.NewContracts(pool, migrations.ContractFS, log)
+	if err != nil {
+		return nil, fmt.Errorf("contracts: %w", err)
+	}
+	a.bg.Go(func() { contracts.Run(runCtx) })
 
 	// Trace is outermost, so a panic's 500 carries a trace id and gets its
 	// access log line.
