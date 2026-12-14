@@ -21,6 +21,8 @@ make test   # every test, then golangci-lint
 make down   # stop everything
 ```
 
+`git config core.hooksPath .githooks`, once per clone, runs gitleaks, golangci-lint, `go vet` and sqlfluff on the pushed commit before each push.
+
 ## Contributing
 
 Issues and pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md).

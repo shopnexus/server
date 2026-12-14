@@ -3,5 +3,6 @@
 tmp/
 bin/
 .git/
+.githooks/
 .superdesign/
 loadtest/
