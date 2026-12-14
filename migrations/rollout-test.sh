@@ -30,5 +30,6 @@ fi
 if [ -n "$old" ]; then
   echo "rollout-test: the running server's code on the new expand files"
   run "$old" "" || failed=1
+  git worktree remove --force "$old"
 fi
 exit "$failed"
