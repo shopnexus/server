@@ -14,6 +14,7 @@ import (
 	"io/fs"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"uuid"
@@ -116,6 +117,33 @@ func NewForMain(adminURL string) (*pgxpool.Pool, func(), error) {
 	return create(adminURL, tpl)
 }
 
+// holdContract reads PGTEST_HOLD_CONTRACT: the first contract version the
+// template leaves out, so tests see the schema an old build drains on.
+func holdContract() (int, error) {
+	v := os.Getenv("PGTEST_HOLD_CONTRACT")
+	if v == "" {
+		return 0, nil
+	}
+	n, err := strconv.Atoi(strings.TrimLeft(v, "0"))
+	if err != nil || n <= 0 {
+		return 0, fmt.Errorf("PGTEST_HOLD_CONTRACT %q: want a migration version", v)
+	}
+	return n, nil
+}
+
+// held holds back every contract from version hold on; 0 holds none.
+func held(hold int) postgres.Gate {
+	if hold == 0 {
+		return nil
+	}
+	return func(_ context.Context, _ *pgx.Conn, m postgres.Migration) error {
+		if m.Version >= hold {
+			return fmt.Errorf("%w: PGTEST_HOLD_CONTRACT", postgres.ErrHeld)
+		}
+		return nil
+	}
+}
+
 // template returns the name of a template database holding the current
 // migrations, expand then contract, building it when it does not exist. The
 // name carries a hash of each migration's file name and content, so adding,
@@ -133,6 +161,11 @@ func template(adminURL string) (string, error) {
 			h.Write(m.Checksum[:])
 		}
 	}
+	hold, holdErr := holdContract()
+	if holdErr != nil {
+		return "", holdErr
+	}
+	h.Write([]byte("hold " + strconv.Itoa(hold)))
 	name := "server_tpl_" + hex.EncodeToString(h.Sum(nil))[:12]
 
 	err := withAdmin(adminURL, func(ctx context.Context, conn *pgx.Conn) error {
@@ -159,7 +192,10 @@ func template(adminURL string) (string, error) {
 		}
 		_, err = postgres.Migrate(ctx, pool, migrations.FS)
 		if err == nil {
-			_, err = postgres.Contract(ctx, pool, migrations.ContractFS, nil)
+			_, err = postgres.Contract(ctx, pool, migrations.ContractFS, held(hold))
+			if errors.Is(err, postgres.ErrHeld) {
+				err = nil
+			}
 		}
 		// CREATE DATABASE ... TEMPLATE fails while anyone is connected to
 		// the template, so close before renaming and cloning.
