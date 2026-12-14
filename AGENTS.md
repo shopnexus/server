@@ -104,9 +104,11 @@ that must survive a crash and delivers events between modules.
   SQL keyword. Never edit an applied migration.
 - A migration in `migrations/` only adds, so the version before still runs
   on it; drops and renames go through a new column plus a file in
-  `migrations/contract/` in the same change (`architecture/data`). While a
-  contract is unreleased, `make test` runs the code again without it
-  (`migrations/pending-contract.sh`, `PGTEST_HOLD_CONTRACT`).
+  `migrations/contract/` in the same change (`architecture/data`). A
+  column the code stops writing gets `DROP NOT NULL` in the expand file, not
+  a default, which its CHECKs may refuse. While a contract is unreleased,
+  `make test` runs the code again without it (`migrations/pending-contract.sh`,
+  `PGTEST_HOLD_CONTRACT`).
 - A cap or "only one" rule holds under an advisory lock on the owner, in
   the insert's transaction, backed by a partial unique index where it can
   be. A write that keeps a row of the caller share-locks the account row
