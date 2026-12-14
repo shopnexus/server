@@ -149,9 +149,15 @@ type foreignKey struct {
 }
 
 func foreignKeys(ctx context.Context, l *Loader) ([]foreignKey, error) {
+	// Names are built with their schema: regclass::text drops a schema that
+	// search_path holds.
 	rows, err := l.d.Pool.Query(ctx, `
-SELECT c.conrelid::regclass::text, a.attname::text, c.confrelid::regclass::text, pa.attname::text
+SELECT cn.nspname || '.' || cc.relname, a.attname::text, pn.nspname || '.' || pc.relname, pa.attname::text
 FROM pg_constraint c
+JOIN pg_class cc ON cc.oid = c.conrelid
+JOIN pg_namespace cn ON cn.oid = cc.relnamespace
+JOIN pg_class pc ON pc.oid = c.confrelid
+JOIN pg_namespace pn ON pn.oid = pc.relnamespace
 JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
 JOIN pg_attribute pa ON pa.attrelid = c.confrelid AND pa.attnum = c.confkey[1]
 WHERE c.contype = 'f' AND cardinality(c.conkey) = 1 AND c.confdeltype IN ('a', 'r')
