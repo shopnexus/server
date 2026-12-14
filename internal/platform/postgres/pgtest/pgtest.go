@@ -221,7 +221,7 @@ func create(adminURL, tpl string) (*pgxpool.Pool, func(), error) {
 		if _, err := conn.Exec(ctx, "CREATE DATABASE "+name+" TEMPLATE "+tpl); err != nil {
 			return fmt.Errorf("clone template: %w", err)
 		}
-		return nil
+		return copySettings(ctx, conn, tpl, name)
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("create test database: %w", err)
@@ -250,6 +250,30 @@ func create(adminURL, tpl string) (*pgxpool.Pool, func(), error) {
 		}
 	}
 	return pool, drop, nil
+}
+
+// copySettings gives clone the template's ALTER DATABASE ... SET settings,
+// which CREATE DATABASE ... TEMPLATE leaves behind.
+func copySettings(ctx context.Context, conn *pgx.Conn, tpl, clone string) error {
+	var settings []string
+	err := conn.QueryRow(ctx, `SELECT coalesce((SELECT s.setconfig FROM pg_db_role_setting s
+    JOIN pg_database d ON d.oid = s.setdatabase WHERE d.datname = @tpl AND s.setrole = 0), '{}')`,
+		pgx.StrictNamedArgs{"tpl": tpl}).Scan(&settings)
+	if err != nil {
+		return fmt.Errorf("read template settings: %w", err)
+	}
+	for _, kv := range settings {
+		k, v, _ := strings.Cut(kv, "=")
+		// A list such as search_path is stored as SQL already; a value
+		// goes in as a literal, as pg_dumpall writes them.
+		if k != "search_path" {
+			v = "'" + strings.ReplaceAll(v, "'", "''") + "'"
+		}
+		if _, err := conn.Exec(ctx, "ALTER DATABASE "+clone+" SET "+k+" = "+v); err != nil {
+			return fmt.Errorf("copy setting %s: %w", k, err)
+		}
+	}
+	return nil
 }
 
 // withAdmin runs fn on one admin connection holding cloneLock.

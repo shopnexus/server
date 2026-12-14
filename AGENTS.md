@@ -106,9 +106,9 @@ that must survive a crash and delivers events between modules.
   on it; drops and renames go through a new column plus a file in
   `migrations/contract/` in the same change (`architecture/data`). A
   column the code stops writing gets `DROP NOT NULL` in the expand file, not
-  a default, which its CHECKs may refuse. While a contract is unreleased,
-  `make test` runs the code again without it (`migrations/pending-contract.sh`,
-  `PGTEST_HOLD_CONTRACT`).
+  a default, which its CHECKs may refuse. While migrations are unreleased,
+  `make test` also runs the new code without the contract and the running
+  server's code with the new expand files (`migrations/*.sh`).
 - A cap or "only one" rule holds under an advisory lock on the owner, in
   the insert's transaction, backed by a partial unique index where it can
   be. A write that keeps a row of the caller share-locks the account row
