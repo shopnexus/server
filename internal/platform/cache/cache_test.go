@@ -76,17 +76,17 @@ func TestMapSharesOneRead(t *testing.T) {
 	release := make(chan struct{})
 	var mu sync.Mutex
 	reads := 0
-	read := func(context.Context) (int, error) {
-		mu.Lock()
-		reads++
-		mu.Unlock()
-		<-release
-		return 7, nil
-	}
 	var wg sync.WaitGroup
 	for range 5 {
 		wg.Go(func() {
-			if v, err := m.Load(context.Background(), "k", read); err != nil || v != 7 {
+			v, err := m.Load(context.Background(), "k", func(context.Context) (int, error) {
+				mu.Lock()
+				reads++
+				mu.Unlock()
+				<-release
+				return 7, nil
+			})
+			if err != nil || v != 7 {
 				t.Errorf("Load = %d, %v", v, err)
 			}
 		})
