@@ -49,7 +49,12 @@ import (
 type countedCatalog struct {
 	catalogsvc.Service
 
-	pages, onSale atomic.Int32
+	pages, onSale, sellerCounts atomic.Int32
+}
+
+func (c *countedCatalog) SellerCounts(ctx context.Context, seller uuid.UUID) (catalogsvc.SellerCounts, error) {
+	c.sellerCounts.Add(1)
+	return c.Service.SellerCounts(ctx, seller)
 }
 
 func (c *countedCatalog) ListMine(ctx context.Context, seller uuid.UUID, pane catalogsvc.Pane, p page.Request, t locale.Tag) (page.Page[catalogsvc.ListingView], error) {
@@ -531,4 +536,29 @@ func TestSellerPhoneVerified(t *testing.T) {
 			t.Fatalf("seller view: %+v %v, want %v", p.Seller, err, c.want)
 		}
 	}
+}
+
+// The listing view keeps the seller's summary for SellerSummaryTTL for
+// every viewer but the seller, who reads it fresh.
+func TestListingKeepsTheSellerSummary(t *testing.T) {
+	t.Parallel()
+	e := newSellEnv(t)
+	seller, ann, bao := accounttest.WithPhone(t, e.db), accounttest.WithPhone(t, e.db), accounttest.WithPhone(t, e.db)
+	listing := catalogtest.Listing(t, e.db, seller)
+	read := func(viewer *uuid.UUID, want int32) {
+		t.Helper()
+		v, err := e.screen.Listing(context.Background(), viewer, service.ListingRead{Ref: listing.String()})
+		if err != nil || v.Seller.ID != seller {
+			t.Fatalf("%+v %v", v.Seller, err)
+		}
+		if got := e.counted.catalog.sellerCounts.Load(); got != want {
+			t.Fatalf("seller summary reads = %d, want %d", got, want)
+		}
+	}
+	read(nil, 1)
+	read(&ann, 1)
+	read(&bao, 1)
+	read(&seller, 2)
+	e.now.Store(new(e.now.Load().Add(service.SellerSummaryTTL)))
+	read(&ann, 3)
 }

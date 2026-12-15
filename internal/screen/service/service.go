@@ -19,6 +19,7 @@ import (
 	dealsvc "github.com/shopnexus/server/internal/deal/service"
 	discoverysvc "github.com/shopnexus/server/internal/discovery/service"
 	notificationsvc "github.com/shopnexus/server/internal/notification/service"
+	"github.com/shopnexus/server/internal/platform/cache"
 	"github.com/shopnexus/server/internal/platform/locale"
 	"github.com/shopnexus/server/internal/platform/page"
 	shippingsvc "github.com/shopnexus/server/internal/shipping/service"
@@ -103,10 +104,12 @@ type Deps struct {
 // Screen implements Service in this process.
 type Screen struct {
 	d Deps
+	// sellers keeps each seller's summary for SellerSummaryTTL.
+	sellers *cache.Map[SellerSummary]
 }
 
 var _ Service = (*Screen)(nil)
 
 func New(d Deps) *Screen {
-	return &Screen{d: d}
+	return &Screen{d: d, sellers: cache.New[SellerSummary](SellerSummaryTTL, SellerSummaryCacheSize, d.Now)}
 }
