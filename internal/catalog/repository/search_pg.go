@@ -436,11 +436,15 @@ func (s pgSearches) Search(ctx context.Context, in domain.Search) ([]domain.Hit,
 	}
 	q := query{args: pgx.StrictNamedArgs{"limit": in.Limit, "offset": in.Offset}}
 	where := q.where(in)
+	// near is the radius, which ParadeDB's index cannot hold. In the scan's
+	// WHERE it turned the scan into an index scan filtering each match: 117
+	// ms against 27 ms after the scan, for 7,700 matches (2026-12-15).
+	var near string
 	if o := in.Filters.Origin; o != nil && (in.Filters.RadiusKm > 0 || in.Sort == domain.SortNearest) {
 		q.args["olat"], q.args["olng"] = o.Lat, o.Lng
 		if in.Filters.RadiusKm > 0 {
 			q.args["radius"] = in.Filters.RadiusKm
-			where += ` AND ` + distanceSQL + ` <= @radius`
+			near = distanceSQL + ` <= @radius`
 		}
 	}
 	// top is the order ParadeDB's top-K keeps by, when its result is stable:
@@ -454,16 +458,29 @@ func (s pgSearches) Search(ctx context.Context, in domain.Search) ([]domain.Hit,
 	case domain.SortPriceDesc:
 		key, order = `price`, `price DESC, id`
 	case domain.SortNearest:
-		key, order = distanceSQL+` AS km`, `km, id`
+		order = distanceSQL + `, id`
 	default:
 		key, order, top = `paradedb.score(id) AS score`, `score DESC, id`, `score DESC`
 	}
-	from := matches(`id, lat, lng, `+key, where)
+	var from string
 	if top != "" {
-		// The outer sort breaks the top-K's ties; it took half the time of
-		// sorting every match, with the same pages (2026-12-10).
+		// The top-K keeps the radius inside, so the corners of the box do not
+		// take its places. The outer sort breaks its ties; it took half the
+		// time of sorting every match, with the same pages (2026-12-10).
+		if near != "" {
+			where += ` AND ` + near
+		}
 		q.args["k"] = in.Offset + in.Limit + topKMargin
 		from = `(SELECT id, lat, lng, ` + key + ` FROM catalog.listings WHERE ` + where + ` ORDER BY ` + top + ` LIMIT @k) AS m`
+	} else {
+		cols := `id, lat, lng`
+		if key != "" {
+			cols += `, ` + key
+		}
+		from = matches(cols, where)
+		if near != "" {
+			from += ` WHERE ` + near
+		}
 	}
 	rows, err := s.db.Query(ctx, `SELECT id, lat, lng FROM `+from+` ORDER BY `+order+` LIMIT @limit OFFSET @offset`, q.args)
 	if err != nil {
@@ -486,7 +503,7 @@ func (s pgSearches) direct(ctx context.Context, in domain.Search) ([]domain.Hit,
 			q.args["radius"] = in.Filters.RadiusKm
 		}
 	}
-	where := q.filters(in)
+	from := `catalog.listings AS l`
 	var order string
 	switch in.Sort { //nolint:exhaustive // relevance is the order of the IDs
 	case domain.SortNewest:
@@ -498,9 +515,13 @@ func (s pgSearches) direct(ctx context.Context, in domain.Search) ([]domain.Hit,
 	case domain.SortNearest:
 		order = distanceSQL + `, l.id`
 	default:
-		order = `array_position(` + q.arg(in.Filters.IDs, "uuid[]") + `, l.id)`
+		// Walking the IDs in order stops at the page: 0.1 ms for the first
+		// page of 500, where sorting them by array_position took 4 ms.
+		from = `unnest(` + q.arg(in.Filters.IDs, "uuid[]") + `) WITH ORDINALITY AS r (id, n) JOIN ` + from + ` ON l.id = r.id`
+		order = `r.n`
+		in.Filters.IDs = nil
 	}
-	rows, err := s.db.Query(ctx, `SELECT l.id, l.lat, l.lng FROM catalog.listings AS l WHERE `+where+
+	rows, err := s.db.Query(ctx, `SELECT l.id, l.lat, l.lng FROM `+from+` WHERE `+q.filters(in)+
 		` ORDER BY `+order+` LIMIT @limit OFFSET @offset`, q.args)
 	if err != nil {
 		return nil, fmt.Errorf("search directly: %w", err)

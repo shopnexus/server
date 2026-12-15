@@ -475,3 +475,39 @@ func TestSearchProvince(t *testing.T) {
 		t.Fatalf("hybrid: %v", got)
 	}
 }
+
+// A radius keeps the listings within it, the corners of its box left out,
+// whichever sort reads every match.
+func TestSearchRadiusLeavesOutTheBoxCorners(t *testing.T) {
+	t.Parallel()
+	db := pgtest.New(t)
+	ctx := context.Background()
+	s := repository.NewSearches(db)
+	origin := domain.Point{Lat: 21.03, Lng: 105.85}
+	bike := func(price int64, dLat, dLng float64) uuid.UUID {
+		t.Helper()
+		return put(t, db, item{title: "Xe đạp", cat: "vehicles.bicycle", price: price, point: domain.Point{Lat: origin.Lat + dLat, Lng: origin.Lng + dLng}})
+	}
+	near := bike(3_000_000, 0.01, 0) // about 1 km
+	mid := bike(1_000_000, 0.045, 0) // about 5 km
+	bike(500_000, 0.08, 0.085)       // about 12.5 km, in the 10 km box's corner
+	text := []domain.Phrase{{Text: "xe đạp", Weight: 1}}
+	for sort, want := range map[domain.SortOrder][]uuid.UUID{
+		domain.SortNearest:  {near, mid},
+		domain.SortPriceAsc: {mid, near},
+	} {
+		hits, err := s.Search(ctx, domain.Search{
+			Phrases: text, Sort: sort, Limit: 20, Filters: domain.Filters{Origin: &origin, RadiusKm: 10},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := make([]uuid.UUID, len(hits))
+		for i, h := range hits {
+			got[i] = h.ID
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: %v, want %v", sort, got, want)
+		}
+	}
+}
