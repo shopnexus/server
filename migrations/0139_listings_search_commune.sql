@@ -1,7 +1,7 @@
 -- migrate: no-transaction
 -- Catalog: the index of 0108 with the commune, so a province filter runs
 -- inside the BM25 scan. Built beside listings_search, which keeps serving;
--- 0140 drops it.
+-- contract 0140 drops it.
 CREATE INDEX CONCURRENTLY IF NOT EXISTS listings_bm25 ON catalog.listings USING paradedb (
     id, title, description, specs_text,
     (title::pdb.unicode_words('alias=title_folded', 'ascii_folding=true')),

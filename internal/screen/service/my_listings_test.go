@@ -538,9 +538,9 @@ func TestSellerPhoneVerified(t *testing.T) {
 	}
 }
 
-// The listing view keeps the seller's summary for SellerSummaryTTL for
-// every viewer but the seller, who reads it fresh.
-func TestListingKeepsTheSellerSummary(t *testing.T) {
+// The listing view keeps the seller's counts for SellerStatsTTL for every
+// viewer but the seller, who reads them fresh.
+func TestListingKeepsTheSellerCounts(t *testing.T) {
 	t.Parallel()
 	e := newSellEnv(t)
 	seller, ann, bao := accounttest.WithPhone(t, e.db), accounttest.WithPhone(t, e.db), accounttest.WithPhone(t, e.db)
@@ -552,13 +552,13 @@ func TestListingKeepsTheSellerSummary(t *testing.T) {
 			t.Fatalf("%+v %v", v.Seller, err)
 		}
 		if got := e.counted.catalog.sellerCounts.Load(); got != want {
-			t.Fatalf("seller summary reads = %d, want %d", got, want)
+			t.Fatalf("seller count reads = %d, want %d", got, want)
 		}
 	}
 	read(nil, 1)
 	read(&ann, 1)
 	read(&bao, 1)
 	read(&seller, 2)
-	e.now.Store(new(e.now.Load().Add(service.SellerSummaryTTL)))
+	e.now.Store(new(e.now.Load().Add(service.SellerStatsTTL)))
 	read(&ann, 3)
 }

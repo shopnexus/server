@@ -104,12 +104,12 @@ type Deps struct {
 // Screen implements Service in this process.
 type Screen struct {
 	d Deps
-	// sellers keeps each seller's summary for SellerSummaryTTL.
-	sellers *cache.Map[SellerSummary]
+	// sellers keeps each seller's counts for SellerStatsTTL.
+	sellers *cache.Map[sellerStats]
 }
 
 var _ Service = (*Screen)(nil)
 
 func New(d Deps) *Screen {
-	return &Screen{d: d, sellers: cache.New[SellerSummary](SellerSummaryTTL, SellerSummaryCacheSize, d.Now)}
+	return &Screen{d: d, sellers: cache.New[sellerStats](SellerStatsTTL, SellerStatsCacheSize, d.Now)}
 }

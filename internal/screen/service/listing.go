@@ -31,13 +31,40 @@ type ListingScreen struct {
 	Boostable *bool          `json:"boostable,omitempty"`
 }
 
-// SellerSummaryTTL is how long a process keeps a seller's summary: a new
-// review, sale or profile change shows other viewers after it.
-const SellerSummaryTTL = time.Minute
+// SellerStatsTTL is how long a process keeps a seller's counts: a new
+// review or sale shows other viewers after it.
+const SellerStatsTTL = time.Minute
 
-// SellerSummaryCacheSize is how many sellers' summaries a process keeps at
-// most.
-const SellerSummaryCacheSize = 10_000
+// SellerStatsCacheSize is how many sellers' counts a process keeps at most.
+const SellerStatsCacheSize = 10_000
+
+// sellerStats is the part of a SellerSummary that is costly to read.
+type sellerStats struct {
+	Rating        trustsvc.Rating
+	Sold          int
+	PhoneVerified bool
+	ReplyTime     chatdomain.ReplyTime
+}
+
+func (s *Screen) sellerStats(ctx context.Context, id uuid.UUID) (sellerStats, error) {
+	rating, err := s.d.Trust.Rating(ctx, id, trustdomain.RoleSeller)
+	if err != nil {
+		return sellerStats{}, fmt.Errorf("read the rating: %w", err)
+	}
+	counts, err := s.d.Catalog.SellerCounts(ctx, id)
+	if err != nil {
+		return sellerStats{}, fmt.Errorf("count the listings: %w", err)
+	}
+	replyTime, err := s.d.Chats.ReplyTime(ctx, id)
+	if err != nil {
+		return sellerStats{}, fmt.Errorf("read the reply time: %w", err)
+	}
+	phoneVerified, err := s.d.Accounts.HasPhone(ctx, id)
+	if err != nil {
+		return sellerStats{}, fmt.Errorf("read the phone identity: %w", err)
+	}
+	return sellerStats{Rating: rating, Sold: counts.Sold, PhoneVerified: phoneVerified, ReplyTime: replyTime}, nil
+}
 
 // SellerSummary is the SellerSummary schema in api/schemas/screen_listing.yaml.
 type SellerSummary struct {
@@ -93,35 +120,23 @@ func (s *Screen) Listing(ctx context.Context, viewer *uuid.UUID, in ListingRead)
 	if err != nil {
 		return ListingScreen{}, fmt.Errorf("read the listing: %w", err)
 	}
-	// The summary is the same for every viewer; the seller reads theirs
-	// fresh.
-	summary, kept := s.sellers.Get(l.SellerID.String())
+	// The account is read fresh, so away mode and profile changes show at
+	// once; the counts are kept, and the seller reads theirs fresh.
+	seller, err := s.d.Accounts.Get(ctx, l.SellerID)
+	if err != nil {
+		return ListingScreen{}, fmt.Errorf("read the seller: %w", err)
+	}
+	stats, kept := s.sellers.Get(l.SellerID.String())
 	if !kept || (viewer != nil && *viewer == l.SellerID) {
-		seller, readErr := s.d.Accounts.Get(ctx, l.SellerID)
-		if readErr != nil {
-			return ListingScreen{}, fmt.Errorf("read the seller: %w", readErr)
+		if stats, err = s.sellerStats(ctx, l.SellerID); err != nil {
+			return ListingScreen{}, err
 		}
-		rating, readErr := s.d.Trust.Rating(ctx, l.SellerID, trustdomain.RoleSeller)
-		if readErr != nil {
-			return ListingScreen{}, fmt.Errorf("read the rating: %w", readErr)
-		}
-		counts, readErr := s.d.Catalog.SellerCounts(ctx, l.SellerID)
-		if readErr != nil {
-			return ListingScreen{}, fmt.Errorf("count the listings: %w", readErr)
-		}
-		replyTime, readErr := s.d.Chats.ReplyTime(ctx, l.SellerID)
-		if readErr != nil {
-			return ListingScreen{}, fmt.Errorf("read the reply time: %w", readErr)
-		}
-		phoneVerified, readErr := s.d.Accounts.HasPhone(ctx, l.SellerID)
-		if readErr != nil {
-			return ListingScreen{}, fmt.Errorf("read the phone identity: %w", readErr)
-		}
-		summary = SellerSummary{
-			ID: l.SellerID, DisplayName: seller.DisplayName, AvatarURL: seller.AvatarURL, JoinedAt: seller.CreatedAt,
-			Rating: rating, Sold: counts.Sold, PhoneVerified: phoneVerified, ReplyTime: replyTime, AwayUntil: seller.AwayUntil,
-		}
-		s.sellers.Put(l.SellerID.String(), summary)
+		s.sellers.Put(l.SellerID.String(), stats)
+	}
+	summary := SellerSummary{
+		ID: l.SellerID, DisplayName: seller.DisplayName, AvatarURL: seller.AvatarURL, JoinedAt: seller.CreatedAt,
+		Rating: stats.Rating, Sold: stats.Sold, PhoneVerified: stats.PhoneVerified, ReplyTime: stats.ReplyTime,
+		AwayUntil: seller.AwayUntil,
 	}
 	out := ListingScreen{Listing: l, DistanceKm: distance, Seller: summary}
 	if viewer != nil && *viewer == l.SellerID {
