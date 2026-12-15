@@ -8,8 +8,8 @@ looks. Mockups: `tools/build_email.py` writes `mockups/*.html`, one per mail;
 Superdesign project "ShopNexus Email" (`46854d87-b0a2-44e8-9015-e73e5f75b048`).
 
 Brand, colour roles, copy rules and the deal model come from the app's
-`app/.superdesign/design-system.md` and the website's
-`website/.superdesign/design-system.md`. This file records only what mail
+`clients/app-android/.superdesign/design-system.md` and the website's
+`clients/website/.superdesign/design-system.md`. This file records only what mail
 changes.
 
 ## Product rules that reach mail

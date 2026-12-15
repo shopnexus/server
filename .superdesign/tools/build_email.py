@@ -11,7 +11,7 @@ PROJECT = "46854d87-b0a2-44e8-9015-e73e5f75b048"
 SITE = "https://shopnexus.id.vn"
 LOGO = ("https://vgbujcuwptvheqijyjbe.supabase.co/storage/v1/object/public/hmac-uploads/projects/"
         "46854d87-b0a2-44e8-9015-e73e5f75b048/brand-assets/brand-web-brand_mark.png/brand_mark.png")
-# The mascot drawings, uploaded once to the website's project (website/.superdesign/tools/art_urls.json).
+# The mascot drawings, uploaded once to the website's project (clients/website/.superdesign/tools/art_urls.json).
 ART_BASE = ("https://vgbujcuwptvheqijyjbe.supabase.co/storage/v1/object/public/hmac-uploads/projects/"
             "af33e77d-fa0e-408b-a30c-0ae8731c173e/content-assets/app-art-{0}.webp/{0}.webp")
 
@@ -20,7 +20,7 @@ MONO = "ui-monospace,'SF Mono',Menlo,Consolas,monospace"
 INK, BODY, MUTED, LINE = "#121817", "#3E4947", "#6E7977", "#E1E6E4"
 PRIMARY, DONE, HERO, TONAL, PAGE = "#005049", "#066A61", "#DDEFEB", "#F1F4F2", "#EDF1EF"
 
-# Mock order, the same as the app's Đơn COD mockup (app/.superdesign/tools/build_cod_order.py).
+# Mock order, the same as the app's Đơn COD mockup (clients/app-android/.superdesign/tools/build_cod_order.py).
 ITEM = dict(title="iPhone X 64GB, pin 86%", short="iPhone X",
             photo="https://images.unsplash.com/photo-1510557880182-3d4d3cba35a5?w=192&q=80&auto=format&fit=crop",
             price="3.800.000 ₫", fee="22.000 ₫", total="3.822.000 ₫")
