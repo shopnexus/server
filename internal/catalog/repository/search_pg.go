@@ -85,6 +85,10 @@ func (q *query) must(s domain.Search) []string {
 	if f.OffersOnly {
 		out = append(out, `paradedb.term('allow_offers', true)`)
 	}
+	if f.Province != "" {
+		out = append(out, `paradedb.term_set(ARRAY(SELECT paradedb.term('commune_code', code) FROM region.communes WHERE province_code = `+
+			q.arg(f.Province, "text")+`))`)
+	}
 	if f.Origin != nil && f.RadiusKm > 0 {
 		out = append(out, q.box(*f.Origin, float64(f.RadiusKm)))
 	}
@@ -281,11 +285,12 @@ func (q *query) filters(s domain.Search) string {
 }
 
 // plain is the conditions the index does not hold, as plain SQL on the
-// listings alias: the province, the seller, the IDs filter and the listings
+// listings alias: the province off the BM25 scan, the seller, the IDs filter and the listings
 // and sellers left out.
 func (q *query) plain(s domain.Search, alias string) []string {
 	var out []string
-	if s.Filters.Province != "" {
+	// The index holds the province for the BM25 scan, which passes no alias.
+	if s.Filters.Province != "" && alias != "" {
 		out = append(out, alias+`commune_code IN (SELECT code FROM region.communes WHERE province_code = `+q.arg(s.Filters.Province, "text")+`)`)
 	}
 	if s.Filters.Seller != (uuid.UUID{}) {
