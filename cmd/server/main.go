@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/http/pprof"
 	"os"
 	"os/signal"
 	"runtime/debug"
@@ -52,6 +53,8 @@ func run() error {
 			log.Error("telemetry shutdown", "err", flushErr)
 		}
 	}()
+
+	go serveProfiles(log)
 
 	a, err := app.New(ctx, cfg, log)
 	if err != nil {
@@ -100,6 +103,25 @@ func run() error {
 	}
 	log.Info("shutdown complete")
 	return nil
+}
+
+// ProfileAddr serves Go's profiles on loopback only, reached through
+// kubectl port-forward.
+const ProfileAddr = "127.0.0.1:6060"
+
+// serveProfiles serves the profiles until the process ends; a busy port
+// leaves the server without them.
+func serveProfiles(log *slog.Logger) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/debug/pprof/", pprof.Index)
+	mux.HandleFunc("/debug/pprof/cmdline", pprof.Cmdline)
+	mux.HandleFunc("/debug/pprof/profile", pprof.Profile)
+	mux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
+	mux.HandleFunc("/debug/pprof/trace", pprof.Trace)
+	srv := &http.Server{Addr: ProfileAddr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	if err := srv.ListenAndServe(); err != nil {
+		log.Warn("profiles not served", "addr", ProfileAddr, "err", err)
+	}
 }
 
 // version is the VCS revision the binary was built from, or "dev".
