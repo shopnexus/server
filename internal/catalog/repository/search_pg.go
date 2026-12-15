@@ -281,8 +281,8 @@ func (q *query) filters(s domain.Search) string {
 }
 
 // plain is the conditions the index does not hold, as plain SQL on the
-// listings alias: the province, the seller, the similar-listings source, the
-// IDs filter and the listings and sellers left out.
+// listings alias: the province, the seller, the IDs filter and the listings
+// and sellers left out.
 func (q *query) plain(s domain.Search, alias string) []string {
 	var out []string
 	if s.Filters.Province != "" {
@@ -290,9 +290,6 @@ func (q *query) plain(s domain.Search, alias string) []string {
 	}
 	if s.Filters.Seller != (uuid.UUID{}) {
 		out = append(out, alias+`seller_id = `+q.arg(s.Filters.Seller, "uuid"))
-	}
-	if s.Like != (uuid.UUID{}) {
-		out = append(out, alias+`id <> `+q.arg(s.Like, "uuid"))
 	}
 	if len(s.Filters.IDs) > 0 {
 		out = append(out, alias+`id = ANY(`+q.arg(s.Filters.IDs, "uuid[]")+`)`)
@@ -434,8 +431,8 @@ func (s pgSearches) Search(ctx context.Context, in domain.Search) ([]domain.Hit,
 	if in.Sort == domain.SortBlend {
 		return s.blend(ctx, in)
 	}
-	if in.Sort == domain.SortNewest && len(in.Phrases) == 0 && in.Filters.RadiusKm == 0 {
-		return s.newest(ctx, in)
+	if len(in.Phrases) == 0 && (len(in.Filters.IDs) > 0 || in.Sort == domain.SortNewest && in.Filters.RadiusKm == 0) {
+		return s.direct(ctx, in)
 	}
 	q := query{args: pgx.StrictNamedArgs{"limit": in.Limit, "offset": in.Offset}}
 	where := q.where(in)
@@ -475,16 +472,38 @@ func (s pgSearches) Search(ctx context.Context, in domain.Search) ([]domain.Hit,
 	return collectHits(rows)
 }
 
-// newest runs a search without words or radius newest first through a
-// btree index (migration 0123): ParadeDB read every match to sort them,
-// 45 ms for a category of 7,000 listings against 0.1 ms here. A radius
-// keeps ParadeDB, whose box finds the few listings near.
-func (s pgSearches) newest(ctx context.Context, in domain.Search) ([]domain.Hit, error) {
+// direct runs a search without words on the listings table, past ParadeDB:
+// one in a list of IDs reads them by key, in their order for relevance, and
+// one newest first without a radius reads a btree index (migration 0123).
+// ParadeDB read every match to sort them, 45 ms for a category of 7,000
+// listings against 0.1 ms here; a radius keeps it, whose box finds the few
+// listings near.
+func (s pgSearches) direct(ctx context.Context, in domain.Search) ([]domain.Hit, error) {
 	q := query{args: pgx.StrictNamedArgs{"limit": in.Limit, "offset": in.Offset}}
-	rows, err := s.db.Query(ctx, `SELECT l.id, l.lat, l.lng FROM catalog.listings AS l WHERE `+q.filters(in)+
-		` ORDER BY l.fresh_at DESC, l.id DESC LIMIT @limit OFFSET @offset`, q.args)
+	if o := in.Filters.Origin; o != nil && (in.Filters.RadiusKm > 0 || in.Sort == domain.SortNearest) {
+		q.args["olat"], q.args["olng"] = o.Lat, o.Lng
+		if in.Filters.RadiusKm > 0 {
+			q.args["radius"] = in.Filters.RadiusKm
+		}
+	}
+	where := q.filters(in)
+	var order string
+	switch in.Sort { //nolint:exhaustive // relevance is the order of the IDs
+	case domain.SortNewest:
+		order = `l.fresh_at DESC, l.id DESC`
+	case domain.SortPriceAsc:
+		order = `l.price ASC, l.id`
+	case domain.SortPriceDesc:
+		order = `l.price DESC, l.id`
+	case domain.SortNearest:
+		order = distanceSQL + `, l.id`
+	default:
+		order = `array_position(` + q.arg(in.Filters.IDs, "uuid[]") + `, l.id)`
+	}
+	rows, err := s.db.Query(ctx, `SELECT l.id, l.lat, l.lng FROM catalog.listings AS l WHERE `+where+
+		` ORDER BY `+order+` LIMIT @limit OFFSET @offset`, q.args)
 	if err != nil {
-		return nil, fmt.Errorf("search newest: %w", err)
+		return nil, fmt.Errorf("search directly: %w", err)
 	}
 	return collectHits(rows)
 }

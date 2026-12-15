@@ -207,6 +207,24 @@ type Searches interface {
 	Words(ctx context.Context, text string) ([]string, error)
 }
 
+// Similars keeps each listing's last ranking of similar listings.
+type Similars interface {
+	// Get reads listing's kept ranking; false for none.
+	Get(ctx context.Context, listing uuid.UUID) (Similar, bool, error)
+	// Put keeps listing's ranking, replacing any, and deletes a batch of
+	// other rankings computed before expired, so the table holds about the
+	// rankings still in use.
+	Put(ctx context.Context, listing uuid.UUID, s Similar, expired time.Time) error
+}
+
+// Similar is a kept ranking: the listings most similar first, the basis
+// it was ranked from and when.
+type Similar struct {
+	IDs        []uuid.UUID
+	Basis      []byte
+	ComputedAt time.Time
+}
+
 // Vectors persists the search vectors of listings: one text vector and one
 // vector per processed photo, each under a model version.
 type Vectors interface {

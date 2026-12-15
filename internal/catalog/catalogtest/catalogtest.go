@@ -31,7 +31,7 @@ func Service(
 		Listings: repository.NewListings(db), Drafts: repository.NewDrafts(db), Categories: repository.NewCategories(db), Regions: repository.NewRegions(db),
 		Searches: repository.NewSearches(db), Accounts: accounts, Media: media,
 		Ingress: in, Prefix: prefix, Now: time.Now,
-		Vectors: repository.NewVectors(db), Text: embedtest.New(domain.TextDims), Image: embedtest.New(domain.PhotoDims),
+		Vectors: repository.NewVectors(db), Similars: repository.NewSimilars(db), Text: embedtest.New(domain.TextDims), Image: embedtest.New(domain.PhotoDims),
 		TextVersion: "text-test", ImageVersion: "image-test", EmbedSlots: 2, Log: slog.New(slog.DiscardHandler),
 	}
 	for _, c := range change {

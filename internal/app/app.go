@@ -471,6 +471,7 @@ func mountModules(router *httpx.Router, doc *openapi3.T, pool *pgxpool.Pool, in 
 		Text:        embedder("server-embed-index"),
 		Image:       photos,
 		TextVersion: cfg.Embed.TextVersion, ImageVersion: cfg.Embed.ImageVersion, EmbedSlots: cfg.Embed.Slots,
+		TextMin: cfg.Embed.TextMinSimilarity, PhotoMin: cfg.Embed.PhotoMinSimilarity,
 		IndexNow: catalogsvc.IndexNowSettings{
 			Key: cfg.IndexNowKey, Site: website, Client: indexnow.New(httpx.NewClient(30*time.Second), indexnow.Endpoint),
 			Every: catalogsvc.IndexNowEvery,

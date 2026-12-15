@@ -41,11 +41,7 @@ type SearchCard struct {
 const CardPhotos = 5
 
 func (c *Catalog) Search(ctx context.Context, s domain.Search) ([]SearchCard, error) {
-	s, err := c.withVectors(ctx, s)
-	if err != nil {
-		return nil, err
-	}
-	hits, err := c.d.Searches.Search(ctx, s)
+	hits, err := c.d.Searches.Search(ctx, c.withVectors(s))
 	if err != nil {
 		return nil, fmt.Errorf("search: %w", err)
 	}
@@ -124,21 +120,12 @@ func (c *Catalog) FindPlaces(ctx context.Context, names []string) (map[string]do
 	return out, nil
 }
 
-// withVectors sets the vector versions of a hybrid search, and for a
-// similar-listings search the source's vectors. A source with no vectors yet
-// leaves its lists out, and BM25 and the boosts answer.
-func (c *Catalog) withVectors(ctx context.Context, s domain.Search) (domain.Search, error) {
+// withVectors sets the vector versions of a hybrid search.
+func (c *Catalog) withVectors(s domain.Search) domain.Search {
 	if s.Hybrid() {
 		s.Vectors.TextVersion, s.Vectors.PhotoVersion = c.d.TextVersion, c.d.ImageVersion
 	}
-	if s.Like != (uuid.UUID{}) {
-		text, photo, err := c.d.Vectors.Source(ctx, s.Like, c.d.TextVersion, c.d.ImageVersion)
-		if err != nil {
-			return s, fmt.Errorf("read the source's vectors: %w", err)
-		}
-		s.Vectors.Text, s.Vectors.Photo = text, photo
-	}
-	return s, nil
+	return s
 }
 
 func (c *Catalog) Words(ctx context.Context, text string) ([]string, error) {

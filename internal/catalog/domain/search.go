@@ -44,7 +44,9 @@ type Filters struct {
 	// Seller keeps one seller's listings, zero for every seller.
 	Seller uuid.UUID
 	// IDs keeps the search to these listings, empty for every listing: a
-	// watch's sweep weighs the listings that arrived since the last one.
+	// watch's sweep weighs the listings that arrived since the last one,
+	// and similar listings are a ranked list. Without phrases, relevance
+	// keeps the order of IDs.
 	IDs []uuid.UUID
 }
 
@@ -106,12 +108,10 @@ type Search struct {
 	// lists read MaxResults.
 	Vectors Vectors
 	Weights Weights
-	// Like is the source of a similar-listings search, zero for none: the
-	// service reads its vectors into Vectors, and the search leaves it out.
-	Like uuid.UUID
 	// ExcludeListings and ExcludeSellers leave listings out: the ones the
-	// viewer hid, the sellers on either side of the viewer's blocks, and the
-	// viewer's own in a similar-listings search or a sweep.
+	// viewer hid, the sellers on either side of the viewer's blocks, the
+	// viewer's own in a similar-listings search or a sweep, and the source
+	// of a similar-listings ranking.
 	ExcludeListings, ExcludeSellers []uuid.UUID
 }
 

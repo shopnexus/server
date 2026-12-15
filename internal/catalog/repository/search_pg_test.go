@@ -186,6 +186,61 @@ func TestSearchNewestBrowse(t *testing.T) {
 	}
 }
 
+// A search in a ranked list of IDs without words keeps the list's order for
+// relevance, under the filters and exclusions, and sorts it otherwise.
+func TestSearchInIDs(t *testing.T) {
+	t.Parallel()
+	db := pgtest.New(t)
+	ctx := context.Background()
+	s := repository.NewSearches(db)
+	cat := "vehicles.bicycle"
+	bikes := make([]uuid.UUID, 0, 4) // cheapest first
+	for i := range 4 {
+		bikes = append(bikes, put(t, db, item{title: "Xe đạp", cat: cat, price: int64(1_000_000 * (i + 1)), age: time.Duration(i+1) * time.Hour}))
+	}
+	reserved := put(t, db, item{title: "Xe đạp", cat: cat, price: 500_000, status: domain.StatusReserved})
+	phone := put(t, db, item{title: "iPhone 13", cat: "phones.iphone", price: 8_000_000})
+	ranked := []uuid.UUID{bikes[2], reserved, bikes[0], phone, bikes[3], bikes[1]}
+
+	run := func(q domain.Search) []uuid.UUID {
+		t.Helper()
+		hits, err := s.Search(ctx, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := make([]uuid.UUID, len(hits))
+		for i, h := range hits {
+			out[i] = h.ID
+		}
+		return out
+	}
+	in := domain.Search{Filters: domain.Filters{IDs: ranked}, Sort: domain.SortRelevance, Limit: 20}
+	if got, want := run(in), []uuid.UUID{bikes[2], bikes[0], phone, bikes[3], bikes[1]}; !slices.Equal(got, want) {
+		t.Fatalf("the list's order, the active ones: %v, want %v", got, want)
+	}
+	filtered := in
+	filtered.Filters.CategoryCode, filtered.Filters.PriceMax = cat, 3_000_000
+	filtered.ExcludeListings = []uuid.UUID{bikes[0]}
+	if got, want := run(filtered), []uuid.UUID{bikes[2], bikes[1]}; !slices.Equal(got, want) {
+		t.Fatalf("the filters and exclusions: %v, want %v", got, want)
+	}
+	paged := filtered
+	paged.Offset, paged.Limit = 1, 1
+	if got := run(paged); !slices.Equal(got, []uuid.UUID{bikes[1]}) {
+		t.Fatalf("the second page of 1: %v", got)
+	}
+	cheap := filtered
+	cheap.Sort = domain.SortPriceAsc
+	if got, want := run(cheap), []uuid.UUID{bikes[1], bikes[2]}; !slices.Equal(got, want) {
+		t.Fatalf("cheapest first: %v, want %v", got, want)
+	}
+	newest := in
+	newest.Sort = domain.SortNewest
+	if got, want := run(newest), []uuid.UUID{phone, bikes[0], bikes[1], bikes[2], bikes[3]}; !slices.Equal(got, want) {
+		t.Fatalf("newest first: %v, want %v", got, want)
+	}
+}
+
 // AllWords needs every word of a phrase in the title, description or specs;
 // the IDs filter and the exclusions hold in BM25 and in browsing.
 // A folded phrase matches the text with diacritics folded away; the same

@@ -17,10 +17,12 @@ import (
 )
 
 // Settings is what catalog's Mount takes beyond module.Deps: the embedding
-// models ListingEmbed calls with the index key, and IndexNow.
+// models ListingEmbed calls with the index key, the cosine floors of
+// similar listings, and IndexNow.
 type Settings struct {
 	Text, Image               embed.Model
 	TextVersion, ImageVersion string
+	TextMin, PhotoMin         float64
 	EmbedSlots                int
 	IndexNow                  service.IndexNowSettings
 }
@@ -40,6 +42,7 @@ func Mount(d module.Deps, s Settings, accounts accountsvc.Service, media mediasv
 	svc := service.New(service.Deps{
 		Listings: repository.NewListings(d.Pool), Drafts: repository.NewDrafts(d.Pool), Categories: repository.CacheTree(repository.NewCategories(d.Pool), d.Now),
 		Regions: repository.NewRegions(d.Pool), Searches: repository.NewSearches(d.Pool), Vectors: repository.NewVectors(d.Pool),
+		Similars: repository.NewSimilars(d.Pool), TextMin: s.TextMin, PhotoMin: s.PhotoMin,
 		Accounts: accounts, Media: media, Text: s.Text, Image: s.Image, TextVersion: s.TextVersion, ImageVersion: s.ImageVersion,
 		EmbedSlots: s.EmbedSlots, Log: d.Log, Ingress: d.Ingress, Prefix: d.ServicePrefix, Now: d.Now, IndexNow: s.IndexNow,
 	})

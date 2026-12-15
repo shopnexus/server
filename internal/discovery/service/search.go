@@ -221,17 +221,18 @@ func (d *Discovery) Search(ctx context.Context, viewer *uuid.UUID, in SearchInpu
 		search.Vectors.Photo, search.Weights = vec, domain.FusePhoto
 	}
 
-	// UC-DSC-02 A1, E5
+	// UC-DSC-02 A1, E5: catalog keeps the ranking, the filters and the
+	// viewer's exclusions apply to it here.
 	if like {
-		src, ok, srcErr := d.d.Catalog.Summary(ctx, in.Like)
-		if srcErr != nil {
-			return SearchView{}, fmt.Errorf("read the source listing: %w", srcErr)
+		ids, simErr := d.d.Catalog.Similar(ctx, in.Like)
+		if simErr != nil {
+			return SearchView{}, fmt.Errorf("read similar listings: %w", simErr)
 		}
-		if !ok || !slices.Contains(catalogdomain.Public, src.Status) {
-			return SearchView{}, catalogdomain.ErrNotFound
+		if len(ids) == 0 {
+			view.Items = []SearchItem{}
+			return view, nil
 		}
-		search.Phrases, search.Boosts = domain.LikeTerms(src.Title, src.CategoryCode, src.Price)
-		search.Like, search.Weights = in.Like, domain.FuseLike
+		search.Filters.IDs = ids
 		if viewer != nil {
 			search.ExcludeSellers = append(search.ExcludeSellers, *viewer)
 		}

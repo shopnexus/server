@@ -14,6 +14,7 @@ import (
 
 	restate "github.com/restatedev/sdk-go"
 	"github.com/restatedev/sdk-go/ingress"
+	"golang.org/x/sync/singleflight"
 
 	accountsvc "github.com/shopnexus/server/internal/account/service"
 	"github.com/shopnexus/server/internal/catalog/domain"
@@ -186,6 +187,10 @@ type Service interface {
 	GuessCategory(ctx context.Context, title, description string) (string, error)
 	// Search runs s and returns its listings as cards, in order.
 	Search(ctx context.Context, s domain.Search) ([]SearchCard, error)
+	// Similar is the listings most like a public listing, most similar
+	// first, at most domain.SimilarDepth; ErrNotFound when it is not
+	// public. Some may have left sale since: search them by Filters.IDs.
+	Similar(ctx context.Context, listing uuid.UUID) ([]uuid.UUID, error)
 	// Words splits text into the words the listings index would find in
 	// it, for matching a listing that is not posted yet.
 	Words(ctx context.Context, text string) ([]string, error)
@@ -227,10 +232,14 @@ type Deps struct {
 	Accounts   accountsvc.Service
 	Media      mediasvc.Service
 	// Ingress and Prefix reach this process's Restate services.
-	Ingress *ingress.Client
-	Prefix  string
-	Now     func() time.Time
-	Vectors repository.Vectors
+	Ingress  *ingress.Client
+	Prefix   string
+	Now      func() time.Time
+	Vectors  repository.Vectors
+	Similars repository.Similars
+	// TextMin and PhotoMin are the cosine floors of a similar-listings
+	// ranking's vector lists.
+	TextMin, PhotoMin float64
 	// Text and Image embed with the index key; TextVersion and ImageVersion
 	// name the models behind them and go into every vector row.
 	Text, Image               embed.Model
@@ -256,6 +265,8 @@ type Catalog struct {
 	embedSlots chan struct{}
 	protoLock  chan struct{}
 	protos     []domain.CategoryPrototype
+	// similar runs one ranking per listing and basis at a time.
+	similar singleflight.Group
 }
 
 var _ Service = (*Catalog)(nil)
