@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/KimMachineGun/automemlimit/memlimit"
+
 	"github.com/shopnexus/server/internal/app"
 	"github.com/shopnexus/server/internal/platform/config"
 	"github.com/shopnexus/server/internal/platform/telemetry"
@@ -40,6 +42,9 @@ func run() error {
 	}
 	log := telemetry.NewLogger(os.Stdout, cfg.LogFormat, cfg.LogLevel)
 	slog.SetDefault(log)
+	// GC works harder near the container's memory limit instead of the
+	// process being OOM-killed; Set logs its own failure.
+	_, _ = memlimit.Set(memlimit.WithLogger(log))
 	defer func() {
 		flushCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
