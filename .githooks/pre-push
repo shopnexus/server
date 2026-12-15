@@ -24,6 +24,14 @@ checks() {
   local f added=()
   while read -r f; do if [[ -f $f ]]; then added+=("$f"); fi; done < <(git log --format= --name-only --diff-filter=A "${range[@]}" -- 'migrations/*.sql' | sort -u)
   if ((${#added[@]})); then uvx "sqlfluff==$(pin '.*sqlfluff==\([0-9.]*\).*')" lint "${added[@]}"; fi
+  # squawk as CI runs it: expand files and contract files on their own rules.
+  local expand=() contract=() squawk
+  squawk=$(pin '.*squawk-cli==\([0-9.]*\).*')
+  for f in "${added[@]}"; do
+    if [[ $f == migrations/contract/* ]]; then contract+=("$f"); else expand+=("$f"); fi
+  done
+  if ((${#expand[@]})); then uvx --from "squawk-cli==$squawk" squawk -c .squawk.toml "${expand[@]}"; fi
+  if ((${#contract[@]})); then uvx --from "squawk-cli==$squawk" squawk -c .squawk-contract.toml "${contract[@]}"; fi
   if touched '^\.github/workflows/'; then go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12; fi
   if touched '^migrations/.*\.sql$'; then
     if [[ -n $umbrella ]]; then
