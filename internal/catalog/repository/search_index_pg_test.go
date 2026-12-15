@@ -15,7 +15,7 @@ func TestSearchIndex(t *testing.T) {
 	ctx := context.Background()
 	var am string
 	if err := db.QueryRow(ctx, `SELECT am.amname FROM pg_class c
-JOIN pg_am am ON am.oid = c.relam WHERE c.relname = 'listings_search'`).Scan(&am); err != nil || (am != "paradedb" && am != "bm25") {
+JOIN pg_am am ON am.oid = c.relam WHERE c.relname = 'listings_bm25'`).Scan(&am); err != nil || (am != "paradedb" && am != "bm25") {
 		t.Fatalf("index: %q %v", am, err)
 	}
 	var n int
