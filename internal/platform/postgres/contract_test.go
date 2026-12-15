@@ -111,6 +111,9 @@ INSERT INTO platform.server_processes (id, contracts) VALUES ('0190f000-0000-700
 	if !exists(t, pool, "scratch") {
 		t.Fatal("the contract ran while an old process was live")
 	}
+	if pending, holding, err := c.State(ctx); err != nil || pending != 1 || holding != 1 {
+		t.Fatalf("held: pending %d, holding %d, err %v", pending, holding, err)
+	}
 	var mine int
 	if err := pool.QueryRow(ctx, "SELECT count(*) FROM platform.server_processes WHERE 9001 = ANY (contracts)").Scan(&mine); err != nil || mine != 1 {
 		t.Fatalf("own row %d, err %v", mine, err)
@@ -121,5 +124,8 @@ INSERT INTO platform.server_processes (id, contracts) VALUES ('0190f000-0000-700
 	c.Tick(ctx)
 	if exists(t, pool, "scratch") {
 		t.Fatal("the contract did not run once the old process went silent")
+	}
+	if pending, holding, err := c.State(ctx); err != nil || pending != 0 || holding != 0 {
+		t.Fatalf("applied: pending %d, holding %d, err %v", pending, holding, err)
 	}
 }

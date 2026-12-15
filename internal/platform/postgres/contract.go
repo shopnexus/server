@@ -7,11 +7,16 @@ import (
 	"io/fs"
 	"log/slog"
 	"strings"
+	"sync/atomic"
 	"time"
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/metric"
+
+	"github.com/shopnexus/server/internal/platform/telemetry"
 )
 
 // A process beats this often, and one silent for deadAfter counts as gone.
@@ -33,6 +38,8 @@ type Contracts struct {
 	id        uuid.UUID
 	log       *slog.Logger
 	heldSince time.Time
+	// Last answers of State, for the gauges; -1 before the first.
+	pending, holding atomic.Int64
 }
 
 // NewContracts reads the contract files in fsys.
@@ -45,7 +52,42 @@ func NewContracts(pool *pgxpool.Pool, fsys fs.FS, log *slog.Logger) (*Contracts,
 	for i, m := range migs {
 		versions[i] = m.Version
 	}
-	return &Contracts{pool: pool, fsys: fsys, versions: versions, id: uuid.NewV7(), log: log}, nil
+	c := &Contracts{pool: pool, fsys: fsys, versions: versions, id: uuid.NewV7(), log: log}
+	c.pending.Store(-1)
+	c.holding.Store(-1)
+	c.registerMetrics()
+	return c, nil
+}
+
+func (c *Contracts) registerMetrics() {
+	m := otel.Meter("github.com/shopnexus/server/internal/platform/postgres")
+	pending := telemetry.Must(m.Int64ObservableGauge("contracts.pending",
+		metric.WithDescription("Contract files this binary embeds that have not run yet.")))
+	holding := telemetry.Must(m.Int64ObservableGauge("contracts.holding",
+		metric.WithDescription("Live processes whose binary lacks the next pending contract.")))
+	telemetry.Must(m.RegisterCallback(func(_ context.Context, o metric.Observer) error {
+		if n := c.pending.Load(); n >= 0 {
+			o.ObserveInt64(pending, n)
+		}
+		if n := c.holding.Load(); n >= 0 {
+			o.ObserveInt64(holding, n)
+		}
+		return nil
+	}, pending, holding))
+}
+
+// State counts this binary's contracts that have not run, and the live
+// processes that lack the first of them.
+func (c *Contracts) State(ctx context.Context) (pending, holding int, err error) {
+	err = c.pool.QueryRow(ctx, `WITH pending AS (
+	SELECT v FROM unnest(@versions::int[]) v WHERE NOT EXISTS (SELECT 1 FROM `+contractTable+` c WHERE c.version = v))
+SELECT (SELECT count(*) FROM pending), (SELECT count(*) FROM platform.server_processes
+	WHERE seen_at > now() - make_interval(secs => @dead) AND NOT ((SELECT min(v) FROM pending) = ANY (contracts)))`,
+		pgx.StrictNamedArgs{"versions": c.versions, "dead": deadAfter.Seconds()}).Scan(&pending, &holding)
+	if err != nil {
+		return 0, 0, fmt.Errorf("contract state: %w", err)
+	}
+	return pending, holding, nil
 }
 
 // Run beats and applies the contracts it may until ctx is done, then
@@ -95,6 +137,16 @@ ON CONFLICT (id) DO UPDATE SET seen_at = now()`, pgx.StrictNamedArgs{"id": c.id,
 	default:
 		c.log.ErrorContext(ctx, "contracts: apply", "err", err)
 	}
+	if ctx.Err() != nil {
+		return
+	}
+	pending, holding, err := c.State(ctx)
+	if err != nil {
+		c.log.WarnContext(ctx, "contracts: read state", "err", err)
+		return
+	}
+	c.pending.Store(int64(pending))
+	c.holding.Store(int64(holding))
 }
 
 // Held is the gate of Contracts: it holds contract m back while a live
