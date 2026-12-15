@@ -41,7 +41,7 @@ var indexNowKinds = []events.Kind{
 func Mount(d module.Deps, s Settings, accounts accountsvc.Service, media mediasvc.Service) module.Mounted[service.Service] {
 	svc := service.New(service.Deps{
 		Listings: repository.NewListings(d.Pool), Drafts: repository.NewDrafts(d.Pool), Categories: repository.CacheTree(repository.NewCategories(d.Pool), d.Now),
-		Regions: repository.NewRegions(d.Pool), Searches: repository.NewSearches(d.Pool), Vectors: repository.NewVectors(d.Pool),
+		Regions: repository.NewRegions(d.Pool), Searches: repository.CacheSearches(repository.NewSearches(d.Pool), d.Now), Vectors: repository.NewVectors(d.Pool),
 		Similars: repository.NewSimilars(d.Pool), TextMin: s.TextMin, PhotoMin: s.PhotoMin,
 		Accounts: accounts, Media: media, Text: s.Text, Image: s.Image, TextVersion: s.TextVersion, ImageVersion: s.ImageVersion,
 		EmbedSlots: s.EmbedSlots, Log: d.Log, Ingress: d.Ingress, Prefix: d.ServicePrefix, Now: d.Now, IndexNow: s.IndexNow,

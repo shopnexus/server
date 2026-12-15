@@ -59,7 +59,9 @@ func (c *Catalog) Search(ctx context.Context, s domain.Search) ([]SearchCard, er
 	}
 	inOrder := make([]domain.Listing, 0, len(hits))
 	for _, h := range hits {
-		if l, ok := byID[h.ID]; ok { // a listing deleted between the index scan and the read is gone
+		// Every search finds active listings only; one that left sale since,
+		// as in kept hits, or was deleted after the index scan is gone.
+		if l, ok := byID[h.ID]; ok && l.Status() == domain.StatusActive {
 			inOrder = append(inOrder, *l)
 		}
 	}

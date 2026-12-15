@@ -8,7 +8,9 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/shopnexus/server/internal/catalog/catalogtest"
 	"github.com/shopnexus/server/internal/catalog/domain"
+	"github.com/shopnexus/server/internal/catalog/repository"
 	"github.com/shopnexus/server/internal/catalog/service"
 )
 
@@ -98,5 +100,46 @@ func TestCardPhotoThumbs(t *testing.T) {
 	}
 	if c := byID[none]; c.PhotoThumbURLs != nil || c.CoverThumbURL != "" {
 		t.Fatalf("an unprocessed photo has no thumb: %+v", c)
+	}
+}
+
+type fixedHits struct {
+	repository.Searches
+
+	hits []domain.Hit
+}
+
+func (f fixedHits) Search(context.Context, domain.Search) ([]domain.Hit, error) { return f.hits, nil }
+
+// Cards keep the active listings only: hits kept from before a listing left
+// sale do not show it.
+func TestSearchCardsLeaveOutListingsOffSale(t *testing.T) {
+	t.Parallel()
+	var hits []domain.Hit
+	e := newEnv(t)
+	ctx := context.Background()
+	put := func(status domain.Status) uuid.UUID {
+		t.Helper()
+		at := time.Now()
+		id := uuid.NewV7()
+		l := domain.RestoreListing(domain.ListingState{
+			ID: id, SellerID: e.account(t), Title: "Xe đạp", Price: 1_500_000, CategoryCode: "vehicles.bicycle",
+			Condition: domain.ConditionUsed, CommuneCode: "00004", Photos: []domain.Photo{{UploadID: uuid.NewV7()}},
+			Status: status, WriteID: id, CreatedAt: at, UpdatedAt: at, PublishedAt: &at,
+		})
+		if _, err := e.listings.Insert(ctx, l, uuid.Nil()); err != nil {
+			t.Fatal(err)
+		}
+		hits = append(hits, domain.Hit{ID: id})
+		return id
+	}
+	active := put(domain.StatusActive)
+	put(domain.StatusHidden)
+	c := catalogtest.Service(e.db, e.accounts, e.media, e.ingress, e.prefix, func(d *service.Deps) {
+		d.Searches = fixedHits{Searches: d.Searches, hits: hits}
+	})
+	cards, err := c.Search(ctx, domain.Search{Phrases: []domain.Phrase{{Text: "xe đạp", Weight: 1}}, Limit: 20})
+	if err != nil || len(cards) != 1 || cards[0].ID != active {
+		t.Fatalf("%+v %v", cards, err)
 	}
 }
