@@ -127,6 +127,14 @@ func (c *Catalog) Summaries(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID
 	return out, nil
 }
 
+func (c *Catalog) CategoriesOf(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]string, error) {
+	out, err := c.d.Listings.CategoriesOf(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("read categories: %w", err)
+	}
+	return out, nil
+}
+
 func (c *Catalog) Summary(ctx context.Context, id uuid.UUID) (Summary, bool, error) {
 	got, err := c.Summaries(ctx, []uuid.UUID{id})
 	if err != nil {

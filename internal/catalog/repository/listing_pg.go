@@ -353,6 +353,25 @@ func (s pgListings) IDsBySeller(ctx context.Context, seller uuid.UUID, statuses 
 	return ids, nil
 }
 
+func (s pgListings) CategoriesOf(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]string, error) {
+	rows, err := s.db.Query(ctx, `SELECT id, category_code FROM catalog.listings WHERE id = ANY(@ids)`, pgx.StrictNamedArgs{"ids": ids})
+	if err != nil {
+		return nil, fmt.Errorf("select categories: %w", err)
+	}
+	out := make(map[uuid.UUID]string, len(ids))
+	var (
+		id   uuid.UUID
+		code string
+	)
+	if _, err = pgx.ForEachRow(rows, []any{&id, &code}, func() error {
+		out[id] = code
+		return nil
+	}); err != nil {
+		return nil, fmt.Errorf("read categories: %w", err)
+	}
+	return out, nil
+}
+
 func (s pgListings) GetMany(ctx context.Context, ids []uuid.UUID) ([]domain.Listing, error) {
 	rows, err := s.db.Query(ctx, `SELECT `+listingSelect+` FROM catalog.listings WHERE id = ANY(@ids)`, pgx.StrictNamedArgs{"ids": ids})
 	if err != nil {

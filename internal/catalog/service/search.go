@@ -45,27 +45,55 @@ func (c *Catalog) Search(ctx context.Context, s domain.Search) ([]SearchCard, er
 	if err != nil {
 		return nil, fmt.Errorf("search: %w", err)
 	}
-	ids := make([]uuid.UUID, len(hits))
-	for i, h := range hits {
-		ids[i] = h.ID
+	want := len(hits)
+	if s.Keep > 0 {
+		want = s.Keep
 	}
-	ls, err := c.d.Listings.GetMany(ctx, ids)
-	if err != nil {
-		return nil, fmt.Errorf("read listings: %w", err)
-	}
-	byID := make(map[uuid.UUID]*domain.Listing, len(ls))
-	for i := range ls {
-		byID[ls[i].ID()] = &ls[i]
-	}
-	inOrder := make([]domain.Listing, 0, len(hits))
-	for _, h := range hits {
-		// Every search finds active listings only; one that left sale since,
-		// as in kept hits, or was deleted after the index scan is gone.
-		if l, ok := byID[h.ID]; ok && l.Status() == domain.StatusActive {
+	out := make([]SearchCard, 0, want)
+	seen := map[[2]string]bool{}
+	// A batch reads a quarter more listings than the cards still missing,
+	// for those that left sale or repeat one kept.
+	for start := 0; start < len(hits) && len(out) < want; {
+		end := min(len(hits), start+(want-len(out))*5/4+1)
+		ids := make([]uuid.UUID, 0, end-start)
+		for _, h := range hits[start:end] {
+			ids = append(ids, h.ID)
+		}
+		ls, err := c.d.Listings.GetMany(ctx, ids)
+		if err != nil {
+			return nil, fmt.Errorf("read listings: %w", err)
+		}
+		byID := make(map[uuid.UUID]*domain.Listing, len(ls))
+		for i := range ls {
+			byID[ls[i].ID()] = &ls[i]
+		}
+		inOrder := make([]domain.Listing, 0, len(ls))
+		for _, id := range ids {
+			// Every search finds active listings only; one that left sale
+			// since, as in kept hits, or was deleted after the index scan is
+			// gone.
+			l, ok := byID[id]
+			if !ok || l.Status() != domain.StatusActive {
+				continue
+			}
+			if s.Keep > 0 {
+				key := domain.RepeatKey(l.SellerID(), l.Title())
+				if seen[key] {
+					continue
+				}
+				seen[key] = true
+			}
 			inOrder = append(inOrder, *l)
 		}
+		inOrder = inOrder[:min(len(inOrder), want-len(out))]
+		cards, err := c.cards(ctx, inOrder, s.Filters.Origin)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, cards...)
+		start = end
 	}
-	return c.cards(ctx, inOrder, s.Filters.Origin)
+	return out, nil
 }
 
 // cards are ls as cards, in order, each measured from origin when it is not

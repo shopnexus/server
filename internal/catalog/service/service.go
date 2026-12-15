@@ -141,6 +141,9 @@ type Service interface {
 	// Summaries reads listings in any status for other modules; an unknown
 	// ID is left out of the map.
 	Summaries(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]Summary, error)
+	// CategoriesOf maps listings in any status to their categories; an
+	// unknown ID is left out.
+	CategoriesOf(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]string, error)
 	// Summary reads one listing in any status for other modules; ok is false
 	// for an unknown ID.
 	Summary(ctx context.Context, id uuid.UUID) (s Summary, ok bool, err error)
@@ -185,7 +188,8 @@ type Service interface {
 	//
 	// UC-LST-01 A1
 	GuessCategory(ctx context.Context, title, description string) (string, error)
-	// Search runs s and returns its listings as cards, in order.
+	// Search runs s and returns its listings as cards, in order; see
+	// domain.Search.Keep for a page that folds repeats.
 	Search(ctx context.Context, s domain.Search) ([]SearchCard, error)
 	// Similar is the listings most like a public listing, most similar
 	// first, at most domain.SimilarDepth; ErrNotFound when it is not

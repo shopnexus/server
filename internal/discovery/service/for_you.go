@@ -7,7 +7,6 @@ import (
 	"uuid"
 
 	catalogdomain "github.com/shopnexus/server/internal/catalog/domain"
-	catalogsvc "github.com/shopnexus/server/internal/catalog/service"
 	"github.com/shopnexus/server/internal/discovery/domain"
 	"github.com/shopnexus/server/internal/platform/page"
 )
@@ -45,6 +44,7 @@ func (d *Discovery) ForYou(ctx context.Context, viewer *uuid.UUID, near catalogd
 	}
 	feed := catalogdomain.Search{
 		Filters: catalogdomain.Filters{Origin: origin}, Sort: catalogdomain.SortBlend, Limit: overfetch * page.DefaultLimit,
+		Keep: page.DefaultLimit,
 	}
 	var rail catalogdomain.Search
 	// A2: with no viewer, or no signal, the feed is the newest listings.
@@ -71,13 +71,13 @@ func (d *Discovery) ForYou(ctx context.Context, viewer *uuid.UUID, near catalogd
 		for i, m := range marks {
 			opened[i] = m.Listing
 		}
-		listings, err := d.d.Catalog.Summaries(ctx, slices.Concat(opened, saves))
+		categories, err := d.d.Catalog.CategoriesOf(ctx, slices.Concat(opened, saves))
 		if err != nil {
-			return ForYou{}, fmt.Errorf("read the listings of the signals: %w", err)
+			return ForYou{}, fmt.Errorf("read the categories of the signals: %w", err)
 		}
 		savedIn := make([]string, len(saves))
 		for i, id := range saves {
-			savedIn[i] = listings[id].CategoryCode
+			savedIn[i] = categories[id]
 		}
 		var searchedIn []string
 		for _, e := range history {
@@ -87,7 +87,7 @@ func (d *Discovery) ForYou(ctx context.Context, viewer *uuid.UUID, near catalogd
 		}
 		openedIn := make([]string, len(marks))
 		for i := range marks {
-			marks[i].Category = listings[marks[i].Listing].CategoryCode
+			marks[i].Category = categories[marks[i].Listing]
 			openedIn[i] = marks[i].Category
 		}
 		// 3. Saves, searches and opens weigh their subcategories.
@@ -98,6 +98,7 @@ func (d *Discovery) ForYou(ctx context.Context, viewer *uuid.UUID, near catalogd
 			rail = catalogdomain.Search{
 				Filters: catalogdomain.Filters{CategoryCode: category, Origin: origin}, Sort: catalogdomain.SortNewest,
 				Limit: overfetch * domain.MaxViewed, ExcludeListings: slices.Concat(hidden, opened), ExcludeSellers: sellers,
+				Keep: domain.MaxViewed,
 			}
 		}
 	}
@@ -106,7 +107,6 @@ func (d *Discovery) ForYou(ctx context.Context, viewer *uuid.UUID, near catalogd
 	if err != nil {
 		return ForYou{}, fmt.Errorf("read the feed: %w", err)
 	}
-	cards = firstDistinct(cards, page.DefaultLimit)
 	var out ForYou
 	if out.Items, err = d.withSaved(ctx, viewer, cards); err != nil {
 		return ForYou{}, err
@@ -118,7 +118,6 @@ func (d *Discovery) ForYou(ctx context.Context, viewer *uuid.UUID, near catalogd
 	if cards, err = d.d.Catalog.Search(ctx, rail); err != nil {
 		return ForYou{}, fmt.Errorf("read the viewed rail: %w", err)
 	}
-	cards = firstDistinct(cards, domain.MaxViewed)
 	if len(cards) == 0 {
 		return out, nil
 	}
@@ -130,15 +129,7 @@ func (d *Discovery) ForYou(ctx context.Context, viewer *uuid.UUID, near catalogd
 	return out, nil
 }
 
-// overfetch is how many times a page ForYou reads, so the page stays full
-// after a seller's repeated listings fold into one.
+// overfetch is how many times a page ForYou searches, so the page stays
+// full after a seller's repeated listings fold into one; catalog reads
+// only the listings it keeps.
 const overfetch = 3
-
-// firstDistinct is the first n of cards once repeats are folded.
-func firstDistinct(cards []catalogsvc.SearchCard, n int) []catalogsvc.SearchCard {
-	cards = domain.Distinct(cards, cardKey)
-	return cards[:min(n, len(cards))]
-}
-
-// cardKey is what makes two cards the same listing posted twice.
-func cardKey(c catalogsvc.SearchCard) (seller uuid.UUID, title string) { return c.SellerID, c.Title }

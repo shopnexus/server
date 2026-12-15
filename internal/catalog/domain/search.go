@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"strings"
 	"time"
 	"uuid"
 )
@@ -113,6 +114,17 @@ type Search struct {
 	// viewer's own in a similar-listings search or a sweep, and the source
 	// of a similar-listings ranking.
 	ExcludeListings, ExcludeSellers []uuid.UUID
+	// Keep, when set, is how many cards the caller shows: the search
+	// returns at most Keep, no two the same listing posted twice
+	// (RepeatKey), and reads the listings of its hits only until it has
+	// them.
+	Keep int
+}
+
+// RepeatKey is what makes two listings the same one posted twice: the
+// seller, and the title in lowercase with its spaces collapsed.
+func RepeatKey(seller uuid.UUID, title string) [2]string {
+	return [2]string{seller.String(), strings.ToLower(strings.Join(strings.Fields(title), " "))}
 }
 
 // Hybrid reports whether s fuses lists; otherwise it is one BM25 query.

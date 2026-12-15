@@ -3,6 +3,7 @@ package service_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -141,5 +142,59 @@ func TestSearchCardsLeaveOutListingsOffSale(t *testing.T) {
 	cards, err := c.Search(ctx, domain.Search{Phrases: []domain.Phrase{{Text: "xe đạp", Weight: 1}}, Limit: 20})
 	if err != nil || len(cards) != 1 || cards[0].ID != active {
 		t.Fatalf("%+v %v", cards, err)
+	}
+}
+
+type countedListings struct {
+	repository.Listings
+
+	read []int
+}
+
+func (c *countedListings) GetMany(ctx context.Context, ids []uuid.UUID) ([]domain.Listing, error) {
+	c.read = append(c.read, len(ids))
+	return c.Listings.GetMany(ctx, ids)
+}
+
+// A search with Keep folds a seller's repeated listing into its first and
+// reads listings in batches until it has Keep cards.
+func TestSearchKeepFoldsRepeats(t *testing.T) {
+	t.Parallel()
+	var hits []domain.Hit
+	e := newEnv(t)
+	ctx := context.Background()
+	put := func(seller uuid.UUID, title string) uuid.UUID {
+		t.Helper()
+		at := time.Now()
+		id := uuid.NewV7()
+		l := domain.RestoreListing(domain.ListingState{
+			ID: id, SellerID: seller, Title: title, Price: 1_500_000, CategoryCode: "vehicles.bicycle",
+			Condition: domain.ConditionUsed, CommuneCode: "00004", Photos: []domain.Photo{{UploadID: uuid.NewV7()}},
+			Status: domain.StatusActive, WriteID: id, CreatedAt: at, UpdatedAt: at, PublishedAt: &at,
+		})
+		if _, err := e.listings.Insert(ctx, l, uuid.Nil()); err != nil {
+			t.Fatal(err)
+		}
+		hits = append(hits, domain.Hit{ID: id})
+		return id
+	}
+	a, b := e.account(t), e.account(t)
+	first := put(a, "Xe đạp Giant")
+	put(a, " xe đạp  giant")
+	put(a, "XE ĐẠP GIANT")
+	other := put(b, "Xe đạp Giant")
+	put(b, "Xe máy")
+	counted := &countedListings{}
+	c := catalogtest.Service(e.db, e.accounts, e.media, e.ingress, e.prefix, func(d *service.Deps) {
+		d.Searches = fixedHits{Searches: d.Searches, hits: hits}
+		counted.Listings = d.Listings
+		d.Listings = counted
+	})
+	cards, err := c.Search(ctx, domain.Search{Phrases: []domain.Phrase{{Text: "xe đạp", Weight: 1}}, Limit: 20, Keep: 2})
+	if err != nil || len(cards) != 2 || cards[0].ID != first || cards[1].ID != other {
+		t.Fatalf("%+v %v", cards, err)
+	}
+	if !slices.Equal(counted.read, []int{3, 2}) {
+		t.Fatalf("listings read per batch = %v, want [3 2]", counted.read)
 	}
 }
