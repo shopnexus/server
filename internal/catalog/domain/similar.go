@@ -7,9 +7,9 @@ import (
 	"time"
 )
 
-// SimilarDepth is how many similar listings a listing keeps: as deep as a
-// search pages.
-const SimilarDepth = MaxResults
+// SimilarDepth is how many similar listings a listing keeps: a few pages,
+// as the ranking's cost grows with its depth.
+const SimilarDepth = 200
 
 // SimilarTTL is how long a ranking of similar listings is kept; listings
 // that went on sale since join at the next one.
