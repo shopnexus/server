@@ -178,6 +178,13 @@ func (b *Builder) Build(ctx context.Context, w *seedpack.Writer, p seedpack.Prog
 	if invalid > 0 {
 		p.Warnf("%d listings left out for breaking the server's rules", invalid)
 	}
+	ls := make([]*seedpack.Listing, len(items))
+	for i, it := range items {
+		ls[i] = &it.l
+	}
+	if n := seedpack.DropBorrowed(ls); n > 0 {
+		p.Warnf("%d later photos left out: other listings show them too", n)
+	}
 	// Buyers who never sold, a third as many as the sellers.
 	sellers := len(people)
 	for i := range sellers / 3 {

@@ -5,6 +5,8 @@ and follows, built by `seedpack build legacy` from the old dev database.
 
 - Listings and photos come from Tiki product pages that the old dev
   database had scraped. **Internal use only**: do not publish this pack.
+- The old database attached other listings' photos to many listings as
+  later photos; a later photo another listing also shows is left out.
 - Groceries, medicine, hygiene and other consumables are left out; the old
   store categories are mapped onto ShopNexus's tree.
 - People, names, bios, addresses, sales, reviews, replies and follows are
