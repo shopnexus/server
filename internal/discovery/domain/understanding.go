@@ -114,7 +114,7 @@ type Compiled struct {
 // much that moves a page. A set of sample queries is what would measure
 // them.
 var weight = map[Attr]float64{
-	AttrPhrase: 1.0, AttrCategory: 1.5, AttrPrice: 1.5, AttrCondition: 0.75, AttrOffers: 0.75, AttrFresh: 1.0,
+	AttrPhrase: 1.0, AttrCategory: 1.5, AttrPrice: 3, AttrCondition: 0.75, AttrOffers: 0.75, AttrFresh: 1.0,
 }
 
 // RawWeight is what the person's own words are worth as a phrase.

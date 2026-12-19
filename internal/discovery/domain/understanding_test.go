@@ -90,7 +90,7 @@ func TestCompilePrice(t *testing.T) {
 			v.Locale = tag
 			c := domain.Compile(u, "x", v, nil, now, nil)
 			p := boosts(c, catalogdomain.BoostPrice)
-			if len(p) != 1 || p[0].PriceMin != want.lo || p[0].PriceMax != want.hi || !near(p[0].Weight, 1.5) ||
+			if len(p) != 1 || p[0].PriceMin != want.lo || p[0].PriceMax != want.hi || !near(p[0].Weight, 3) ||
 				len(c.Chips) != 1 || c.Chips[0].Label != label {
 				t.Errorf("%s %s: %+v %+v", value, tag, p, c.Chips)
 			}
