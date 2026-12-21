@@ -7,7 +7,7 @@ name: shopnexus-server
 
 services:
   postgres:
-    image: paradedb/paradedb:0.26.3-pg18
+    image: paradedb/paradedb:0.26.4-pg18
     environment:
       POSTGRES_USER: server
       POSTGRES_PASSWORD: server
@@ -26,7 +26,7 @@ services:
       retries: 30
 
   restate:
-    image: restatedev/restate:1.8.0
+    image: restatedev/restate:1.8.1
     # Host network: ufw drops container-to-host traffic, and Restate must call
     # the server's endpoint on the host. Every port binds to 127.0.0.1.
     network_mode: host

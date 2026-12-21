@@ -1,4 +1,4 @@
-.PHONY: env run test down models search-eval loadtest loadtest-capacity loadtest-sessions
+.PHONY: env run test test-stack down models search-eval loadtest loadtest-capacity loadtest-sessions
 
 TEST_STACK := docker compose -f docker-compose.test.yml
 
@@ -19,16 +19,18 @@ run: env
 	go run ./cmd/objectstore-init
 	go run ./cmd/server
 
-# Runs every test against the test stack, then golangci-lint, which also
-# runs go vet and checks gofumpt formatting. Restate is
-# recreated each time: its journal lives in tmpfs and grows with every run.
-# While migrations are unreleased, rollout-test.sh runs both builds a rollout
-# overlaps on the schema between.
-test: env
+# Starts the test stack, which the umbrella's make test uses too. Restate is
+# recreated each time: its journal grows with every run.
+test-stack:
 	$(TEST_STACK) up -d --wait
 	$(TEST_STACK) up -d --wait --force-recreate restate
-	@until curl -sf http://127.0.0.1:56571/health >/dev/null; do sleep 0.5; done
-	go test -race ./...
+
+# Runs every test against the test stack, eight packages at a time (what
+# the stack is sized for), then golangci-lint, which also runs go vet and
+# checks gofumpt formatting. While migrations are unreleased,
+# rollout-test.sh runs both builds a rollout overlaps on the schema between.
+test: test-stack
+	go test -race -p 8 ./...
 	sh migrations/rollout-test.sh
 	golangci-lint run ./...
 
@@ -47,10 +49,7 @@ models:
 # models: module ai's SigLIP 2 from tmp/models, and OpenRouter's bge-m3 and
 # the LLM in .env. Not part of make test. It prints recall@10 and nDCG@10 per
 # query and per kind, and writes them to tmp/.
-search-eval: env models
-	$(TEST_STACK) up -d --wait
-	$(TEST_STACK) up -d --wait --force-recreate restate
-	@until curl -sf http://127.0.0.1:56571/health >/dev/null; do sleep 0.5; done
+search-eval: env models test-stack
 	go test -tags eval -run TestSearchEval -count=1 -v -timeout 60m ./internal/discovery/eval/
 
 K6 := grafana/k6:2.3.0

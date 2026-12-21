@@ -1,0 +1,8 @@
+# The default rules, minus the test stack's fixed keys: they sign only
+# requests on 127.0.0.1 between throwaway containers.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "test stack keys"
+paths = ['''^internal/platform/restatex/restatetest/testdata/identity\.pem$''']

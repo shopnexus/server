@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -34,14 +33,11 @@ func urls() (ingressURL, adminURL string, err error) {
 	return ingressURL, adminURL, nil
 }
 
-// identityFile is the key the test stack's Restate signs every request with:
-// TEST_RESTATE_IDENTITY_FILE, or the one make test writes and mounts.
+// identityFile is the committed key the test stack's Restate signs every
+// request with.
 func identityFile() string {
-	if path := os.Getenv("TEST_RESTATE_IDENTITY_FILE"); path != "" {
-		return path
-	}
 	_, file, _, _ := runtime.Caller(0)
-	return filepath.Join(filepath.Dir(file), "..", "..", "..", "..", ".restate", "identity.pem")
+	return filepath.Join(filepath.Dir(file), "testdata", "identity.pem")
 }
 
 // ConfigForMain returns the test stack's Restate config with a fresh service
@@ -49,7 +45,7 @@ func identityFile() string {
 func ConfigForMain() (config.RestateConfig, error) {
 	key, err := restatex.IdentityKey(identityFile())
 	if err != nil {
-		return config.RestateConfig{}, fmt.Errorf("restate identity key: %w; make test writes it", err)
+		return config.RestateConfig{}, fmt.Errorf("restate identity key: %w", err)
 	}
 	ingressURL, adminURL, err := urls()
 	if err != nil {

@@ -1,34 +1,39 @@
-# Infrastructure the test suites own, apart from the development stack, so a
-# test run never wipes development data. Its own project name keeps a
-# `down -v` here from reaching the development containers. Ports sit one above
-# the development ones so both stacks run at once.
+# The one test stack: server make test runs go test on the host against it,
+# the umbrella's make test runs the tests service. It stays apart from every
+# development stack, so a test run never wipes development data, and its own
+# project name keeps a `down -v` here from reaching them.
 #
-# Restate runs on the host network, like the development one, so it can
-# call endpoints that test processes serve on 127.0.0.1.
+# Restate and the tests service run on the host network, so Restate reaches
+# the endpoints tests serve on 127.0.0.1 wherever go test runs. The image
+# versions follow infra/stack/values.yaml; infra/check.sh compares them.
 name: shopnexus-server-test
 
 services:
   postgres:
-    image: paradedb/paradedb:0.26.3-pg18
+    image: paradedb/paradedb:0.26.4-pg18
     environment:
       POSTGRES_USER: server
       POSTGRES_PASSWORD: server
       POSTGRES_DB: server_test
     ports:
       - "56433:5432"
-    # Data on tmpfs: fast, and `down` really resets it. Postgres 18 keeps its
-    # data directory under /var/lib/postgresql/18/docker, inside this mount.
-    # Sized explicitly; an uncapped tmpfs defaults to half the host's RAM.
-    # go test runs a package per CPU, each test on a cloned database of about
-    # 13 MB with ParadeDB's extensions and index, and 2 GB filled up once
-    # search joined. The tmpfs counts toward mem_limit.
+    # Data on tmpfs: twice as fast as disk without fsync, and `down` really
+    # resets it. Postgres 18 keeps its data directory under
+    # /var/lib/postgresql/18/docker, inside this mount. The tmpfs counts
+    # toward mem_limit.
+    #
+    # Each test clones a database of about 13 MB, so space and connections
+    # grow with the packages running at once. make test and the tests
+    # service run 8 (-p 8), which peaks near 1.5 GB; go test's default of
+    # one per CPU needed 9 GB and 400+ connections on 24 CPUs.
     tmpfs:
       - /var/lib/postgresql:size=4g
     mem_limit: 4608m
-    # Test packages run their tests in parallel, each test on its own
-    # database and pool of up to 4 connections. 200 ran out once ParadeDB's
-    # index writes made the tests hold their connections longer.
-    command: postgres -c max_connections=400
+    # Throwaway data needs no crash safety or replicas: minimal WAL, no full
+    # page images, and a checkpoint every 256 MB keep the WAL small.
+    command: >-
+      postgres -c max_connections=400 -c wal_level=minimal -c max_wal_senders=0
+      -c full_page_writes=off -c max_wal_size=256MB
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U server -d server_test"]
       interval: 2s
@@ -36,7 +41,7 @@ services:
       retries: 30
 
   restate:
-    image: restatedev/restate:1.8.0
+    image: restatedev/restate:1.8.1
     network_mode: host
     environment:
       RESTATE_BASE_DIR: /restate-data
@@ -46,7 +51,7 @@ services:
       RESTATE_ADVERTISED_ADDRESS: http://127.0.0.1:56561
       # RocksDB sizes itself for a server otherwise.
       RESTATE_ROCKSDB_TOTAL_MEMORY_SIZE: 256MB
-      # Signs every request to the test endpoints; make test writes the key.
+      # Signs every request to the test endpoints with the committed test key.
       RESTATE_WORKER__INVOKER__REQUEST_IDENTITY_PRIVATE_KEY_PEM_FILE: /identity.pem
       # A run writes gigabytes of log in minutes: trim it at once and keep no
       # finished journals, or the disk fills before the default 10 m delay.
@@ -55,9 +60,14 @@ services:
       RESTATE_DEFAULT_IDEMPOTENCY_RETENTION: 1h
       # Throwaway data on the container's disk; recreating the stack drops it.
       RESTATE_BIFROST__LOCAL__ROCKSDB_DISABLE_WAL_FSYNC: "true"
-    volumes:
-      - ./.restate/identity.pem:/identity.pem:ro
+    configs:
+      - { source: restate-identity, target: /identity.pem }
     mem_limit: 3072m
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:56571/health"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
 
   # Garage on tmpfs: the S3 API on 56491, the web endpoint on 56492, the
   # admin API on 56493. Each test writes under keys of its own.
@@ -71,8 +81,8 @@ services:
       - "127.0.0.1:56491:3900"
       - "127.0.0.1:56492:3902"
       - "127.0.0.1:56493:3903"
-    volumes:
-      - ./garage.toml:/etc/garage.toml:ro
+    configs:
+      - { source: garage, target: /etc/garage.toml }
     tmpfs:
       - /var/lib/garage:size=512m
     mem_limit: 256m
@@ -81,3 +91,38 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
+
+  # go test in a container, for a machine with only Docker; .env.test holds
+  # for it as for the host. The source is mounted read-only.
+  tests:
+    profiles: [run]
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM golang:1.27.5
+        # ai/speech and ai/frames tests shell out to ffmpeg.
+        RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
+        WORKDIR /src
+        COPY go.mod go.sum ./
+        RUN go mod download
+    network_mode: host
+    environment:
+      GOFLAGS: -buildvcs=false
+    command: ["go", "test", "-race", "-p", "8", "./..."]
+    volumes: [.:/src:ro, go-build:/root/.cache/go-build]
+    depends_on:
+      postgres: { condition: service_healthy }
+      restate: { condition: service_healthy }
+      garage: { condition: service_healthy }
+
+volumes:
+  go-build:
+
+# Configs rather than bind mounts: a bind mount's path counts in the
+# service's hash, so an up from another worktree would recreate the stack
+# under a running test.
+configs:
+  garage:
+    file: ./garage.toml
+  restate-identity:
+    file: ./internal/platform/restatex/restatetest/testdata/identity.pem
