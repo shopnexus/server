@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 	"uuid"
@@ -183,9 +184,14 @@ func (s *Agent) Ask(ctx context.Context, caller authn.ConsoleMember, conversatio
 	return TurnStarted{ConversationID: conversation, TurnID: t.ID}, nil
 }
 
-// titleOf is a conversation's title from its first message.
+// recordLink is a record a message names, [its name](kind:id).
+var recordLink = regexp.MustCompile(`\[([^\]\n]+)\]\((?:account|ticket|order|listing|report|feedback):[^)\s]+\)`)
+
+// titleOf is a conversation's title from its first message, a record it
+// names read as the record's name.
 func titleOf(text string) string {
 	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
+	line = recordLink.ReplaceAllString(line, "$1")
 	if r := []rune(line); len(r) > 80 {
 		return strings.TrimSpace(string(r[:79])) + "…"
 	}
