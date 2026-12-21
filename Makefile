@@ -1,6 +1,9 @@
 .PHONY: env run test test-stack down models search-eval loadtest loadtest-capacity loadtest-sessions
 
 TEST_STACK := docker compose -f docker-compose.test.yml
+# The module's packages by directory, not ./..., which would take in Go
+# scratch files under tmp/. The tests service lists the same ones.
+PKGS := ./api/... ./cmd/... ./e2e/... ./internal/... ./migrations/...
 
 IDENTITY := .restate/identity.pem
 
@@ -30,9 +33,9 @@ test-stack:
 # checks gofumpt formatting. While migrations are unreleased,
 # rollout-test.sh runs both builds a rollout overlaps on the schema between.
 test: test-stack
-	go test -race -p 8 ./...
+	go test -race -p 8 $(PKGS)
 	sh migrations/rollout-test.sh
-	golangci-lint run ./...
+	golangci-lint run $(PKGS)
 
 # Stops both stacks. The development database is kept; the test stack's is
 # in tmpfs and goes.
