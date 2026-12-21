@@ -14,4 +14,7 @@ var (
 	ErrUnavailable     = apperr.New(apperr.KindUnavailable, "chotot_unavailable", "Chợ Tốt did not answer; try again later")
 	ErrNotLinked       = apperr.New(apperr.KindNotFound, "chotot_not_linked", "no Chợ Tốt profile is linked")
 	ErrDraftNotFound   = apperr.New(apperr.KindNotFound, "chotot_draft_not_found", "no import of that listing waits as a draft")
+	// ErrProfileHeld keeps a suspended seller's Chợ Tốt reputation from
+	// starting over on a new account.
+	ErrProfileHeld = apperr.New(apperr.KindInvalid, "chotot_profile_held", "the profile is linked to a suspended account")
 )

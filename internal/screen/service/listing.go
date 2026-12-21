@@ -6,6 +6,8 @@ import (
 	"time"
 	"uuid"
 
+	chototsvc "github.com/shopnexus/server/internal/chotot/service"
+
 	accountdomain "github.com/shopnexus/server/internal/account/domain"
 	boostsvc "github.com/shopnexus/server/internal/boost/service"
 	catalogdomain "github.com/shopnexus/server/internal/catalog/domain"
@@ -44,6 +46,7 @@ type sellerStats struct {
 	Sold          int
 	PhoneVerified bool
 	ReplyTime     chatdomain.ReplyTime
+	External      *chototsvc.ReputationView
 }
 
 func (s *Screen) sellerStats(ctx context.Context, id uuid.UUID) (sellerStats, error) {
@@ -63,7 +66,11 @@ func (s *Screen) sellerStats(ctx context.Context, id uuid.UUID) (sellerStats, er
 	if err != nil {
 		return sellerStats{}, fmt.Errorf("read the phone identity: %w", err)
 	}
-	return sellerStats{Rating: rating, Sold: counts.Sold, PhoneVerified: phoneVerified, ReplyTime: replyTime}, nil
+	external, _, err := s.d.Chotot.Reputation(ctx, id)
+	if err != nil {
+		return sellerStats{}, fmt.Errorf("read the Chợ Tốt rating: %w", err)
+	}
+	return sellerStats{Rating: rating, Sold: counts.Sold, PhoneVerified: phoneVerified, ReplyTime: replyTime, External: external}, nil
 }
 
 // SellerSummary is the SellerSummary schema in api/schemas/screen_listing.yaml.
@@ -81,6 +88,8 @@ type SellerSummary struct {
 	ReplyTime chatdomain.ReplyTime `json:"reply_time,omitempty"`
 	// AwayUntil is set only while the seller is in away mode.
 	AwayUntil *time.Time `json:"away_until,omitempty"`
+	// ExternalReputation is the seller's rating elsewhere, named as theirs.
+	ExternalReputation *chototsvc.ReputationView `json:"external_reputation,omitempty"`
 }
 
 // ListingViewer is the ListingViewer schema in
@@ -136,7 +145,7 @@ func (s *Screen) Listing(ctx context.Context, viewer *uuid.UUID, in ListingRead)
 	summary := SellerSummary{
 		ID: l.SellerID, DisplayName: seller.DisplayName, AvatarURL: seller.AvatarURL, JoinedAt: seller.CreatedAt,
 		Rating: stats.Rating, Sold: stats.Sold, PhoneVerified: stats.PhoneVerified, ReplyTime: stats.ReplyTime,
-		AwayUntil: seller.AwayUntil,
+		AwayUntil: seller.AwayUntil, ExternalReputation: stats.External,
 	}
 	out := ListingScreen{Listing: l, DistanceKm: distance, Seller: summary}
 	if viewer != nil && *viewer == l.SellerID {

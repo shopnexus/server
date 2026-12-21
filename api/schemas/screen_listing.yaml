@@ -100,6 +100,8 @@ SellerSummary:
         When the seller's away mode (tạm nghỉ) ends; absent when they are
         not away. Until then an offer, an accept or a COD request on their
         listings answers 409 seller_away.
+    external_reputation:
+      $ref: "trust.yaml#/ExternalReputation"
 ListingViewer:
   type: object
   additionalProperties: false
@@ -191,6 +193,8 @@ SellerProfile:
         When the seller's away mode (tạm nghỉ) ends; absent when they are
         not away. Until then an offer, an accept or a COD request on their
         listings answers 409 seller_away.
+    external_reputation:
+      $ref: "trust.yaml#/ExternalReputation"
 ReplyTime:
   type: string
   enum: [minutes, hour, hours, day]

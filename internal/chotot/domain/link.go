@@ -24,6 +24,9 @@ type Settings struct {
 	// RemindHide tells the seller to hide a listing on Chợ Tốt once its
 	// copy sells here.
 	RemindHide bool `json:"remind_hide"`
+	// ShowReputation shows buyers the profile's Chợ Tốt rating, named as
+	// Chợ Tốt's.
+	ShowReputation bool `json:"show_reputation"`
 }
 
 // SettingsPatch names the settings to change; nil keeps one.
@@ -31,6 +34,20 @@ type SettingsPatch struct {
 	AutoImport    *bool `json:"auto_import,omitempty"`
 	FollowUpdates *bool `json:"follow_updates,omitempty"`
 	RemindHide    *bool `json:"remind_hide,omitempty"`
+	// ShowReputation is in ShowReputation.
+	ShowReputation *bool `json:"show_reputation,omitempty"`
+}
+
+// Reputation is the profile's standing on Chợ Tốt as last read: its rating
+// over every review it received there, the listings it sold (nil until a
+// read saw one of its listings on sale) and when it started there (nil when
+// Chợ Tốt did not say).
+type Reputation struct {
+	Rating    float64    `json:"rating"`
+	Reviews   int        `json:"reviews"`
+	Sold      *int       `json:"sold,omitempty"`
+	JoinedAt  *time.Time `json:"joined_at,omitempty"`
+	CheckedAt time.Time  `json:"checked_at"`
 }
 
 // Link is an account's linked Chợ Tốt profile. ChototAccount is the number
@@ -50,14 +67,25 @@ type Link struct {
 	Waiting       *int       `json:"waiting,omitempty"`
 	LinkedAt      time.Time  `json:"linked_at"`
 	CheckedAt     *time.Time `json:"checked_at,omitempty"`
+	// Reputation is nil before Chợ Tốt answered with the profile's rating.
+	Reputation *Reputation `json:"reputation,omitempty"`
 }
 
 // NewLink links a profile to an account with every setting on.
 func NewLink(id, account uuid.UUID, oid string, chototAccount int64, name, avatar string, now time.Time) Link {
 	return Link{
 		ID: id, AccountID: account, OID: oid, ChototAccount: chototAccount, Name: name, AvatarURL: avatar,
-		AutoImport: true, FollowUpdates: true, RemindHide: true, LinkedAt: now,
+		AutoImport: true, FollowUpdates: true, RemindHide: true, ShowReputation: true, LinkedAt: now,
 	}
+}
+
+// Shown is the reputation buyers see: none while the seller hides it or the
+// profile has no review on Chợ Tốt.
+func (l Link) Shown() (Reputation, bool) {
+	if !l.ShowReputation || l.Reputation == nil || l.Reputation.Reviews == 0 {
+		return Reputation{}, false
+	}
+	return *l.Reputation, true
 }
 
 // NextSync is the wait before a link's next check: every and up to

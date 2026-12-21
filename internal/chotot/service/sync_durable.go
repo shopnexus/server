@@ -107,7 +107,7 @@ func (s ChototSync) next(ctx restate.Context, link uuid.UUID, failures int) {
 // check reads the link's listings on Chợ Tốt; with follow_updates, it
 // hides and reprices the copies; with auto_import, it picks the listings
 // newer than any seen, as many as the cap leaves room for. It records the
-// check unless Chợ Tốt did not answer.
+// check, with the profile's rating, unless Chợ Tốt did not answer.
 func (d Deps) check(ctx context.Context, id uuid.UUID, at time.Time) (checked, error) {
 	l, found, err := d.Links.ByID(ctx, id)
 	if err != nil || !found {
@@ -148,7 +148,8 @@ func (d Deps) check(ctx context.Context, id uuid.UUID, at time.Time) (checked, e
 			out.New = append(out.New, ad.ListID)
 		}
 	}
-	if err = d.Links.Checked(ctx, id, at, waiting-len(out.New), seen); err != nil {
+	rep := d.reputation(ctx, l.OID, ads, at)
+	if err = d.Links.Checked(ctx, id, at, waiting-len(out.New), seen, rep); err != nil {
 		return checked{}, err //nolint:wrapcheck // the caller names the step
 	}
 	d.Log.InfoContext(ctx, "chotot check", "link", id, "ads", len(ads), "waiting", waiting, "new", len(out.New))

@@ -32,11 +32,14 @@ type Links interface {
 	Get(ctx context.Context, account uuid.UUID) (domain.Link, bool, error)
 	// ByID returns a link; false for none.
 	ByID(ctx context.Context, id uuid.UUID) (domain.Link, bool, error)
+	// ByOID returns the link of a profile; false for none.
+	ByOID(ctx context.Context, oid string) (domain.Link, bool, error)
 	// Update changes the account's settings p names; false for no link.
 	Update(ctx context.Context, account uuid.UUID, p domain.SettingsPatch) (domain.Link, bool, error)
 	// Checked records a check of link id at: the listings that could still
-	// be brought over and the newest listing seen. A gone link is fine.
-	Checked(ctx context.Context, id uuid.UUID, at time.Time, waiting int, seenThrough int64) error
+	// be brought over, the newest listing seen and, unless rep is nil, the
+	// profile's rating and its sales when rep has them. A gone link is fine.
+	Checked(ctx context.Context, id uuid.UUID, at time.Time, waiting int, seenThrough int64, rep *domain.Reputation) error
 	// Imported announces that a check of link id brought count listings
 	// over, as event, unless the link is gone.
 	Imported(ctx context.Context, id uuid.UUID, count int, event uuid.UUID, at time.Time) error

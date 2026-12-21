@@ -6,6 +6,8 @@ import (
 	"time"
 	"uuid"
 
+	chototsvc "github.com/shopnexus/server/internal/chotot/service"
+
 	catalogdomain "github.com/shopnexus/server/internal/catalog/domain"
 	chatsvc "github.com/shopnexus/server/internal/chat/service"
 	dealdomain "github.com/shopnexus/server/internal/deal/domain"
@@ -25,6 +27,9 @@ type ReputationScreen struct {
 	Reply       *chatsvc.ReplyRate `json:"reply"`
 	Figures90d  BuyerFigures       `json:"figures_90d"`
 	Caps        ReputationCaps     `json:"caps"`
+	// ExternalReputation is the caller's Chợ Tốt rating as buyers see it.
+	ExternalReputation *chototsvc.ReputationView `json:"external_reputation,omitempty"`
+	ChototLinked       bool                      `json:"chotot_linked"`
 }
 
 // ReputationRating is the seller page's rating with a null average
@@ -57,7 +62,7 @@ type Cap struct {
 
 // Reputation is UC-TRS-04. It reads the Uy tín của bạn view: the caller's
 // ratings as a seller and as a buyer, sales, join date, followers and
-// reply rate, its COD figures as a buyer, and the listing and COD caps
+// reply rate, its Chợ Tốt rating, its COD figures as a buyer, and the listing and COD caps
 // with the caller's use. A deleted account is
 // accountdomain.ErrSessionRevoked, from Me.
 func (s *Screen) Reputation(ctx context.Context, account uuid.UUID) (ReputationScreen, error) {
@@ -91,6 +96,11 @@ func (s *Screen) Reputation(ctx context.Context, account uuid.UUID) (ReputationS
 	if err != nil {
 		return ReputationScreen{}, fmt.Errorf("count the orders: %w", err)
 	}
+	// A3 · BR-TRS-07: the Chợ Tốt rating, as buyers see it.
+	external, linked, err := s.d.Chotot.Reputation(ctx, account)
+	if err != nil {
+		return ReputationScreen{}, fmt.Errorf("read the Chợ Tốt rating: %w", err)
+	}
 	// 3. The caps every account has, with the caller's use.
 	out := ReputationScreen{
 		Rating: reputationRating(rating), BuyerRating: reputationRating(buyerRating), Sold: counts.Sold, JoinedAt: me.CreatedAt, Followers: followers,
@@ -99,6 +109,7 @@ func (s *Screen) Reputation(ctx context.Context, account uuid.UUID) (ReputationS
 			Listings:  Cap{Used: counts.OnSale, Max: catalogdomain.MaxOnSale},
 			CodOrders: Cap{Used: orders.Open, Max: dealdomain.MaxOpenOrders},
 		},
+		ExternalReputation: external, ChototLinked: linked,
 	}
 	return out, nil
 }

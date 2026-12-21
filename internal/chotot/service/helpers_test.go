@@ -137,6 +137,7 @@ type fakeSource struct {
 	accounts map[string]int64
 	ads      map[int64]chotot.Ad
 	images   map[string][]byte
+	ratings  map[string]chotot.Rating
 	down     bool
 	next     int64
 }
@@ -145,7 +146,7 @@ func newSource(t *testing.T) *fakeSource {
 	t.Helper()
 	f := &fakeSource{
 		bios: map[string]string{}, accounts: map[string]int64{}, ads: map[int64]chotot.Ad{}, images: map[string][]byte{},
-		next: 1000,
+		ratings: map[string]chotot.Rating{}, next: 1000,
 	}
 	for i := range 3 {
 		f.images[photo(i)] = mediatest.JPEG(t, 64+i, 48)
@@ -162,6 +163,12 @@ func (f *fakeSource) setBio(profile, bio string) {
 	if _, ok := f.accounts[profile]; !ok {
 		f.accounts[profile] = int64(len(f.accounts) + 1)
 	}
+}
+
+func (f *fakeSource) setRating(profile string, r chotot.Rating) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.ratings[profile] = r
 }
 
 func (f *fakeSource) setDown(down bool) {
@@ -209,7 +216,23 @@ func (f *fakeSource) Profile(_ context.Context, profile string) (chotot.Profile,
 	if !ok {
 		return chotot.Profile{}, chotot.ErrNotFound
 	}
-	return chotot.Profile{OID: profile, AccountID: f.accounts[profile], Name: "Shop Na", Description: bio}, nil
+	return chotot.Profile{OID: profile, AccountID: f.accounts[profile], Name: "Shop Na", Description: bio, JoinedAt: joinedChotot}, nil
+}
+
+// joinedChotot is when every fake profile started on Chợ Tốt.
+var joinedChotot = time.Date(2015, 8, 1, 0, 0, 0, 0, time.UTC)
+
+// Rating is the profile's rating, none for a profile never rated.
+func (f *fakeSource) Rating(_ context.Context, profile string) (chotot.Rating, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.down {
+		return chotot.Rating{}, errDown
+	}
+	if _, ok := f.bios[profile]; !ok {
+		return chotot.Rating{}, chotot.ErrNotFound
+	}
+	return f.ratings[profile], nil
 }
 
 func (f *fakeSource) Ads(_ context.Context, account int64, profile string) ([]chotot.Listed, error) {
@@ -226,6 +249,7 @@ func (f *fakeSource) Ads(_ context.Context, account int64, profile string) ([]ch
 		if a := f.ads[id]; a.AccountOID == profile {
 			out = append(out, chotot.Listed{
 				ListID: a.ListID, Subject: a.Subject, Price: a.Price, Category: a.Category, CategoryName: a.CategoryName, Thumb: photo(0),
+				SellerSold: 68,
 			})
 		}
 	}

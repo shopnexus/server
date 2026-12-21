@@ -37,11 +37,13 @@ ChototSettingsPatch:
       type: boolean
     remind_hide:
       type: boolean
+    show_reputation:
+      type: boolean
 ChototLink:
   type: object
   additionalProperties: false
-  required: [oid, name, avatar_url, profile_url, linked_at, checked_at, imported, waiting, auto_import, follow_updates,
-    remind_hide]
+  required: [oid, name, avatar_url, profile_url, linked_at, checked_at, imported, waiting, reputation, auto_import,
+    follow_updates, remind_hide, show_reputation]
   description: |
     The caller's linked Chợ Tốt profile. ShopNexus only reads Chợ Tốt and
     never writes to it. The settings start on.
@@ -82,6 +84,14 @@ ChototLink:
     remind_hide:
       type: boolean
       description: When a copy here sells, notify the seller to hide the listing on Chợ Tốt (chotot_sold_here).
+    show_reputation:
+      type: boolean
+      description: Show buyers the profile's Chợ Tốt rating, named as Chợ Tốt's, on the listings and the seller page.
+    reputation:
+      description: The profile's Chợ Tốt rating, shown or not, read at linking and on each check; null before one with a review was read.
+      anyOf:
+        - $ref: "trust.yaml#/ExternalReputation"
+        - type: "null"
 ChototState:
   type: object
   additionalProperties: false

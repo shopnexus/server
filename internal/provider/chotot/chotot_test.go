@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/shopnexus/server/internal/provider/chotot"
 )
@@ -226,7 +227,7 @@ func TestProfile(t *testing.T) {
 	t.Parallel()
 	c := routes(t, map[string]string{
 		"/v1/public/profile/" + oid: `{"account_oid":"` + strings.ToUpper(oid) + `","account_id":23600386,"full_name":" Linh Nguyễn ",
-			"avatar":"https://cdn.chotot.com/uac2/23600386","description":"Mã SN-7K3Q9M","phone":"0909798718",
+			"avatar":"https://cdn.chotot.com/uac2/23600386","description":"Mã SN-7K3Q9M","phone":"0909798718","start_time":1438387200,
 			"address":"1 Đường Mẫu","id_number":"079000000000","email_verified":true}`,
 		"/v1/public/profile/00000000000000000000000000000001": `{"account_oid":"other","account_id":1}`,
 		"/v1/public/profile/00000000000000000000000000000002": "500",
@@ -236,7 +237,7 @@ func TestProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	if p.OID != oid || p.AccountID != 23600386 || p.Name != "Linh Nguyễn" || p.AvatarURL != "https://cdn.chotot.com/uac2/23600386" ||
-		p.Description != "Mã SN-7K3Q9M" {
+		p.Description != "Mã SN-7K3Q9M" || !p.JoinedAt.Equal(time.Date(2015, 8, 1, 0, 0, 0, 0, time.UTC)) {
 		t.Fatalf("%+v", p)
 	}
 	b, err := json.Marshal(p)
@@ -265,7 +266,7 @@ func TestAds(t *testing.T) {
 	t.Parallel()
 	ad := func(id int, owner, status string) string {
 		return fmt.Sprintf(`{"list_id":%d,"account_oid":%q,"subject":"Tin %d","price":%d,"category":5010,`+
-			`"category_name":"Điện thoại","image":"https://cdn.chotot.com/%d.jpg","status":%q,"phone":"0909"}`, id, owner, id, id*1000, id, status)
+			`"category_name":"Điện thoại","image":"https://cdn.chotot.com/%d.jpg","status":%q,"phone":"0909","sold_ads":68}`, id, owner, id, id*1000, id, status)
 	}
 	first := make([]string, 50)
 	for i := range first {
@@ -284,7 +285,7 @@ func TestAds(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(got) != 50 || got[0].ListID != 100 || got[1].ListID != 103 || got[49].ListID != 151 ||
-		got[0].Price != 100_000 || got[0].Category != 5010 || got[0].Thumb != "https://cdn.chotot.com/100.jpg" {
+		got[0].Price != 100_000 || got[0].Category != 5010 || got[0].Thumb != "https://cdn.chotot.com/100.jpg" || got[0].SellerSold != 68 {
 		t.Fatalf("%d ads: %+v", len(got), got[:2])
 	}
 	if _, err = c.Ads(context.Background(), 8, oid); !errors.Is(err, chotot.ErrFormat) {
@@ -295,5 +296,33 @@ func TestAds(t *testing.T) {
 	}
 	if !chotot.RealEstate(1020) || chotot.RealEstate(5010) {
 		t.Error("real estate is 1000 to 1999")
+	}
+}
+
+// Rating keeps the totals, to one decimal, and none of the reviews.
+func TestRating(t *testing.T) {
+	t.Parallel()
+	q := "?post_type=all&page=1&limit=1&version=2.0.0&rejected=1"
+	c := routes(t, map[string]string{
+		"/v1/public/ratings/" + oid + q: `{"average_rating":4.66,"total_rating":69,"total_review":69,
+			"contents":[{"full_name":"Người mua","comment":"Tốt"}]}`,
+		"/v1/public/ratings/00000000000000000000000000000001" + q: `{"contents":[]}`,
+		"/v1/public/ratings/00000000000000000000000000000002" + q: "500",
+	})
+	r, err := c.Rating(context.Background(), oid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Average != 4.7 || r.Count != 69 {
+		t.Fatalf("%+v", r)
+	}
+	for id, want := range map[string]error{
+		"00000000000000000000000000000000": chotot.ErrNotFound,
+		"00000000000000000000000000000001": chotot.ErrFormat,
+		"00000000000000000000000000000002": chotot.ErrUnavailable,
+	} {
+		if _, err = c.Rating(context.Background(), id); !errors.Is(err, want) {
+			t.Errorf("%s: got %v, want %v", id, err, want)
+		}
 	}
 }

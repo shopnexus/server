@@ -109,8 +109,29 @@ func TestNextSync(t *testing.T) {
 func TestNewLink(t *testing.T) {
 	t.Parallel()
 	l := domain.NewLink(uuid.NewV7(), uuid.NewV7(), "oid", 7, "Na", "", now)
-	if !l.AutoImport || !l.FollowUpdates || !l.RemindHide || l.SeenThrough != nil || l.CheckedAt != nil {
+	if !l.AutoImport || !l.FollowUpdates || !l.RemindHide || !l.ShowReputation || l.SeenThrough != nil || l.CheckedAt != nil {
 		t.Fatalf("%+v", l)
+	}
+}
+
+// Buyers see the rating only while it is on and has a review behind it.
+func TestShown(t *testing.T) {
+	t.Parallel()
+	l := domain.NewLink(uuid.NewV7(), uuid.NewV7(), "oid", 7, "Na", "", now)
+	if _, ok := l.Shown(); ok {
+		t.Error("shown before Chợ Tốt answered")
+	}
+	l.Reputation = &domain.Reputation{Rating: 0, Reviews: 0, CheckedAt: now}
+	if _, ok := l.Shown(); ok {
+		t.Error("shown without a review")
+	}
+	l.Reputation = &domain.Reputation{Rating: 4.8, Reviews: 73, CheckedAt: now}
+	if r, ok := l.Shown(); !ok || r.Reviews != 73 {
+		t.Errorf("not shown: %+v", r)
+	}
+	l.ShowReputation = false
+	if _, ok := l.Shown(); ok {
+		t.Error("shown while hidden")
 	}
 }
 

@@ -189,6 +189,48 @@ Rating:
       description: How many of the reviews carry each tag, most used first, then by tag; a tag none carries is left out.
       items:
         $ref: "#/RatingTag"
+ExternalReputation:
+  type: object
+  additionalProperties: false
+  required: [source, profile_url, profile_name, rating, reviews, checked_at]
+  description: |
+    A seller's rating on another marketplace, read from that marketplace's
+    public page of a profile the seller proved is theirs. Clients always name
+    the source beside it and never add it to the rating earned here; it
+    comes first while the seller has fewer than 5 reviews here. Sent only
+    while the seller shows it and the profile has a review there.
+  properties:
+    source:
+      type: string
+      enum: [chotot]
+      description: The marketplace; chotot is Chợ Tốt.
+    profile_url:
+      type: string
+      format: uri
+      description: The profile's public page there, for "Xem trên Chợ Tốt".
+    profile_name:
+      type: string
+      description: The profile's display name there, as last read.
+    rating:
+      type: number
+      minimum: 0
+      maximum: 5
+      description: The average stars, one decimal, over every review the profile received there, as that page shows it.
+    reviews:
+      type: integer
+      minimum: 1
+    sold:
+      type: integer
+      minimum: 0
+      description: The profile's listings sold there; absent until a read saw one of its listings on sale.
+    joined_at:
+      type: string
+      format: date-time
+      description: When the profile started there; absent when the marketplace did not say.
+    checked_at:
+      type: string
+      format: date-time
+      description: When the rating was last read, about once an hour.
 RatingTag:
   type: object
   additionalProperties: false

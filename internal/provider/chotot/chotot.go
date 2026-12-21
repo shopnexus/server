@@ -11,10 +11,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 )
 
 var (
@@ -141,12 +143,14 @@ func (c Client) Ad(ctx context.Context, listID int64) (Ad, error) {
 // Profile is what ShopNexus keeps of a seller's profile. AccountID is the
 // number Chợ Tốt lists the seller's listings by; Description is the
 // profile's "Giới thiệu về trang", empty when the seller wrote none.
+// JoinedAt is when the profile started on Chợ Tốt, zero when not given.
 type Profile struct {
-	OID         string `json:"oid"`
-	AccountID   int64  `json:"account_id"`
-	Name        string `json:"name"`
-	AvatarURL   string `json:"avatar_url"`
-	Description string `json:"description"`
+	OID         string    `json:"oid"`
+	AccountID   int64     `json:"account_id"`
+	Name        string    `json:"name"`
+	AvatarURL   string    `json:"avatar_url"`
+	Description string    `json:"description"`
+	JoinedAt    time.Time `json:"joined_at"`
 }
 
 // Profile reads the profile oid names, decoding the fields of Profile and
@@ -162,6 +166,7 @@ func (c Client) Profile(ctx context.Context, oid string) (Profile, error) {
 		FullName    string `json:"full_name"`
 		Avatar      string `json:"avatar"`
 		Description string `json:"description"`
+		StartTime   int64  `json:"start_time"`
 	}
 	if err = json.Unmarshal(body, &raw); err != nil {
 		return Profile{}, fmt.Errorf("%w: %w", ErrFormat, err)
@@ -169,14 +174,46 @@ func (c Client) Profile(ctx context.Context, oid string) (Profile, error) {
 	if !strings.EqualFold(raw.AccountOID, oid) || raw.AccountID <= 0 {
 		return Profile{}, fmt.Errorf("%w: no account_oid or account_id", ErrFormat)
 	}
-	return Profile{
+	out := Profile{
 		OID: strings.ToLower(raw.AccountOID), AccountID: raw.AccountID, Name: strings.TrimSpace(raw.FullName),
 		AvatarURL: raw.Avatar, Description: raw.Description,
-	}, nil
+	}
+	if raw.StartTime > 0 {
+		out.JoinedAt = time.Unix(raw.StartTime, 0).UTC()
+	}
+	return out, nil
+}
+
+// Rating is a profile's rating as its Chợ Tốt page shows it: the average
+// stars, one decimal, over every review it received, as a seller or a buyer.
+type Rating struct {
+	Average float64 `json:"average"`
+	Count   int     `json:"count"`
+}
+
+// Rating reads the rating of the profile oid names, decoding the totals and
+// none of the reviews.
+func (c Client) Rating(ctx context.Context, oid string) (Rating, error) {
+	body, err := c.get(ctx, "/v1/public/ratings/"+url.PathEscape(oid)+"?post_type=all&page=1&limit=1&version=2.0.0&rejected=1")
+	if err != nil {
+		return Rating{}, err
+	}
+	var raw struct {
+		Average *float64 `json:"average_rating"`
+		Count   *int     `json:"total_rating"`
+	}
+	if err = json.Unmarshal(body, &raw); err != nil {
+		return Rating{}, fmt.Errorf("%w: %w", ErrFormat, err)
+	}
+	if raw.Average == nil || raw.Count == nil || *raw.Count < 0 || *raw.Average < 0 || *raw.Average > 5 {
+		return Rating{}, fmt.Errorf("%w: no average_rating or total_rating", ErrFormat)
+	}
+	return Rating{Average: math.Round(*raw.Average*10) / 10, Count: *raw.Count}, nil
 }
 
 // Listed is one of a seller's listings on sale as the gateway lists them.
-// Thumb is the cover's small photo on the CDN.
+// Thumb is the cover's small photo on the CDN. SellerSold is the seller's
+// listings sold on Chợ Tốt, which every listing of theirs carries.
 type Listed struct {
 	ListID       int64  `json:"list_id"`
 	Subject      string `json:"subject"`
@@ -184,6 +221,7 @@ type Listed struct {
 	Category     int    `json:"category"`
 	CategoryName string `json:"category_name"`
 	Thumb        string `json:"thumb"`
+	SellerSold   int    `json:"seller_sold"`
 }
 
 // Ads reads the listings on sale of the seller Chợ Tốt numbers accountID,
@@ -206,6 +244,7 @@ func (c Client) Ads(ctx context.Context, accountID int64, oid string) ([]Listed,
 				CategoryName string `json:"category_name"`
 				Image        string `json:"image"`
 				Status       string `json:"status"`
+				SoldAds      int    `json:"sold_ads"`
 			} `json:"ads"`
 			Total *int `json:"total"`
 		}
@@ -221,6 +260,7 @@ func (c Client) Ads(ctx context.Context, accountID int64, oid string) ([]Listed,
 			}
 			out = append(out, Listed{
 				ListID: a.ListID, Subject: a.Subject, Price: a.Price, Category: a.Category, CategoryName: a.CategoryName, Thumb: a.Image,
+				SellerSold: max(0, a.SoldAds),
 			})
 		}
 		if len(raw.Ads) < adsPage || offset+adsPage >= *raw.Total {

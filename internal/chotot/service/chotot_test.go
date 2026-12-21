@@ -15,6 +15,7 @@ import (
 	"github.com/shopnexus/server/internal/chotot/service"
 	"github.com/shopnexus/server/internal/platform/apperr"
 	"github.com/shopnexus/server/internal/platform/testenv"
+	"github.com/shopnexus/server/internal/provider/chotot"
 )
 
 // UC-LST-04 A2, A6, E1, E2, E3, E4, E5, E6.
@@ -340,5 +341,69 @@ WHERE e.kind = 'chotot_link.imported' AND l.account_id = @a AND (e.payload->>'co
 	}
 	if st, _ := e.svc.Get(ctx, me); st.Link != nil {
 		t.Fatal("delete account")
+	}
+}
+
+// UC-LST-04 E9 · UC-TRS-04: the profile's Chợ Tốt rating is read at linking
+// and at each check, shown while on and rated, and stays with a suspended
+// account.
+func TestReputation(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx := context.Background()
+	me, other := e.seller(t), e.seller(t)
+	profile := oid()
+	if rep, linked, err := e.svc.Reputation(ctx, me); err != nil || linked || rep != nil {
+		t.Fatalf("no link: %+v %v %v", rep, linked, err)
+	}
+	e.source.setBio(profile, "")
+	e.source.setRating(profile, chotot.Rating{Average: 4.8, Count: 73})
+	e.source.add(profile, "Xe đạp Thống Nhất", 900_000, 2050)
+	v := e.link(t, me, profile)
+	if r := v.Reputation; r == nil || r.Source != "chotot" || r.Rating != 4.8 || r.Reviews != 73 || r.Sold == nil || *r.Sold != 68 ||
+		r.JoinedAt == nil || !r.JoinedAt.Equal(joinedChotot) || r.ProfileName != "Shop Na" || r.ProfileURL != profileURL(profile) || !v.ShowReputation {
+		t.Fatalf("link: %+v %+v", v, v.Reputation)
+	}
+	if rep, linked, err := e.svc.Reputation(ctx, me); err != nil || !linked || rep == nil || rep.Reviews != 73 {
+		t.Fatalf("shown: %+v %v %v", rep, linked, err)
+	}
+	// A check reads it again; Chợ Tốt down keeps the last one.
+	e.source.setRating(profile, chotot.Rating{Average: 4.9, Count: 80})
+	e.sync(t, me)
+	if rep, _, _ := e.svc.Reputation(ctx, me); rep == nil || rep.Rating != 4.9 || rep.Reviews != 80 || rep.JoinedAt == nil {
+		t.Fatalf("after a check: %+v", rep)
+	}
+	e.source.setDown(true)
+	e.sync(t, me)
+	e.source.setDown(false)
+	if rep, _, _ := e.svc.Reputation(ctx, me); rep == nil || rep.Reviews != 80 {
+		t.Fatalf("after a check Chợ Tốt missed: %+v", rep)
+	}
+	off := false
+	if v, err := e.svc.Update(ctx, me, domain.SettingsPatch{ShowReputation: &off}); err != nil || v.ShowReputation || v.Reputation == nil {
+		t.Fatalf("hide: %+v %v", v, err)
+	}
+	if rep, linked, _ := e.svc.Reputation(ctx, me); rep != nil || !linked {
+		t.Fatalf("hidden: %+v", rep)
+	}
+	// A suspended account keeps its profile from another account.
+	if _, err := e.db.Exec(ctx, `UPDATE account.accounts SET status = 'suspended', suspend_reason = 'test' WHERE id = @id`,
+		pgx.StrictNamedArgs{"id": me}); err != nil {
+		t.Fatal(err)
+	}
+	code, err := e.svc.Code(ctx, other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.source.setBio(profile, code.Code)
+	if _, err = e.svc.Link(ctx, other, profileURL(profile)); !isCode(err, domain.ErrProfileHeld) {
+		t.Fatalf("a suspended account's profile: %v", err)
+	}
+	// Unlinking drops the rating with the link.
+	if err = e.svc.Unlink(ctx, me); err != nil {
+		t.Fatal(err)
+	}
+	if n := e.count(t, `SELECT count(*) FROM chotot.links WHERE oid = @oid`, pgx.StrictNamedArgs{"oid": profile}); n != 0 {
+		t.Fatalf("%d links", n)
 	}
 }

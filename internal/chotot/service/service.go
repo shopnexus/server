@@ -68,6 +68,12 @@ type Service interface {
 	//
 	// UC-LST-04 A1
 	Drafts(ctx context.Context, account uuid.UUID) (ImportListView, error)
+	// Reputation is the account's Chợ Tốt rating as buyers see it, nil
+	// while hidden or without a review there, and whether a profile is
+	// linked at all. It reads ShopNexus only.
+	//
+	// UC-TRS-04
+	Reputation(ctx context.Context, account uuid.UUID) (rep *ReputationView, linked bool, err error)
 	// DeleteDraft forgets the account's import of listID while it waits as
 	// a draft, so the listing may be brought over again.
 	//
@@ -102,6 +108,7 @@ type Service interface {
 type Source interface {
 	Profile(ctx context.Context, oid string) (chotot.Profile, error)
 	Ads(ctx context.Context, accountID int64, oid string) ([]chotot.Listed, error)
+	Rating(ctx context.Context, oid string) (chotot.Rating, error)
 	Ad(ctx context.Context, listID int64) (chotot.Ad, error)
 	Image(ctx context.Context, url string) ([]byte, string, error)
 }

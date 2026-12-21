@@ -198,7 +198,7 @@ func newSellEnv(t *testing.T) *sellEnv {
 	e.counted.deals = &activityDeals{Service: e.deals}
 	e.counted.chats = &countedChats{Service: e.chats}
 	e.imports = chototrepo.NewImports(db)
-	e.counted.chotot = &countedChotot{Service: chototsvc.New(chototsvc.Deps{Imports: e.imports})}
+	e.counted.chotot = &countedChotot{Service: chototsvc.New(chototsvc.Deps{Imports: e.imports, Links: chototrepo.NewLinks(db)})}
 	e.counted.boosts = &countedBoosts{Service: boostsvc.New(boostsvc.Deps{
 		Store: boostrepo.NewStore(db), Payments: paymentsvc.New(paymentsvc.Deps{Store: paymentrepo.NewStore(db)}),
 		Accounts: e.accounts,

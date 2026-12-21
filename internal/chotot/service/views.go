@@ -23,6 +23,32 @@ type LinkView struct {
 	CheckedAt  *time.Time `json:"checked_at"`
 	Imported   int        `json:"imported"`
 	Waiting    *int       `json:"waiting"`
+	// Reputation is the profile's rating on Chợ Tốt, shown or not; nil
+	// before one with a review was read.
+	Reputation *ReputationView `json:"reputation"`
+}
+
+// ReputationSource names where an outside reputation comes from.
+const ReputationSource = "chotot"
+
+// ReputationView is the ExternalReputation schema in api/schemas/trust.yaml.
+type ReputationView struct {
+	Source      string     `json:"source"`
+	ProfileURL  string     `json:"profile_url"`
+	ProfileName string     `json:"profile_name"`
+	Rating      float64    `json:"rating"`
+	Reviews     int        `json:"reviews"`
+	Sold        *int       `json:"sold,omitempty"`
+	JoinedAt    *time.Time `json:"joined_at,omitempty"`
+	CheckedAt   time.Time  `json:"checked_at"`
+}
+
+// reputationView is r as l's profile's.
+func reputationView(l domain.Link, r domain.Reputation) *ReputationView {
+	return &ReputationView{
+		Source: ReputationSource, ProfileURL: domain.ProfileURL(l.OID), ProfileName: l.Name, Rating: r.Rating, Reviews: r.Reviews,
+		Sold: r.Sold, JoinedAt: r.JoinedAt, CheckedAt: r.CheckedAt,
+	}
 }
 
 // StateView is the ChototState schema.
@@ -103,10 +129,14 @@ func nonEmpty(s string) *string {
 
 // linkView is l with the account's count of imports.
 func linkView(l domain.Link, imported int) LinkView {
-	return LinkView{
+	v := LinkView{
 		OID: l.OID, Name: l.Name, AvatarURL: nonEmpty(l.AvatarURL), ProfileURL: domain.ProfileURL(l.OID),
 		LinkedAt: l.LinkedAt, CheckedAt: l.CheckedAt, Imported: imported, Waiting: l.Waiting, Settings: l.Settings,
 	}
+	if r := l.Reputation; r != nil && r.Reviews > 0 {
+		v.Reputation = reputationView(l, *r)
+	}
+	return v
 }
 
 // imported counts the account's imports of profile oid that are a listing

@@ -50,13 +50,16 @@ chotot:
       A profile maps to one ShopNexus account. Linking one that another
       account linked moves it here, since the code proves who holds it, and
       that account's link is removed; its imported listings stay and stop
-      following Chợ Tốt. Linking another profile replaces the caller's.
+      following Chợ Tốt. A profile linked to a suspended account stays there,
+      so its Chợ Tốt rating does not start over on a new account. Linking another profile replaces the caller's.
       Linking the same profile again keeps its settings. Listings already on
       Chợ Tốt at linking are not imported on their own: only newer ones are,
       while auto_import is on.
 
       Checks, in order: invalid_profile_url, code_expired (no live code),
-      chotot_profile_not_found, chotot_unavailable, code_not_found.
+      chotot_profile_held, chotot_profile_not_found, chotot_unavailable,
+      code_not_found. Linking also reads the profile's rating; Chợ Tốt not
+      answering that leaves reputation null until a check reads it.
     tags: [chotot]
     security:
       - bearerAuth: []
@@ -90,7 +93,7 @@ chotot:
             schema:
               $ref: "../schemas/error.yaml#/Error"
       "422":
-        description: "Not a Chợ Tốt profile's address (invalid_profile_url); no live code, so ask for a new one (code_expired); or the profile's bio does not hold the code (code_not_found), with details.profile, the profile's name and avatar, so the app shows which profile it read."
+        description: "Not a Chợ Tốt profile's address (invalid_profile_url); no live code, so ask for a new one (code_expired); or the profile's bio does not hold the code (code_not_found), with details.profile, the profile's name and avatar, so the app shows which profile it read; or the profile is linked to a suspended account (chotot_profile_held)."
         content:
           application/json:
             schema:

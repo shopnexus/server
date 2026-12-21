@@ -6,6 +6,8 @@ import (
 	"time"
 	"uuid"
 
+	chototsvc "github.com/shopnexus/server/internal/chotot/service"
+
 	accountdomain "github.com/shopnexus/server/internal/account/domain"
 
 	catalogdomain "github.com/shopnexus/server/internal/catalog/domain"
@@ -47,6 +49,8 @@ type SellerProfile struct {
 	ReplyTime chatdomain.ReplyTime `json:"reply_time,omitempty"`
 	// AwayUntil is set only while the seller is in away mode.
 	AwayUntil *time.Time `json:"away_until,omitempty"`
+	// ExternalReputation is the seller's rating elsewhere, named as theirs.
+	ExternalReputation *chototsvc.ReputationView `json:"external_reputation,omitempty"`
 }
 
 // SellerViewer is the SellerViewer schema in
@@ -100,6 +104,10 @@ func (s *Screen) Seller(ctx context.Context, viewer *uuid.UUID, id uuid.UUID, ne
 	if err != nil {
 		return SellerScreen{}, fmt.Errorf("read the phone identity: %w", err)
 	}
+	external, _, err := s.d.Chotot.Reputation(ctx, id)
+	if err != nil {
+		return SellerScreen{}, fmt.Errorf("read the Chợ Tốt rating: %w", err)
+	}
 	// 3.
 	listings, err := s.d.Discovery.SellerListings(ctx, viewer, id, near, page.Request{})
 	if err != nil {
@@ -117,7 +125,7 @@ func (s *Screen) Seller(ctx context.Context, viewer *uuid.UUID, id uuid.UUID, ne
 		Seller: SellerProfile{
 			ID: id, DisplayName: seller.DisplayName, AvatarURL: seller.AvatarURL, Bio: seller.Bio, JoinedAt: seller.CreatedAt, LastActiveAt: seller.LastActiveAt,
 			Rating: rating, BuyerRating: buyerRating, Sold: counts.Sold, OnSale: counts.Public, Followers: followers,
-			PhoneVerified: phoneVerified, ReplyTime: replyTime, AwayUntil: seller.AwayUntil,
+			PhoneVerified: phoneVerified, ReplyTime: replyTime, AwayUntil: seller.AwayUntil, ExternalReputation: external,
 		},
 		Listings: listings, Reviews: reviews, BuyerReviews: buyerReviews,
 	}

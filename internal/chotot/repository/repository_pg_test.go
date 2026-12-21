@@ -126,11 +126,27 @@ func TestLinks(t *testing.T) {
 	if got, found, _ := links.Get(ctx, other); !found || got.ID != moved.ID || got.Name != "Na" || got.CheckedAt != nil {
 		t.Fatalf("get: %+v", got)
 	}
-	if err = links.Checked(ctx, moved.ID, now, 5, 90); err != nil {
+	if err = links.Checked(ctx, moved.ID, now, 5, 90, nil); err != nil {
 		t.Fatal(err)
 	}
-	if got, _, _ := links.ByID(ctx, moved.ID); got.CheckedAt == nil || *got.Waiting != 5 || *got.SeenThrough != 100 {
+	if got, _, _ := links.ByID(ctx, moved.ID); got.CheckedAt == nil || *got.Waiting != 5 || *got.SeenThrough != 100 || got.Reputation != nil {
 		t.Fatalf("checked: %+v", got)
+	}
+	// A check with the rating keeps the sales it did not see.
+	sold := 68
+	if err = links.Checked(ctx, moved.ID, now, 5, 90, &domain.Reputation{Rating: 4.8, Reviews: 73, Sold: &sold, CheckedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if err = links.Checked(ctx, moved.ID, now, 5, 90, &domain.Reputation{Rating: 4.9, Reviews: 74, CheckedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, _ := links.ByOID(ctx, profile); got.Reputation == nil || got.Reputation.Rating != 4.9 || got.Reputation.Reviews != 74 ||
+		got.Reputation.Sold == nil || *got.Reputation.Sold != 68 || !got.Reputation.CheckedAt.Equal(now) {
+		t.Fatalf("rating: %+v", got.Reputation)
+	}
+	hide := false
+	if l, _, updateErr := links.Update(ctx, other, domain.SettingsPatch{ShowReputation: &hide}); updateErr != nil || l.ShowReputation || !l.AutoImport {
+		t.Fatalf("hide: %+v %v", l, updateErr)
 	}
 	ev := uuid.NewV7()
 	if err = links.Imported(ctx, moved.ID, 2, ev, now); err != nil {

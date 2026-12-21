@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 	"uuid"
 
+	accountdomain "github.com/shopnexus/server/internal/account/domain"
 	"github.com/shopnexus/server/internal/chotot/domain"
 	"github.com/shopnexus/server/internal/platform/apperr"
 	"github.com/shopnexus/server/internal/provider/chotot"
@@ -40,6 +42,20 @@ func (c *Chotot) Link(ctx context.Context, account uuid.UUID, profileURL string)
 	// E2
 	if !found || !code.Live(now) {
 		return LinkView{}, domain.ErrCodeExpired
+	}
+	// E9 · BR-TRS-07: a suspended account keeps its profile.
+	held, heldFound, err := c.d.Links.ByOID(ctx, oid)
+	if err != nil {
+		return LinkView{}, err //nolint:wrapcheck // the store names it
+	}
+	if heldFound && held.AccountID != account {
+		owner, ownerErr := c.d.Accounts.Get(ctx, held.AccountID)
+		if ownerErr != nil {
+			return LinkView{}, fmt.Errorf("read the profile's account: %w", ownerErr)
+		}
+		if owner.Status == accountdomain.StatusSuspended {
+			return LinkView{}, domain.ErrProfileHeld
+		}
 	}
 	// E3, E4
 	profileCtx, cancel := context.WithTimeout(ctx, c.d.CallTimeout)
@@ -83,6 +99,11 @@ func (c *Chotot) Link(ctx context.Context, account uuid.UUID, profileURL string)
 	} else {
 		c.d.Log.WarnContext(ctx, "chotot link: the listings were not read", "err", err)
 	}
+	l.Reputation = c.d.reputation(ctx, oid, ads, now)
+	if l.Reputation != nil && !profile.JoinedAt.IsZero() {
+		joined := profile.JoinedAt
+		l.Reputation.JoinedAt = &joined
+	}
 	if err = c.d.Checks.Schedule(ctx, l.ID); err != nil {
 		return LinkView{}, fmt.Errorf("start the checks: %w", err)
 	}
@@ -123,6 +144,41 @@ func (c *Chotot) Update(ctx context.Context, account uuid.UUID, p domain.Setting
 // its next check.
 func (c *Chotot) Unlink(ctx context.Context, account uuid.UUID) error {
 	return c.d.Links.Delete(ctx, account) //nolint:wrapcheck // the store names it
+}
+
+// Reputation is UC-TRS-04, step 2: the account's Chợ Tốt rating as buyers
+// see it.
+func (c *Chotot) Reputation(ctx context.Context, account uuid.UUID) (*ReputationView, bool, error) {
+	l, found, err := c.d.Links.Get(ctx, account)
+	if err != nil || !found {
+		return nil, false, err //nolint:wrapcheck // the store names it
+	}
+	r, ok := l.Shown()
+	if !ok {
+		return nil, true, nil
+	}
+	return reputationView(l, r), true, nil
+}
+
+// reputation reads profile oid's rating, with its sales from ads when they
+// list one; nil when Chợ Tốt did not answer, which keeps the last one.
+func (d Deps) reputation(ctx context.Context, oid string, ads []chotot.Listed, at time.Time) *domain.Reputation {
+	ratingCtx, cancel := context.WithTimeout(ctx, d.CallTimeout)
+	r, err := d.Source.Rating(ratingCtx, oid)
+	cancel()
+	if err != nil {
+		if errors.Is(err, chotot.ErrFormat) {
+			d.Log.ErrorContext(ctx, "chotot format: the rating's answer changed", "err", err)
+		}
+		d.Log.WarnContext(ctx, "chotot rating: Chợ Tốt did not answer", "err", err)
+		return nil
+	}
+	rep := &domain.Reputation{Rating: r.Average, Reviews: r.Count, CheckedAt: at}
+	if len(ads) > 0 {
+		sold := ads[0].SellerSold
+		rep.Sold = &sold
+	}
+	return rep
 }
 
 // view is l with the account's count of imports.

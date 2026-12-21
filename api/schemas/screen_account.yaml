@@ -35,7 +35,7 @@ ProfileTask:
 ReputationScreen:
   type: object
   additionalProperties: false
-  required: [rating, buyer_rating, sold, joined_at, followers, reply, figures_90d, caps]
+  required: [rating, buyer_rating, sold, joined_at, followers, reply, figures_90d, caps, chotot_linked]
   description: Uy tín của bạn. Every figure is read when the view is.
   properties:
     rating:
@@ -62,6 +62,12 @@ ReputationScreen:
       $ref: "#/BuyerFigures"
     caps:
       $ref: "#/ReputationCaps"
+    external_reputation:
+      $ref: "trust.yaml#/ExternalReputation"
+      description: The caller's Chợ Tốt rating as buyers see it; absent while hidden, unrated there or not linked.
+    chotot_linked:
+      type: boolean
+      description: Whether the caller links a Chợ Tốt profile, so the app offers linking only when not.
 ReputationRating:
   type: object
   additionalProperties: false
