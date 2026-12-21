@@ -55,6 +55,15 @@ func TestPromptRecordKinds(t *testing.T) {
 	}
 }
 
+// The agent writes a hidden value's mark where it means it, which the
+// console draws as a chip that reveals the value. NFR-PRIV-02.
+func TestPromptHiddenMark(t *testing.T) {
+	t.Parallel()
+	if s := instructionsOf(repository.Agent{}); !strings.Contains(s, domain.GuardMark("NAME")+" is one only the user sees") {
+		t.Errorf("hidden mark in %q", s)
+	}
+}
+
 // A decided approval reaches the model as its call's outcome: the output
 // of an approved change, the answer of a failed one, a decline for a
 // rejected one, and the request for a row from before calls were kept.
