@@ -16,7 +16,7 @@ import (
 // An offer ships to one of the buyer's own addresses, and takes one of the
 // buyer's open COD slots.
 //
-// UC-DEAL-02 · UC-DEAL-03 E3 · BR-DEAL-06.
+// UC-DEAL-02 E11 · UC-DEAL-02 E12 · BR-DEAL-06.
 func TestOfferRefusals(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
@@ -107,7 +107,7 @@ func TestAcceptOpensTheOrder(t *testing.T) {
 // An open price expires once, Waits.Offer after it was made; a timer for
 // an older price leaves a newer one alone.
 //
-// UC-DEAL-02.
+// UC-DEAL-02 A3.
 func TestExpireOffer(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)

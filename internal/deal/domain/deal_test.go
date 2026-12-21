@@ -307,7 +307,7 @@ func TestListingChanged(t *testing.T) {
 // An open price expires Waits.Offer after it was made; a timer for an
 // older one leaves a newer one alone.
 //
-// UC-DEAL-02.
+// UC-DEAL-02 A3.
 func TestOfferExpired(t *testing.T) {
 	t.Parallel()
 	d := newDeal()

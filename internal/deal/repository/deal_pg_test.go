@@ -370,7 +370,7 @@ func TestCodLimitHoldsUnderRace(t *testing.T) {
 // Open offers count with open orders; a save that takes no slot, such as
 // the seller's accept, is never refused.
 //
-// UC-DEAL-03 E3 · BR-DEAL-06.
+// UC-DEAL-02 E12 · UC-DEAL-03 E3 · BR-DEAL-06.
 func TestCodLimitCountsOffers(t *testing.T) {
 	t.Parallel()
 	db := pgtest.New(t)
