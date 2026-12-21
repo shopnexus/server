@@ -102,7 +102,7 @@ func TestListingScreen(t *testing.T) {
 
 	expectStatus(t, call(t, "PUT", "/v1/saved/"+l.ID, nil, bearer(buyer.AccessToken)), http.StatusNoContent)
 	deal := openDeal(t, buyer.AccessToken, l.ID, http.StatusCreated)
-	moved(t, buyer.AccessToken, deal.ID, "offer", map[string]any{"amount": lo - 100_000})
+	moved(t, buyer.AccessToken, deal.ID, "offer", offerBody(t, buyer.AccessToken, lo-100_000))
 	conversation := openChat(t, buyer.AccessToken, l.ID, "Còn không bạn?")
 	got = get("buyer", bearer(buyer.AccessToken))
 	if v := got.Viewer; v == nil || !v.Saved || v.Deal == nil || v.Deal.ID != deal.ID || v.Deal.Role != "buyer" || v.Deal.YourTurn ||

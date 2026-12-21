@@ -89,11 +89,16 @@ dealOffer:
   post:
     operationId: offerDeal
     x-uc: [UC-DEAL-02]
-    summary: Make an offer, or a counter to the buyer's offer.
+    summary: Make the buyer's offer, binding until it ends.
     description: |
-      The buyer offers; the seller counters the buyer's open offer. The
-      amount must lie inside the deal's offer_range. A buyer's offer is
-      refused while the seller is in away mode.
+      The buyer offers an amount inside the deal's offer_range, to ship to
+      one of the buyer's addresses. The offer keeps a copy of the address;
+      when the seller accepts it (POST /v1/deals/{id}/accept), the COD
+      order opens at the amount to that copy. An open offer counts toward
+      the buyer's 3 open COD orders, and it expires 3 days after it was
+      made (move offer_expired). Refused while the seller is in away mode.
+      Checks, in order: the deal is the caller's; account_suspended;
+      address_not_found; then the deal's rules.
     tags: [deal]
     security:
       - bearerAuth: []
@@ -128,13 +133,13 @@ dealOffer:
             schema:
               $ref: "../schemas/error.yaml#/Error"
       "404":
-        description: "No such deal of the caller's (deal_not_found)."
+        description: "No such deal of the caller's (deal_not_found), or no such address of the caller's (address_not_found)."
         content:
           application/json:
             schema:
               $ref: "../schemas/error.yaml#/Error"
       "409":
-        description: "The deal's state or the caller's side does not allow an offer (move_not_allowed), the listing is not on sale (listing_unavailable), the buyer offers while the seller is in away mode (seller_away), or the other side moved first (deal_changed)."
+        description: "The deal's state or the caller's side does not allow an offer (move_not_allowed), the listing is not on sale (listing_unavailable), the seller is in away mode (seller_away), the buyer has 3 open COD orders and offers (cod_limit_reached), or the other side moved first (deal_changed)."
         content:
           application/json:
             schema:
@@ -145,15 +150,16 @@ dealOffer:
           application/json:
             schema:
               $ref: "../schemas/error.yaml#/Error"
-dealAccept:
+dealCounter:
   post:
-    operationId: acceptDeal
+    operationId: counterDeal
     x-uc: [UC-DEAL-02]
-    summary: Agree the deal at a price.
+    summary: Counter the buyer's open offer.
     description: |
-      The side facing an open price accepts it. The buyer takes the
-      listed price by asking for COD at it (POST /v1/deals/{id}/cod). The
-      buyer's accept is refused while the seller is in away mode.
+      The seller names another amount inside the deal's offer_range. The
+      buyer takes it only by asking for COD at it (POST
+      /v1/deals/{id}/cod). It expires 3 days after it was made (move
+      offer_expired).
     tags: [deal]
     security:
       - bearerAuth: []
@@ -169,10 +175,10 @@ dealAccept:
       content:
         application/json:
           schema:
-            $ref: "../schemas/deal.yaml#/Accept"
+            $ref: "../schemas/deal.yaml#/Counter"
     responses:
       "200":
-        description: The deal, agreed.
+        description: The deal.
         content:
           application/json:
             schema:
@@ -194,7 +200,73 @@ dealAccept:
             schema:
               $ref: "../schemas/error.yaml#/Error"
       "409":
-        description: "Nothing to accept (move_not_allowed), the listing is not on sale (listing_unavailable), the buyer accepts while the seller is in away mode (seller_away), the price has changed (price_changed), or the other side moved first (deal_changed)."
+        description: "The caller is the buyer or no offer of the buyer's is open (move_not_allowed), the listing is not on sale (listing_unavailable), or the other side moved first (deal_changed)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
+      "422":
+        description: "The amount is not a multiple of 1,000 or is outside the offer range (invalid_amount; field amount: step or out_of_range)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
+dealAccept:
+  post:
+    operationId: acceptDeal
+    x-uc: [UC-DEAL-02]
+    summary: Accept the buyer's open offer, which opens its COD order.
+    description: |
+      The seller accepts the buyer's open offer at the amount the seller
+      saw. The deal is agreed at it and a pending COD order opens to the
+      address the offer copied, with the seller's 3 days to create the
+      shipment starting now. The buyer has no accept: the buyer takes the
+      listed price or the seller's counter by asking for COD at it (POST
+      /v1/deals/{id}/cod). A repeated Idempotency-Key of the caller runs
+      nothing more: it answers the first request's refusal, or the deal as
+      it is now.
+    tags: [deal]
+    security:
+      - bearerAuth: []
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: "../parameters/common.yaml#/IdempotencyKeyOptional"
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../schemas/deal.yaml#/Accept"
+    responses:
+      "200":
+        description: The deal, agreed, with its pending order.
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/deal.yaml#/Deal"
+      "400":
+        $ref: "../responses/common.yaml#/BadRequest"
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "403":
+        description: "The account is suspended (account_suspended)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
+      "404":
+        description: "No such deal of the caller's (deal_not_found)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
+      "409":
+        description: "The caller is the buyer or no offer of the buyer's is open (move_not_allowed), the listing is not on sale (listing_unavailable), the offer is not the one the seller saw (price_changed), or the deal changed meanwhile (deal_changed)."
         content:
           application/json:
             schema:
@@ -279,46 +351,6 @@ dealWithdraw:
           application/json:
             schema:
               $ref: "../schemas/error.yaml#/Error"
-dealCancel:
-  post:
-    operationId: cancelDeal
-    x-uc: [UC-DEAL-02, UC-DEAL-06]
-    summary: Drop the agreed price, and a pending order with it; the deal negotiates again.
-    description: |
-      Works in any state of the listing and for a suspended account.
-    tags: [deal]
-    security:
-      - bearerAuth: []
-    parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-          format: uuid
-    responses:
-      "200":
-        description: The deal.
-        content:
-          application/json:
-            schema:
-              $ref: "../schemas/deal.yaml#/Deal"
-      "400":
-        $ref: "../responses/common.yaml#/BadRequest"
-      "401":
-        $ref: "../responses/common.yaml#/Unauthorized"
-      "404":
-        description: "No such deal of the caller's (deal_not_found)."
-        content:
-          application/json:
-            schema:
-              $ref: "../schemas/error.yaml#/Error"
-      "409":
-        description: "The deal is not agreed (move_not_allowed), or the other side moved first (deal_changed)."
-        content:
-          application/json:
-            schema:
-              $ref: "../schemas/error.yaml#/Error"
 myDeals:
   get:
     operationId: listMyDeals
@@ -353,13 +385,13 @@ dealCod:
     x-uc: [UC-DEAL-03]
     summary: Order the listing with cash on delivery, at the price the buyer saw.
     description: |
-      Mua ngay. On an agreed deal the price is the agreed one. On a deal
-      still negotiating it is the listed price or the seller's open
+      Mua ngay. The price is the listed price or the seller's open
       counter, and the order agrees the deal at it in the same save, with
       no accept move; a lower price is an offer (POST
-      /v1/deals/{id}/offer). The buyer of a deal with no open order, on a
-      listing on sale, with fewer than 3 open orders, to one of the
-      buyer's addresses, while the seller is not in away mode. The order
+      /v1/deals/{id}/offer). The buyer of a negotiating deal, on a listing
+      on sale, with fewer than 3 open COD orders and offers on other deals,
+      to one of the buyer's addresses, while the seller is not in away
+      mode. The order
       keeps a copy of the address as its recipient. It starts
       pending; either side may cancel it until the seller creates the
       shipment, and it is cancelled with seller_timeout when the seller has
@@ -407,7 +439,7 @@ dealCod:
             schema:
               $ref: "../schemas/error.yaml#/Error"
       "409":
-        description: "The deal is sold or has an open order, or the caller is the seller (move_not_allowed); the price is not the one on offer (price_changed); the listing is not on sale (listing_unavailable); the seller is in away mode (seller_away); the buyer has 3 open orders (cod_limit_reached); or the deal changed meanwhile (deal_changed)."
+        description: "The deal is not negotiating, or the caller is the seller (move_not_allowed); the price is not the one on offer (price_changed); the listing is not on sale (listing_unavailable); the seller is in away mode (seller_away); the buyer has 3 open COD orders and offers (cod_limit_reached); or the deal changed meanwhile (deal_changed)."
         content:
           application/json:
             schema:

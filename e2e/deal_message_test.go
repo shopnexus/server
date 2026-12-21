@@ -56,7 +56,7 @@ func TestDealMessages(t *testing.T) {
 		t.Fatalf("a second deal of the pair: %s, want %s", again.ConversationID, d.ConversationID)
 	}
 
-	moved(t, buyer.AccessToken, d.ID, "offer", map[string]any{"amount": 1_000_000})
+	moved(t, buyer.AccessToken, d.ID, "offer", offerBody(t, buyer.AccessToken, 1_000_000))
 	_, items := dealMoves(t, seller.AccessToken, d.ConversationID, 1)
 	offer := items[0]
 	if offer.SenderID != buyer.Account.ID || offer.Text != "" || offer.Status != "sent" || offer.Deal.DealID != d.ID ||
@@ -73,15 +73,17 @@ func TestDealMessages(t *testing.T) {
 		t.Fatalf("the buyer's own move is unread: %+v", row)
 	}
 
-	moved(t, seller.AccessToken, d.ID, "offer", map[string]any{"amount": 1_300_000})
-	moved(t, buyer.AccessToken, d.ID, "accept", map[string]any{"price": 1_300_000})
-	kinds, items := dealMoves(t, buyer.AccessToken, d.ConversationID, 3)
-	if !slices.Equal(kinds, []string{"accept", "counter", "offer"}) {
+	moved(t, seller.AccessToken, d.ID, "counter", map[string]any{"amount": 1_300_000})
+	moved(t, buyer.AccessToken, d.ID, "decline", nil)
+	moved(t, buyer.AccessToken, d.ID, "offer", offerBody(t, buyer.AccessToken, 1_100_000))
+	agreed := moved(t, seller.AccessToken, d.ID, "accept", map[string]any{"price": 1_100_000})
+	kinds, items := dealMoves(t, buyer.AccessToken, d.ConversationID, 5)
+	if !slices.Equal(kinds, []string{"accept", "offer", "decline", "counter", "offer"}) {
 		t.Fatalf("kinds %v", kinds)
 	}
 	path := "/v1/screens/chat/" + d.ConversationID
 	view := expect[chatScreen](t, call(t, "GET", path, nil, bearer(buyer.AccessToken)), http.StatusOK)
-	if view.Blocked || view.OtherRead != "" || len(view.Messages.Items) != 3 || view.Messages.Items[0].ID != items[0].ID {
+	if view.Blocked || view.OtherRead != "" || len(view.Messages.Items) != 5 || view.Messages.Items[0].ID != items[0].ID {
 		t.Fatalf("the buyer's view: %+v", view)
 	}
 	expectStatus(t, call(t, "POST", "/v1/conversations/"+d.ConversationID+"/read", map[string]any{"message_id": items[0].ID},
@@ -104,8 +106,8 @@ func TestDealMessages(t *testing.T) {
 			t.Fatalf("not blocked: %+v", view)
 		}
 	}
-	moved(t, buyer.AccessToken, d.ID, "cancel", nil)
-	if kinds, _ = dealMoves(t, buyer.AccessToken, d.ConversationID, 4); kinds[0] != "cancel" {
+	orderMoved(t, buyer.AccessToken, agreed.Order.ID, "cancel", nil)
+	if kinds, _ = dealMoves(t, buyer.AccessToken, d.ConversationID, 6); kinds[0] != "order_cancelled" {
 		t.Fatalf("kinds %v", kinds)
 	}
 	if _, listed := inboxRows(t, seller.AccessToken)[buyer.Account.ID]; listed {

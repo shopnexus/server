@@ -181,7 +181,7 @@ func (c cancelFirst) Save(ctx context.Context, d *domain.Deal, writeID, key uuid
 		if err != nil {
 			return err
 		}
-		if err = cur.Cancel(domain.Buyer, time.Now()); err != nil {
+		if err = cur.CancelPendingOrder(domain.Buyer, cur.Order().ID, time.Now()); err != nil {
 			return err
 		}
 		if err = c.Deals.Save(ctx, &cur, uuid.NewV7(), uuid.Nil()); err != nil {

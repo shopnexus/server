@@ -152,7 +152,7 @@ func TestSocketGetsADealUpdate(t *testing.T) {
 	s := openSocket(t, seller.AccessToken, "")
 	s.ready(t)
 	d := openDeal(t, buyer.AccessToken, l.ID, http.StatusCreated)
-	moved(t, buyer.AccessToken, d.ID, "offer", map[string]any{"amount": 1_000_000})
+	moved(t, buyer.AccessToken, d.ID, "offer", offerBody(t, buyer.AccessToken, 1_000_000))
 	s.waitFrame(t, "update", "deal", d.ID)
 	expectStatus(t, call(t, "GET", "/v1/ws", nil), http.StatusUnauthorized)
 }

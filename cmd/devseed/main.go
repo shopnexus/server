@@ -174,7 +174,12 @@ func run(ctx context.Context) error {
 	if err = c.call(ctx, linh.token, http.MethodPost, "/v1/deals", map[string]any{"listing_id": ids["p-iphone13"]}, &offered); err != nil {
 		return fmt.Errorf("open deal: %w", err)
 	}
-	if err = c.call(ctx, linh.token, http.MethodPost, "/v1/deals/"+offered.ID+"/offer", map[string]any{"amount": 4_800_000}, nil); err != nil {
+	address, err := c.address(ctx, linh)
+	if err != nil {
+		return err
+	}
+	offer := map[string]any{"amount": 4_800_000, "address_id": address}
+	if err = c.call(ctx, linh.token, http.MethodPost, "/v1/deals/"+offered.ID+"/offer", offer, nil); err != nil {
 		return fmt.Errorf("offer: %w", err)
 	}
 	var bought struct {
@@ -183,10 +188,6 @@ func run(ctx context.Context) error {
 	}
 	if err = c.call(ctx, linh.token, http.MethodPost, "/v1/deals", map[string]any{"listing_id": ids["p-iphone12"]}, &bought); err != nil {
 		return fmt.Errorf("open the second deal: %w", err)
-	}
-	address, err := c.address(ctx, linh)
-	if err != nil {
-		return err
 	}
 	cod := map[string]any{"price": 6_900_000, "address_id": address}
 	if err = c.call(ctx, linh.token, http.MethodPost, "/v1/deals/"+bought.ID+"/cod", cod, &bought); err != nil {

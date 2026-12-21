@@ -23,7 +23,7 @@ func TestSellerReadsOpenOffers(t *testing.T) {
 	buyer, _ := newAccount(t)
 	l := activeListing(t, seller.AccessToken, nil)
 	d := openDeal(t, buyer.AccessToken, l.ID, http.StatusCreated)
-	moved(t, buyer.AccessToken, d.ID, "offer", map[string]any{"amount": 1_000_000})
+	moved(t, buyer.AccessToken, d.ID, "offer", offerBody(t, buyer.AccessToken, 1_000_000))
 
 	offers := expect[offersScreen](t, call(t, "GET", "/v1/screens/offers", nil, bearer(seller.AccessToken)), http.StatusOK)
 	if len(offers.Items) != 1 || offers.Items[0].Deal.ID != d.ID || offers.Items[0].Buyer.ID != buyer.Account.ID || offers.NextCursor != "" {

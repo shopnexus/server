@@ -17,8 +17,8 @@ import (
 )
 
 // A buyer's figures count the orders requested since the cut and the
-// failed ones among them; open counts pending and shipped orders whenever
-// they were requested.
+// failed ones among them; slots count pending and shipped orders whenever
+// they were requested, and the buyer's open offers, not the seller's.
 func TestBuyerOrders(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -43,8 +43,25 @@ func TestBuyerOrders(t *testing.T) {
 		pgx.StrictNamedArgs{"id": old.Order().ID, "at": now.Add(-100 * 24 * time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
+	offered := inserted(t, db, s, catalogtest.Listing(t, db, seller), buyer, seller)
+	countered := inserted(t, db, s, catalogtest.Listing(t, db, seller), buyer, seller)
+	for _, d := range []*domain.Deal{&offered, &countered} {
+		if err := d.Offer(domain.Buyer, 1_000_000, recipient, onSale, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := countered.Counter(domain.Seller, 1_200_000, onSale, now); err != nil {
+		t.Fatal(err)
+	}
+	// The countered deal saves first, while the buyer still has a slot for
+	// its offer.
+	for _, d := range []*domain.Deal{&countered, &offered} {
+		if err := s.Save(ctx, d, uuid.NewV7(), uuid.Nil()); err != nil {
+			t.Fatal(err)
+		}
+	}
 	got, err := s.BuyerOrders(ctx, buyer, now.Add(-domain.BuyerPeriod))
-	if err != nil || got != (domain.BuyerOrders{Placed: 3, Failed: 1, Open: 2}) {
+	if err != nil || got != (domain.BuyerOrders{Placed: 3, Failed: 1, Slots: 3}) {
 		t.Fatalf("buyer: %+v %v", got, err)
 	}
 	if got, _ = s.BuyerOrders(ctx, seller, now.Add(-domain.BuyerPeriod)); got != (domain.BuyerOrders{}) {

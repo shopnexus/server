@@ -37,9 +37,10 @@ type Deals interface {
 	// derived from writeID. Otherwise ErrConflict and nothing is written. The moves carry key, the party's Idempotency-Key, or none
 	// for uuid.Nil(); a key another move of the party's on the deal holds
 	// is ErrConflict too. A save that ships the order at a shop the seller
-	// no longer links there is ErrAccountChanged. A pending order beyond the buyer's
-	// domain.MaxOpenOrders is domain.ErrCodLimit; concurrent saves for one
-	// buyer count one at a time.
+	// no longer links there is ErrAccountChanged. A buyer's offer or COD
+	// request beyond domain.MaxOpenOrders of the buyer's open orders and
+	// open offers on other deals is domain.ErrCodLimit; concurrent saves
+	// for one buyer count one at a time.
 	Save(ctx context.Context, d *domain.Deal, writeID, key uuid.UUID, evs ...events.Event) error
 	// Moved reports whether a move of by's on the deal carries key: the
 	// request with that key has moved it already.
@@ -54,7 +55,7 @@ type Deals interface {
 	OpenOrders(ctx context.Context, account uuid.UUID) (bool, error)
 	// BuyerOrders counts buyer's orders requested at or after since and,
 	// of those, the failed ones but parcels the carrier lost, and buyer's
-	// orders pending or shipped now.
+	// orders pending or shipped and open offers now.
 	BuyerOrders(ctx context.Context, buyer uuid.UUID, since time.Time) (domain.BuyerOrders, error)
 	// AwaitingShipment counts seller's pending orders, which wait for the
 	// seller's shipment.

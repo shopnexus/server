@@ -2,6 +2,7 @@ package domain_test
 
 import (
 	"testing"
+	"uuid"
 
 	"github.com/shopnexus/server/internal/deal/domain"
 )
@@ -20,40 +21,38 @@ func TestTurnOf(t *testing.T) {
 		{"the buyer's offer", func(t *testing.T) domain.Deal {
 			t.Helper()
 			d := newDeal()
-			must(t, d.Offer(domain.Buyer, 1_000_000, onSale, now))
+			must(t, d.Offer(domain.Buyer, 1_000_000, recipient, onSale, now))
 			return d
 		}, onSale, false, true, true},
 		{"the seller's counter", func(t *testing.T) domain.Deal {
 			t.Helper()
 			d := newDeal()
-			must(t, d.Offer(domain.Buyer, 1_000_000, onSale, now))
-			must(t, d.Offer(domain.Seller, 1_300_000, onSale, now))
+			must(t, d.Offer(domain.Buyer, 1_000_000, recipient, onSale, now))
+			must(t, d.Counter(domain.Seller, 1_300_000, onSale, now))
 			return d
 		}, onSale, true, false, true},
 		{"an offer a new listed price voided", func(t *testing.T) domain.Deal {
 			t.Helper()
 			d := newDeal()
-			must(t, d.Offer(domain.Buyer, 1_000_000, onSale, now))
+			must(t, d.Offer(domain.Buyer, 1_000_000, recipient, onSale, now))
 			return d
 		}, cheaper, false, false, true},
-		{"agreed without an order", agreed, onSale, true, false, true},
-		{"agreed on a listing reserved for another order", agreed, reserved, false, false, true},
-		{"agreed on a hidden listing", agreed, domain.Listing{Price: 1_500_000, Status: domain.ListingHidden}, false, false, true},
+		{"an accepted offer's pending order", agreed, onSale, false, true, true},
 		{"a pending order", pending, onSale, false, true, true},
 		{"a shipped order", shipped, reserved, false, false, true},
 		{"a cancelled order", func(t *testing.T) domain.Deal {
 			t.Helper()
 			d := pending(t)
-			must(t, d.Cancel(domain.Buyer, now))
+			must(t, d.CancelPendingOrder(domain.Buyer, d.Order().ID, now))
 			return d
 		}, onSale, false, false, true},
-		{"agreed again after a failed delivery", func(t *testing.T) domain.Deal {
+		{"an offer accepted again after a failed delivery", func(t *testing.T) domain.Deal {
 			t.Helper()
 			d := reported(t, domain.ShipmentFailed)
-			must(t, d.Offer(domain.Buyer, 1_000_000, onSale, now))
-			must(t, d.Accept(domain.Seller, 1_000_000, onSale, now))
+			must(t, d.Offer(domain.Buyer, 1_000_000, recipient, onSale, now))
+			must(t, d.Accept(domain.Seller, uuid.NewV7(), 1_000_000, onSale, now))
 			return d
-		}, onSale, true, false, true},
+		}, onSale, false, true, true},
 		{"sold", func(t *testing.T) domain.Deal {
 			t.Helper()
 			d := shipped(t)

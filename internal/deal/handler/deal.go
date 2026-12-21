@@ -20,13 +20,20 @@ type dealRequest struct {
 }
 
 type offerRequest struct {
+	ID        uuid.UUID `json:"-"          path:"id"`
+	Amount    int64     `json:"amount"`
+	AddressID uuid.UUID `json:"address_id"`
+}
+
+type counterRequest struct {
 	ID     uuid.UUID `json:"-"      path:"id"`
 	Amount int64     `json:"amount"`
 }
 
 type acceptRequest struct {
-	ID    uuid.UUID `json:"-"     path:"id"`
+	ID    uuid.UUID `json:"-"                 path:"id"`
 	Price int64     `json:"price"`
+	Key   uuid.UUID `header:"Idempotency-Key" json:"-"`
 }
 
 type listMineRequest struct {
@@ -76,14 +83,21 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 // Offer serves POST /v1/deals/{id}/offer.
 func (h *Handler) Offer(w http.ResponseWriter, r *http.Request) {
 	httpx.ServeCaller(w, r, h.log, http.StatusOK, func(p authn.Principal, in offerRequest) (service.DealView, error) {
-		return h.svc.Offer(r.Context(), p.AccountID, in.ID, in.Amount)
+		return h.svc.Offer(r.Context(), p.AccountID, in.ID, in.Amount, in.AddressID)
+	})
+}
+
+// Counter serves POST /v1/deals/{id}/counter.
+func (h *Handler) Counter(w http.ResponseWriter, r *http.Request) {
+	httpx.ServeCaller(w, r, h.log, http.StatusOK, func(p authn.Principal, in counterRequest) (service.DealView, error) {
+		return h.svc.Counter(r.Context(), p.AccountID, in.ID, in.Amount)
 	})
 }
 
 // Accept serves POST /v1/deals/{id}/accept.
 func (h *Handler) Accept(w http.ResponseWriter, r *http.Request) {
 	httpx.ServeCaller(w, r, h.log, http.StatusOK, func(p authn.Principal, in acceptRequest) (service.DealView, error) {
-		return h.svc.Accept(r.Context(), p.AccountID, in.ID, in.Price)
+		return h.svc.Accept(r.Context(), p.AccountID, in.ID, in.Price, in.Key)
 	})
 }
 
@@ -98,12 +112,5 @@ func (h *Handler) Decline(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) Withdraw(w http.ResponseWriter, r *http.Request) {
 	httpx.ServeCaller(w, r, h.log, http.StatusOK, func(p authn.Principal, in dealRequest) (service.DealView, error) {
 		return h.svc.Withdraw(r.Context(), p.AccountID, in.ID)
-	})
-}
-
-// Cancel serves POST /v1/deals/{id}/cancel.
-func (h *Handler) Cancel(w http.ResponseWriter, r *http.Request) {
-	httpx.ServeCaller(w, r, h.log, http.StatusOK, func(p authn.Principal, in dealRequest) (service.DealView, error) {
-		return h.svc.Cancel(r.Context(), p.AccountID, in.ID)
 	})
 }

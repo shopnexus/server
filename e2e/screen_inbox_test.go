@@ -102,7 +102,7 @@ func TestInboxDeal(t *testing.T) {
 
 	openChat(t, buyer.AccessToken, bike.ID, "Bớt không bạn?")
 	offered := openDeal(t, buyer.AccessToken, bike.ID, http.StatusCreated)
-	moved(t, buyer.AccessToken, offered.ID, "offer", map[string]any{"amount": 1_000_000})
+	moved(t, buyer.AccessToken, offered.ID, "offer", offerBody(t, buyer.AccessToken, 1_000_000))
 	idle := openDeal(t, buyer.AccessToken, lamp.ID, http.StatusCreated)
 	openChat(t, asker.AccessToken, bike.ID, "Còn không bạn?")
 

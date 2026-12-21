@@ -77,9 +77,7 @@ func (s DealRequestCod) Run(ctx restate.Context, in CodInput) (FlowResult, error
 			}
 			return buyerFacts{Refused: refused.Refusal}, nil
 		}
-		return buyerFacts{Recipient: domain.Recipient{
-			Name: a.Name, Phone: a.Phone, Street: a.Street, CommuneCode: a.CommuneCode, Kind: domain.AddressKind(a.Kind),
-		}}, nil
+		return buyerFacts{Recipient: recipientOf(a)}, nil
 	})
 	if err != nil {
 		return FlowResult{}, fmt.Errorf("read the buyer: %w", err)

@@ -37,10 +37,9 @@ func TestFromMoves(t *testing.T) {
 	}{
 		"an offer":                    {domain.Move{Kind: "offer", By: "buyer", Amount: 1_200_000}, "", seller, domain.TypeOffer},
 		"a counter":                   {domain.Move{Kind: "counter", By: "seller", Amount: 1_400_000}, "", buyer, domain.TypeCounter},
-		"the buyer accepts":           {domain.Move{Kind: "accept", By: "buyer", Amount: 1_300_000}, "", seller, domain.TypeAgreed},
 		"the seller accepts":          {domain.Move{Kind: "accept", By: "seller", Amount: 1_300_000}, "", buyer, domain.TypeAgreed},
 		"the seller declines":         {domain.Move{Kind: "decline", By: "seller"}, "", buyer, domain.TypeDeclined},
-		"the buyer cancels":           {domain.Move{Kind: "cancel", By: "buyer"}, "", seller, domain.TypeAgreementCancelled},
+		"an open price expired":       {domain.Move{Kind: "offer_expired", By: "system"}, "", buyer, domain.TypeOfferVoided},
 		"a new price":                 {domain.Move{Kind: "price_changed", By: "system"}, "", buyer, domain.TypeOfferVoided},
 		"offers closed":               {domain.Move{Kind: "offers_closed", By: "system"}, "", buyer, domain.TypeOfferVoided},
 		"the listing closed":          {domain.Move{Kind: "listing_closed", By: "system"}, "", buyer, domain.TypeOfferVoided},
@@ -167,6 +166,9 @@ func TestText(t *testing.T) {
 		"Người bán chưa gửi Xe đạp Asama, đơn của bạn đã hủy":    cancelled("seller_timeout"),
 		"Hãng vận chuyển chưa lấy Xe đạp Asama, đơn đã hủy":      cancelled("pickup_timeout"),
 		"Đức Huy trả 1,2 tr cho Xe đạp Asama":                    offer,
+		"Hoàng Nam chấp nhận giá 1,2 tr cho Xe đạp Asama, đơn COD của bạn đã được tạo": domain.FromMoves(
+			facts(domain.Move{Kind: "accept", By: "seller", Amount: 1_200_000, OrderID: order}), at)[0],
+		"Giá đang mở cho Xe đạp Asama đã hết hạn": domain.FromMoves(facts(domain.Move{Kind: "offer_expired", By: "system"}), at)[0],
 		"Hoàng Nam đã gửi Xe đạp Asama · GHN 8A2K9": domain.FromMoves(
 			facts(domain.Move{Kind: "shipped", By: "seller", OrderID: order, Carrier: "ghn", TrackingCode: "8A2K9"}), at)[0],
 		"Đức Huy trả 350.000 ₫ cho Xe đạp Asama":            domain.FromMoves(facts(domain.Move{Kind: "offer", By: "buyer", Amount: 350_000}), at)[0],

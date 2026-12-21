@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"uuid"
 
-	catalogsvc "github.com/shopnexus/server/internal/catalog/service"
 	"github.com/shopnexus/server/internal/deal/domain"
 	"github.com/shopnexus/server/internal/deal/repository"
 	"github.com/shopnexus/server/internal/platform/page"
@@ -36,7 +35,7 @@ func (s *Deals) BuyerSummary(ctx context.Context, buyer, listingID uuid.UUID) (D
 	if err != nil {
 		return DealSummary{}, false, err
 	}
-	return summary(buyer, &d, l), true, nil
+	return summary(buyer, &d, l, s.d.Waits), true, nil
 }
 
 // ListMine reads one page of the viewer's deals.
@@ -93,15 +92,13 @@ func (s *Deals) Between(ctx context.Context, viewer, other uuid.UUID) ([]DealVie
 }
 
 // views builds the views of deals for viewer, reading their listings, their
-// moves and their orders' places in three queries.
+// moves and their places in three queries.
 func (s *Deals) views(ctx context.Context, viewer uuid.UUID, deals []domain.Deal) ([]DealView, error) {
 	listingIDs, dealIDs := make([]uuid.UUID, 0, len(deals)), make([]uuid.UUID, 0, len(deals))
-	var codes []string
+	codes := make([]string, 0, 2*len(deals))
 	for i := range deals {
 		listingIDs, dealIDs = append(listingIDs, deals[i].ListingID()), append(dealIDs, deals[i].ID())
-		if o := deals[i].Order(); o != nil {
-			codes = append(codes, o.Recipient.CommuneCode)
-		}
+		codes = append(codes, placeCodes(&deals[i])...)
 	}
 	listings, err := s.d.Catalog.Summaries(ctx, listingIDs)
 	if err != nil {
@@ -113,15 +110,11 @@ func (s *Deals) views(ctx context.Context, viewer uuid.UUID, deals []domain.Deal
 	}
 	places, err := s.d.Catalog.Places(ctx, codes)
 	if err != nil {
-		return nil, fmt.Errorf("read the recipients' communes: %w", err)
+		return nil, fmt.Errorf("read the communes: %w", err)
 	}
 	items := make([]DealView, 0, len(deals))
 	for i := range deals {
-		var place catalogsvc.Location
-		if o := deals[i].Order(); o != nil {
-			place = places[o.Recipient.CommuneCode]
-		}
-		items = append(items, view(viewer, deals[i], listings[deals[i].ListingID()], moves[deals[i].ID()], place, s.d.Waits))
+		items = append(items, view(viewer, deals[i], listings[deals[i].ListingID()], moves[deals[i].ID()], places, s.d.Waits))
 	}
 	return items, nil
 }

@@ -39,9 +39,9 @@ func TestListingChanged(t *testing.T) {
 	seller, a, b := e.person(t), e.person(t), e.person(t)
 	listing := catalogtest.Listing(t, e.db, seller)
 	da, db := e.open(t, a, listing), e.open(t, b, listing)
-	must(t)(e.deals.Offer(ctx, a, da.ID, 1_000_000))
-	must(t)(e.deals.Offer(ctx, b, db.ID, 1_200_000))
-	must(t)(e.deals.Accept(ctx, seller, db.ID, 1_200_000))
+	must(t)(e.deals.Offer(ctx, a, da.ID, 1_000_000, e.home(t, a)))
+	must(t)(e.deals.Offer(ctx, b, db.ID, 1_200_000, e.home(t, b)))
+	must(t)(e.deals.Accept(ctx, seller, db.ID, 1_200_000, uuid.Nil()))
 
 	e.edit(t, listing, func(d *catalogdomain.ListingInput) { d.Price = 1_400_000 })
 	e.changed(t, listing)
@@ -57,7 +57,7 @@ func TestListingChanged(t *testing.T) {
 		t.Fatalf("%+v", vb)
 	}
 
-	must(t)(e.deals.Offer(ctx, a, da.ID, 900_000))
+	must(t)(e.deals.Offer(ctx, a, da.ID, 900_000, e.home(t, a)))
 	e.changed(t, listing)
 	if va = e.get(t, a, da.ID); va.OpenPrice == nil || va.OpenPrice.Amount != 900_000 {
 		t.Fatalf("a late event took the new offer: %+v", va)
@@ -69,7 +69,7 @@ func TestListingChanged(t *testing.T) {
 		t.Fatalf("offers off: %+v", va)
 	}
 	e.edit(t, listing, func(d *catalogdomain.ListingInput) { d.AllowOffers = true })
-	must(t)(e.deals.Offer(ctx, a, da.ID, 900_000))
+	must(t)(e.deals.Offer(ctx, a, da.ID, 900_000, e.home(t, a)))
 
 	before := len(pgtest.EventKinds(t, e.db, db.ID))
 	if _, err := e.catalog.MarkSold(ctx, seller, listing, locale.Vietnamese); err != nil {
@@ -80,8 +80,8 @@ func TestListingChanged(t *testing.T) {
 		t.Fatalf("%+v", va)
 	}
 	vb := e.get(t, b, db.ID)
-	if m := vb.Moves[len(vb.Moves)-1]; vb.Status != domain.StatusNegotiating || m.Kind != domain.MoveListingClosed ||
-		m.By != domain.System {
+	if m := vb.Moves[len(vb.Moves)-1]; vb.Status != domain.StatusNegotiating || m.Kind != domain.MoveOrderCancelled ||
+		m.By != domain.System || vb.Order == nil || vb.Order.CancelReason != domain.CancelListingClosed {
 		t.Fatalf("%+v", vb)
 	}
 	if after := len(pgtest.EventKinds(t, e.db, db.ID)); after != before+1 {
@@ -97,7 +97,7 @@ func TestListingChangedHidden(t *testing.T) {
 	seller, buyer := e.person(t), e.person(t)
 	listing := catalogtest.Listing(t, e.db, seller)
 	v := e.open(t, buyer, listing)
-	must(t)(e.deals.Offer(ctx, buyer, v.ID, 1_000_000))
+	must(t)(e.deals.Offer(ctx, buyer, v.ID, 1_000_000, e.home(t, buyer)))
 	if _, err := e.catalog.Hide(ctx, seller, listing, locale.Vietnamese); err != nil {
 		t.Fatal(err)
 	}

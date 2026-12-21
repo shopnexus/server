@@ -53,7 +53,7 @@ func TestNoCarrier(t *testing.T) {
 	if c, confirmErr := none.ConfirmReceipt(ctx, buyer, shipped.Order.ID, key()); confirmErr != nil || c.Order.Status != domain.OrderCompleted {
 		t.Fatalf("confirm: %+v %v", c.Order, confirmErr)
 	}
-	if c, cancelErr := none.Cancel(ctx, buyer, v.ID); cancelErr != nil || c.Order.Status != domain.OrderCancelled {
+	if c, cancelErr := none.CancelOrder(ctx, buyer, v.Order.ID, uuid.Nil()); cancelErr != nil || c.Order.Status != domain.OrderCancelled {
 		t.Fatalf("cancel: %+v %v", c.Order, cancelErr)
 	}
 	if r, codErr := none.RequestCod(ctx, buyer, v.ID, 1_500_000, e.address(t, buyer), uuid.Nil()); codErr != nil || r.Order.Status != domain.OrderPending {

@@ -76,7 +76,7 @@ func TestSaveWritesMovesAndEvent(t *testing.T) {
 	ctx := context.Background()
 	seller, buyer := accounttest.New(t, db), accounttest.New(t, db)
 	d := inserted(t, db, s, catalogtest.Listing(t, db, seller), buyer, seller)
-	if err := d.Offer(domain.Buyer, 1_000_000, onSale, now); err != nil {
+	if err := d.Offer(domain.Buyer, 1_000_000, recipient, onSale, now); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Save(ctx, &d, uuid.NewV7(), uuid.Nil(), moved(d.ID())); err != nil {
@@ -97,7 +97,8 @@ WHERE subject_id = @id AND kind = 'deal.moved'`, pgx.StrictNamedArgs{"id": d.ID(
 	if err != nil {
 		t.Fatal(err)
 	}
-	if o := got.OpenPrice(); o == nil || o.By != domain.Buyer || o.Amount != 1_000_000 || got.State().ListedPrice != 1_500_000 {
+	if o := got.OpenPrice(); o == nil || o.By != domain.Buyer || o.Amount != 1_000_000 || got.State().ListedPrice != 1_500_000 ||
+		o.To == nil || *o.To != recipient {
 		t.Fatalf("%+v", got.State())
 	}
 	moves, err := s.Moves(ctx, []uuid.UUID{d.ID()})
@@ -113,7 +114,8 @@ WHERE subject_id = @id AND kind = 'deal.moved'`, pgx.StrictNamedArgs{"id": d.ID(
 		t.Fatalf("events: %d %v", n, err)
 	}
 
-	if err = got.Accept(domain.Seller, 1_000_000, onSale, now); err != nil {
+	order := uuid.NewV7()
+	if err = got.Accept(domain.Seller, order, 1_000_000, onSale, now); err != nil {
 		t.Fatal(err)
 	}
 	if err = s.Save(ctx, &got, uuid.NewV7(), uuid.Nil()); err != nil {
@@ -121,10 +123,18 @@ WHERE subject_id = @id AND kind = 'deal.moved'`, pgx.StrictNamedArgs{"id": d.ID(
 	}
 	agreed, err := s.Get(ctx, d.ID())
 	if err != nil || agreed.Status() != domain.StatusAgreed || agreed.AgreedPrice() != 1_000_000 ||
-		agreed.AgreedAt() == nil || agreed.OpenPrice() != nil {
+		agreed.AgreedAt() == nil || agreed.OpenPrice() != nil || agreed.Order() == nil || agreed.Order().ID != order ||
+		agreed.Order().Recipient != recipient {
 		t.Fatalf("%+v %v", agreed.State(), err)
 	}
-	if err = agreed.Cancel(domain.Seller, now); err != nil {
+	// The offer's copy of the address goes with the open price.
+	var kept int
+	if err = db.QueryRow(ctx, `SELECT count(*) FROM deal.deals WHERE id = @id AND num_nonnulls(open_recipient_name,
+open_recipient_phone, open_recipient_street, open_recipient_commune, open_recipient_kind) > 0`,
+		pgx.StrictNamedArgs{"id": d.ID()}).Scan(&kept); err != nil || kept != 0 {
+		t.Fatalf("the address stays: %d %v", kept, err)
+	}
+	if err = agreed.CancelPendingOrder(domain.Seller, order, now); err != nil {
 		t.Fatal(err)
 	}
 	if err = s.Save(ctx, &agreed, uuid.NewV7(), uuid.Nil()); err != nil {
@@ -135,7 +145,8 @@ WHERE subject_id = @id AND kind = 'deal.moved'`, pgx.StrictNamedArgs{"id": d.ID(
 		t.Fatalf("%+v %v", cancelled.State(), err)
 	}
 	moves, err = s.Moves(ctx, []uuid.UUID{d.ID()})
-	if m := moves[d.ID()]; err != nil || len(m) != 3 || m[2].Kind != domain.MoveCancel || m[2].Amount != 0 {
+	if m := moves[d.ID()]; err != nil || len(m) != 3 || m[1].Kind != domain.MoveAccept || m[1].OrderID == nil ||
+		*m[1].OrderID != order || m[2].Kind != domain.MoveOrderCancelled {
 		t.Fatalf("%+v %v", moves, err)
 	}
 }
@@ -155,13 +166,13 @@ func TestSaveRefusesAStaleDeal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = first.Offer(domain.Buyer, 1_000_000, onSale, now); err != nil {
+	if err = first.Offer(domain.Buyer, 1_000_000, recipient, onSale, now); err != nil {
 		t.Fatal(err)
 	}
 	if err = s.Save(ctx, &first, uuid.NewV7(), uuid.Nil()); err != nil {
 		t.Fatal(err)
 	}
-	if err = second.Offer(domain.Buyer, 1_100_000, onSale, now); err != nil {
+	if err = second.Offer(domain.Buyer, 1_100_000, recipient, onSale, now); err != nil {
 		t.Fatal(err)
 	}
 	if err = s.Save(ctx, &second, uuid.NewV7(), uuid.Nil()); !errors.Is(err, repository.ErrConflict) {
@@ -297,7 +308,7 @@ func TestSaveTwiceWritesOnce(t *testing.T) {
 	writeID, key := uuid.NewV7(), uuid.NewV7()
 	for range 2 {
 		again := domain.RestoreDeal(before)
-		if err := again.Offer(domain.Buyer, 1_000_000, onSale, now); err != nil {
+		if err := again.Offer(domain.Buyer, 1_000_000, recipient, onSale, now); err != nil {
 			t.Fatal(err)
 		}
 		if err := s.Save(ctx, &again, writeID, key, moved(d.ID())); err != nil {
@@ -353,6 +364,54 @@ func TestCodLimitHoldsUnderRace(t *testing.T) {
 		if !errors.Is(err, domain.ErrCodLimit) {
 			t.Fatalf("at 3 open orders: %v", err)
 		}
+	}
+}
+
+// Open offers count with open orders; a save that takes no slot, such as
+// the seller's accept, is never refused.
+//
+// UC-DEAL-03 E3 · BR-DEAL-06.
+func TestCodLimitCountsOffers(t *testing.T) {
+	t.Parallel()
+	db := pgtest.New(t)
+	s := repository.NewDeals(db)
+	ctx := context.Background()
+	seller, buyer := accounttest.New(t, db), accounttest.New(t, db)
+	offer := func() domain.Deal {
+		t.Helper()
+		d := inserted(t, db, s, catalogtest.Listing(t, db, seller), buyer, seller)
+		if err := d.Offer(domain.Buyer, 1_000_000, recipient, onSale, now); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	pendingDeal(t, db, s, buyer, seller)
+	first, second := offer(), offer()
+	for _, d := range []*domain.Deal{&first, &second} {
+		if err := s.Save(ctx, d, uuid.NewV7(), uuid.Nil()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	third := offer()
+	if err := s.Save(ctx, &third, uuid.NewV7(), uuid.Nil()); !errors.Is(err, domain.ErrCodLimit) {
+		t.Fatalf("a fourth slot: %v", err)
+	}
+	// The order on an offered deal takes the offer's slot.
+	if err := first.RequestCod(domain.Buyer, uuid.NewV7(), 1_500_000, recipient, onSale, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Save(ctx, &first, uuid.NewV7(), uuid.Nil()); err != nil {
+		t.Fatalf("order over the buyer's own offer: %v", err)
+	}
+	if err := second.Accept(domain.Seller, uuid.NewV7(), 1_000_000, onSale, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Save(ctx, &second, uuid.NewV7(), uuid.Nil()); err != nil {
+		t.Fatalf("accept at the cap: %v", err)
+	}
+	got, err := s.BuyerOrders(ctx, buyer, now.Add(-domain.BuyerPeriod))
+	if err != nil || got.Slots != 3 {
+		t.Fatalf("%+v %v", got, err)
 	}
 }
 

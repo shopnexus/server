@@ -107,7 +107,7 @@ func (s *Screen) Reputation(ctx context.Context, account uuid.UUID) (ReputationS
 		Reply: reply, Figures90d: BuyerFigures{CodOrders: orders.Placed, Failed: orders.Failed},
 		Caps: ReputationCaps{
 			Listings:  Cap{Used: counts.OnSale, Max: catalogdomain.MaxOnSale},
-			CodOrders: Cap{Used: orders.Open, Max: dealdomain.MaxOpenOrders},
+			CodOrders: Cap{Used: orders.Slots, Max: dealdomain.MaxOpenOrders},
 		},
 		ExternalReputation: external, ChototLinked: linked,
 	}

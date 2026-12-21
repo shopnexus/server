@@ -16,7 +16,9 @@ type Status string
 
 const (
 	StatusNegotiating Status = "negotiating"
-	StatusAgreed      Status = "agreed"
+	// StatusAgreed is a deal whose price is agreed and whose order is
+	// pending or shipped.
+	StatusAgreed Status = "agreed"
 	// StatusSold is a deal whose order was completed; it takes no move.
 	StatusSold Status = "sold"
 )
@@ -51,13 +53,17 @@ func (r ListRole) Party() Party {
 type MoveKind string
 
 const (
-	MoveOffer           MoveKind = "offer"
-	MoveCounter         MoveKind = "counter"
-	MoveAccept          MoveKind = "accept"
-	MoveDecline         MoveKind = "decline"
-	MoveWithdraw        MoveKind = "withdraw"
-	MoveCancel          MoveKind = "cancel"
-	MovePriceChanged    MoveKind = "price_changed"
+	MoveOffer    MoveKind = "offer"
+	MoveCounter  MoveKind = "counter"
+	MoveAccept   MoveKind = "accept"
+	MoveDecline  MoveKind = "decline"
+	MoveWithdraw MoveKind = "withdraw"
+	// MoveCancel dropped an agreement without an order; no move writes it
+	// now, old rows keep it.
+	MoveCancel       MoveKind = "cancel"
+	MovePriceChanged MoveKind = "price_changed"
+	// MoveOfferExpired drops an open price Waits.Offer after it was made.
+	MoveOfferExpired    MoveKind = "offer_expired"
 	MoveOffersClosed    MoveKind = "offers_closed"
 	MoveListingClosed   MoveKind = "listing_closed"
 	MoveCodRequested    MoveKind = "cod_requested"
@@ -69,9 +75,9 @@ const (
 )
 
 // Move is one step of a deal's thread. Amount is 0 on a move without one;
-// on price_changed it is the new listed price, on cod_requested the price,
-// on shipped the carrier's fee when it gave one. OrderID is the order a
-// step of an order belongs to; nil on any other move, and on an order step
+// on price_changed it is the new listed price, on accept and cod_requested
+// the order's price, on shipped the carrier's fee when it gave one. OrderID
+// is the order a step of an order belongs to; nil on any other move, and on an order step
 // that the release before wrote or that migration 0052 could not match to
 // its order. A pending move has no ID: the store derives it from the
 // save's write ID, so a retried save writes the same move.
@@ -85,13 +91,15 @@ type Move struct {
 }
 
 // OfOrder reports whether a move of kind k is a step of an order: its
-// request, its shipment and the shipment's updates, and its end.
+// opening (the seller's accept or the buyer's COD request), its shipment
+// and the shipment's updates, and its end. An accept older than migration
+// 0142 opened no order and names none.
 func (k MoveKind) OfOrder() bool {
 	switch k {
-	case MoveCodRequested, MoveShipped, MoveShipmentUpdated, MoveCompleted, MoveFailed, MoveOrderCancelled:
+	case MoveAccept, MoveCodRequested, MoveShipped, MoveShipmentUpdated, MoveCompleted, MoveFailed, MoveOrderCancelled:
 		return true
-	case MoveOffer, MoveCounter, MoveAccept, MoveDecline, MoveWithdraw, MoveCancel, MovePriceChanged,
-		MoveOffersClosed, MoveListingClosed:
+	case MoveOffer, MoveCounter, MoveDecline, MoveWithdraw, MoveCancel, MovePriceChanged,
+		MoveOffersClosed, MoveListingClosed, MoveOfferExpired:
 		return false
 	default:
 		return false
@@ -101,10 +109,10 @@ func (k MoveKind) OfOrder() bool {
 // InChat reports whether the move writes a deal message into the pair's
 // conversation: every move a person makes and every order step, whoever
 // made it. A change of the listing (price_changed, offers_closed,
-// listing_closed) writes none.
+// listing_closed) and an expiry (offer_expired) write none.
 func (m Move) InChat() bool {
 	switch m.Kind {
-	case MovePriceChanged, MoveOffersClosed, MoveListingClosed:
+	case MovePriceChanged, MoveOffersClosed, MoveListingClosed, MoveOfferExpired:
 		return false
 	case MoveOffer, MoveCounter, MoveAccept, MoveDecline, MoveWithdraw, MoveCancel, MoveCodRequested, MoveShipped,
 		MoveShipmentUpdated, MoveCompleted, MoveFailed, MoveOrderCancelled:
@@ -113,12 +121,18 @@ func (m Move) InChat() bool {
 	return false
 }
 
-// OpenPrice is the offer or counter waiting for the other side.
+// OpenPrice is the offer or counter waiting for the other side. To is
+// where a buyer's offer ships once the seller accepts it, a copy of one of
+// the buyer's addresses; nil on a counter.
 type OpenPrice struct {
-	By     Party     `json:"by"`
-	Amount int64     `json:"amount"`
-	At     time.Time `json:"at"`
+	By     Party      `json:"by"`
+	Amount int64      `json:"amount"`
+	At     time.Time  `json:"at"`
+	To     *Recipient `json:"to,omitempty"`
 }
+
+// ExpiresAt is when OfferExpired drops the open price under w.
+func (o OpenPrice) ExpiresAt(w Waits) time.Time { return o.At.Add(w.Offer) }
 
 // ListingStatus is what the rules see of a listing's status.
 type ListingStatus string
@@ -154,8 +168,8 @@ type Range struct {
 }
 
 // Deal is a buyer's negotiation with a seller over one listing. It holds
-// at most one open price; agreeing reserves nothing. It lives in the
-// conversation of its buyer and seller.
+// at most one open price; a price is agreed only with its order, which
+// reserves nothing. It lives in the conversation of its buyer and seller.
 type Deal struct {
 	s       DealState
 	pending []Move
@@ -209,8 +223,24 @@ func (d *Deal) OfferRange(by Party, l Listing) (Range, bool) {
 	return r, true
 }
 
-// Offer opens a price: the buyer's offer, or the seller's counter to it.
-func (d *Deal) Offer(by Party, amount int64, l Listing, now time.Time) error {
+// Offer opens the buyer's price, to ship to r once the seller accepts it.
+func (d *Deal) Offer(by Party, amount int64, r Recipient, l Listing, now time.Time) error {
+	if by != Buyer {
+		return ErrMoveNotAllowed
+	}
+	return d.open(by, amount, &r, l, now)
+}
+
+// Counter opens the seller's price over the buyer's open offer.
+func (d *Deal) Counter(by Party, amount int64, l Listing, now time.Time) error {
+	if by != Seller {
+		return ErrMoveNotAllowed
+	}
+	return d.open(by, amount, nil, l, now)
+}
+
+// open sets by's open price, inside by's offer range.
+func (d *Deal) open(by Party, amount int64, to *Recipient, l Listing, now time.Time) error {
 	if l.Status != ListingActive {
 		return ErrListingUnavailable
 	}
@@ -228,31 +258,35 @@ func (d *Deal) Offer(by Party, amount int64, l Listing, now time.Time) error {
 	if by == Seller {
 		kind = MoveCounter
 	}
-	d.s.Open, d.s.ListedPrice = &OpenPrice{By: by, Amount: amount, At: now}, l.Price
+	d.s.Open, d.s.ListedPrice = &OpenPrice{By: by, Amount: amount, At: now, To: to}, l.Price
 	d.record(kind, by, amount, now)
 	return nil
 }
 
-// Accept agrees the deal at price, the other side's open price the person
-// saw. The buyer takes the listed price by ordering (RequestCod).
-func (d *Deal) Accept(by Party, price int64, l Listing, now time.Time) error {
+// Accept takes the buyer's open offer at price, the one the seller saw,
+// and opens its pending order under the ID order, to the address the offer
+// copied. The buyer takes a price only by ordering (RequestCod).
+func (d *Deal) Accept(by Party, order uuid.UUID, price int64, l Listing, now time.Time) error {
+	if by != Seller || d.s.Status != StatusNegotiating {
+		return ErrMoveNotAllowed
+	}
 	if l.Status != ListingActive {
 		return ErrListingUnavailable
 	}
-	if d.s.Status != StatusNegotiating {
-		return ErrMoveNotAllowed
-	}
 	open := d.live(l)
-	facing := open != nil && open.By != by
-	voided := open == nil && d.s.Open != nil && d.s.Open.By != by
+	facing := open != nil && open.By == Buyer
+	voided := open == nil && d.s.Open != nil && d.s.Open.By == Buyer
 	switch {
+	case facing && price == open.Amount && open.To != nil:
 	case facing && price == open.Amount:
+		return ErrMoveNotAllowed // made before offers carried an address
 	case facing || voided:
 		return ErrPriceChanged
 	default:
 		return ErrMoveNotAllowed
 	}
 	d.s.Status, d.s.AgreedPrice, d.s.AgreedAt, d.s.Open = StatusAgreed, price, &now, nil
+	d.s.Order = &Order{ID: order, Status: OrderPending, Price: price, Recipient: *open.To, RequestedAt: now}
 	d.record(MoveAccept, by, price, now)
 	return nil
 }
@@ -277,55 +311,49 @@ func (d *Deal) Withdraw(by Party, now time.Time) error {
 	return nil
 }
 
+// CancelPendingOrder cancels the deal's pending order by its buyer or its
+// seller; the deal negotiates again. A shipped order cannot be cancelled.
 func (d *Deal) CancelPendingOrder(by Party, order uuid.UUID, now time.Time) error {
-	if d.s.Order == nil || d.s.Order.ID != order || d.s.Order.Status != OrderPending {
+	o := d.openOrder()
+	if by == System || o == nil || o.ID != order || o.Status != OrderPending {
 		return ErrMoveNotAllowed
 	}
-	return d.Cancel(by, now)
+	reason := CancelByBuyer
+	if by == Seller {
+		reason = CancelBySeller
+	}
+	d.cancelOrder(by, reason, now)
+	return nil
 }
 
-// Cancel drops the agreed price, and a pending order with it; the deal
-// negotiates again. A shipped order cannot be cancelled.
-func (d *Deal) Cancel(by Party, now time.Time) error {
-	if d.s.Status != StatusAgreed {
+// OfferExpired drops the open price made at at, Waits.Offer later; any
+// other open price, or none, is ErrMoveNotAllowed and the timer leaves the
+// deal alone.
+func (d *Deal) OfferExpired(at, now time.Time) error {
+	if d.s.Open == nil || !d.s.Open.At.Equal(at) {
 		return ErrMoveNotAllowed
 	}
-	if o := d.openOrder(); o != nil {
-		if o.Status != OrderPending {
-			return ErrMoveNotAllowed
-		}
-		reason := CancelByBuyer
-		if by == Seller {
-			reason = CancelBySeller
-		}
-		d.cancelOrder(by, reason, now)
-		return nil
-	}
-	d.reopen()
-	d.record(MoveCancel, by, 0, now)
+	d.s.Open = nil
+	d.record(MoveOfferExpired, System, 0, now)
 	return nil
 }
 
 // RequestCod asks for cash on delivery to r at price, the price the buyer
-// saw: the agreed price or, on a deal still negotiating, the listed price
-// or the seller's open counter, which the order agrees in the same move.
+// saw on the negotiating deal: the listed price or the seller's open
+// counter, which the order agrees in the same move.
 // The order takes the ID order, which the caller picks.
 func (d *Deal) RequestCod(by Party, order uuid.UUID, price int64, r Recipient, l Listing, now time.Time) error {
-	if by != Buyer || d.s.Status == StatusSold || d.openOrder() != nil {
+	if by != Buyer || d.s.Status != StatusNegotiating {
 		return ErrMoveNotAllowed
 	}
 	if l.Status != ListingActive {
 		return ErrListingUnavailable
 	}
-	if d.s.Status == StatusNegotiating {
-		open := d.live(l)
-		if price != l.Price && (open == nil || open.By != Seller || price != open.Amount) {
-			return ErrPriceChanged
-		}
-		d.s.Status, d.s.AgreedPrice, d.s.AgreedAt, d.s.Open = StatusAgreed, price, &now, nil
-	} else if price != d.s.AgreedPrice {
+	open := d.live(l)
+	if price != l.Price && (open == nil || open.By != Seller || price != open.Amount) {
 		return ErrPriceChanged
 	}
+	d.s.Status, d.s.AgreedPrice, d.s.AgreedAt, d.s.Open = StatusAgreed, price, &now, nil
 	d.s.Order = &Order{ID: order, Status: OrderPending, Price: price, Recipient: r, RequestedAt: now}
 	d.record(MoveCodRequested, by, price, now)
 	return nil
@@ -505,9 +533,9 @@ func (d *Deal) AutoComplete(order uuid.UUID, now time.Time) error {
 // ListingChanged brings the deal in line with its listing and reports
 // whether it changed. A pending order ends when the listing is hidden,
 // gone or reserved for another order; a shipped one stays. Otherwise a
-// hidden or gone listing takes the open price back, a gone one the
-// agreement too; a new listed price, or offers turned off, takes the open
-// price back. A second call with the same listing changes nothing.
+// hidden or gone listing, a new listed price, or offers turned off, takes
+// the open price back. A second call with the same listing changes
+// nothing.
 func (d *Deal) ListingChanged(l Listing, now time.Time) bool {
 	if o := d.openOrder(); o != nil {
 		if o.Status != OrderPending {
@@ -521,14 +549,6 @@ func (d *Deal) ListingChanged(l Listing, now time.Time) bool {
 		default:
 			return false
 		}
-		return true
-	}
-	if d.s.Status == StatusAgreed {
-		if l.Status != ListingGone {
-			return false
-		}
-		d.reopen()
-		d.record(MoveListingClosed, System, 0, now)
 		return true
 	}
 	if d.s.Open == nil {
@@ -557,10 +577,9 @@ func (d *Deal) ListingChanged(l Listing, now time.Time) bool {
 func (d *Deal) Active() bool { return d.s.Status == StatusNegotiating || d.s.Status == StatusAgreed }
 
 // TurnOf reports whether by has to act: the deal negotiates and the open
-// price l still stands behind is the other side's, or the deal is agreed
-// and waits for the buyer's COD request on a listing still on sale or, on
-// a pending order, for the seller's shipment. Nobody's turn comes while an
-// order is shipped: the carrier moves it.
+// price l still stands behind is the other side's, or the seller has a
+// pending order to ship. Nobody's turn comes while an order is shipped:
+// the carrier moves it.
 func (d *Deal) TurnOf(by Party, l Listing) bool {
 	switch d.s.Status {
 	case StatusNegotiating:
@@ -568,10 +587,7 @@ func (d *Deal) TurnOf(by Party, l Listing) bool {
 		return open != nil && open.By != by
 	case StatusAgreed:
 		o := d.openOrder()
-		if by == Seller {
-			return o != nil && o.Status == OrderPending
-		}
-		return o == nil && l.Status == ListingActive
+		return by == Seller && o != nil && o.Status == OrderPending
 	case StatusSold:
 		return false
 	}
@@ -641,7 +657,16 @@ func (d *Deal) OpenPrice() *OpenPrice {
 	if d.s.Open == nil {
 		return nil
 	}
-	return new(*d.s.Open)
+	return d.s.Open.copied()
+}
+
+// copied is a copy of o that shares nothing with it.
+func (o OpenPrice) copied() *OpenPrice {
+	c := o
+	if o.To != nil {
+		c.To = new(*o.To)
+	}
+	return &c
 }
 
 // Pending returns the moves made since the deal was loaded. Stores only.
@@ -685,7 +710,7 @@ func (d *Deal) Saved(writeID uuid.UUID) { d.s.WriteID, d.pending = writeID, nil 
 // none is open or l has voided it.
 func (d *Deal) OpenFor(l Listing) *OpenPrice {
 	if o := d.live(l); o != nil {
-		return new(*o)
+		return o.copied()
 	}
 	return nil
 }

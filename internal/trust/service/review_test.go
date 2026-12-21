@@ -217,11 +217,11 @@ func TestPutReviewRefusals(t *testing.T) {
 			t.Errorf("shipped, %s: %v", name, err)
 		}
 	}
-	deal, requested := e.pending(t, buyer, seller)
+	_, requested := e.pending(t, buyer, seller)
 	if _, err := e.trust.PutReview(ctx, buyer, requested, 5, "", nil, nil); !errors.Is(err, domain.ErrNotDelivered) {
 		t.Errorf("pending: %v", err)
 	}
-	if _, err := e.deals.Cancel(ctx, buyer, deal); err != nil {
+	if _, err := e.deals.CancelOrder(ctx, buyer, requested, uuid.Nil()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.trust.PutReview(ctx, buyer, requested, 5, "", nil, nil); !errors.Is(err, domain.ErrNotDelivered) {

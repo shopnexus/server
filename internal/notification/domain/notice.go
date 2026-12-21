@@ -27,10 +27,12 @@ var (
 type Type string
 
 const (
-	TypeOffer              Type = "offer"
-	TypeCounter            Type = "counter"
-	TypeAgreed             Type = "agreed"
-	TypeDeclined           Type = "declined"
+	TypeOffer    Type = "offer"
+	TypeCounter  Type = "counter"
+	TypeAgreed   Type = "agreed"
+	TypeDeclined Type = "declined"
+	// TypeAgreementCancelled told of a dropped agreement; old notices keep
+	// it, no move makes it now.
 	TypeAgreementCancelled Type = "agreement_cancelled"
 	TypeOfferVoided        Type = "offer_voided"
 	TypeCodRequested       Type = "cod_requested"
@@ -203,9 +205,7 @@ func FromMoves(f DealFacts, at time.Time) []Notice {
 			t = TypeAgreed
 		case "decline":
 			t = TypeDeclined
-		case "cancel":
-			t = TypeAgreementCancelled
-		case "price_changed", "offers_closed", "listing_closed":
+		case "price_changed", "offers_closed", "listing_closed", "offer_expired":
 			t, to, p.Move = TypeOfferVoided, f.BuyerID, m.Kind
 		case "cod_requested":
 			t = TypeCodRequested
@@ -458,8 +458,11 @@ var types = map[Type]struct {
 		return w.say("notice.agreement_cancelled", p.Actor, p.Title)
 	}},
 	TypeOfferVoided: {haggling, func(p Params, w writer) string {
-		if p.Move == "listing_closed" {
+		switch p.Move {
+		case "listing_closed":
 			return w.say("notice.offer_voided.listing_closed", p.Title)
+		case "offer_expired":
+			return w.say("notice.offer_voided.offer_expired", p.Title)
 		}
 		return w.say("notice.offer_voided", p.Title)
 	}},

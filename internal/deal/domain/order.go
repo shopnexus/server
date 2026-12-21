@@ -9,8 +9,8 @@ import (
 )
 
 const (
-	// MaxOpenOrders is how many orders a buyer may have pending or shipped
-	// at once.
+	// MaxOpenOrders is how many orders pending or shipped and open offers
+	// a buyer may hold at once.
 	MaxOpenOrders = 3
 	// BuyerPeriod is how far back a buyer's figures reach.
 	BuyerPeriod = 90 * 24 * time.Hour
@@ -145,8 +145,11 @@ type ShipmentDraft struct {
 	From *ShipmentPickup `json:"from,omitempty"`
 }
 
-// Waits are how long the system waits before it moves an order on.
+// Waits are how long the system waits before it moves an order or an
+// open price on.
 type Waits struct {
+	// Offer is how long an open price waits for the other side.
+	Offer time.Duration
 	// Seller is how long a pending order waits for its shipment.
 	Seller time.Duration
 	// Pickup is how long a shipment waits for the carrier's pickup.
@@ -161,8 +164,10 @@ type Waits struct {
 // TransitWait is Waits.Transit for every order.
 const TransitWait = 30 * 24 * time.Hour
 
-// OrderWaits are the waits of every order: 3 days each, and TransitWait.
-var OrderWaits = Waits{Seller: 72 * time.Hour, Pickup: 72 * time.Hour, Complete: 72 * time.Hour, Transit: TransitWait}
+// OrderWaits are the waits of every deal: 3 days each, and TransitWait.
+var OrderWaits = Waits{
+	Offer: 72 * time.Hour, Seller: 72 * time.Hour, Pickup: 72 * time.Hour, Complete: 72 * time.Hour, Transit: TransitWait,
+}
 
 // AddressKind is what the recipient's place is, copied from the address
 // book: an office (work) takes parcels in office hours.
@@ -184,8 +189,9 @@ type Recipient struct {
 	Kind        AddressKind `json:"kind"`
 }
 
-// Order is a buyer's request for cash on delivery at the agreed price, and
-// what became of it. Code is set by the store.
+// Order is cash on delivery at the agreed price, opened by the buyer's COD
+// request or the seller's accept of the buyer's offer, and what became of
+// it. Code is set by the store.
 type Order struct {
 	ID          uuid.UUID   `json:"id"`
 	Code        string      `json:"code"`
@@ -274,10 +280,10 @@ func (o Order) Lost() bool {
 }
 
 // BuyerOrders counts a buyer's orders: Placed and Failed over BuyerPeriod,
-// Open now, against MaxOpenOrders. Failed leaves out parcels the carrier
-// lost.
+// and Slots, the orders pending or shipped and the open offers held now
+// against MaxOpenOrders. Failed leaves out parcels the carrier lost.
 type BuyerOrders struct {
-	Placed, Failed, Open int
+	Placed, Failed, Slots int
 }
 
 // RecipientFor is the recipient as viewer may read it: the seller of a

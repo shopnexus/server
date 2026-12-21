@@ -15,12 +15,13 @@ func TestPartyLeft(t *testing.T) {
 	}
 
 	settled := agreed(t)
-	if !settled.PartyLeft(now) || settled.Status() != domain.StatusNegotiating || settled.AgreedPrice() != 0 {
-		t.Fatalf("agreed: %+v", settled.State())
+	if !settled.PartyLeft(now) || settled.Status() != domain.StatusNegotiating || settled.AgreedPrice() != 0 ||
+		settled.Order().CancelReason != domain.CancelListingClosed {
+		t.Fatalf("accepted: %+v", settled.State())
 	}
 
 	offered := newDeal()
-	must(t, offered.Offer(domain.Buyer, 1_000_000, onSale, now))
+	must(t, offered.Offer(domain.Buyer, 1_000_000, recipient, onSale, now))
 	if !offered.PartyLeft(now) || offered.OpenPrice() != nil {
 		t.Fatalf("offered: %+v", offered.State())
 	}

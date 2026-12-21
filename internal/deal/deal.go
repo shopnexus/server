@@ -28,8 +28,8 @@ type Settings struct {
 
 // Mount registers the deal endpoints, subscribes the listing watch to the
 // listing events, the account watch to account.deleted and the chat post
-// to deal.moved, and returns deal's Restate services and the Service other
-// modules read deals through.
+// and the offer expiry to deal.moved, and returns deal's Restate services
+// and the Service other modules read deals through.
 func Mount(d module.Deps, s Settings, accounts accountsvc.Service, catalog catalogsvc.Service,
 	chats chatsvc.Service,
 ) module.Mounted[service.Service] {
@@ -47,8 +47,11 @@ func Mount(d module.Deps, s Settings, accounts accountsvc.Service, catalog catal
 	d.Events.Subscribe(events.AccountDeleted, accountWatch.ServiceName(), "Deleted")
 	post := worker.ChatPost{Prefix: d.ServicePrefix, Deals: svc}
 	d.Events.Subscribe(events.DealMoved, post.ServiceName(), "Moved")
+	expiry := worker.OfferExpiry{Prefix: d.ServicePrefix, Deals: svc}
+	d.Events.Subscribe(events.DealMoved, expiry.ServiceName(), "Moved")
 	return module.Mounted[service.Service]{
-		Services: append(svc.Durable(), restate.Reflect(watch), restate.Reflect(accountWatch), restate.Reflect(post)),
-		Service:  svc,
+		Services: append(svc.Durable(), restate.Reflect(watch), restate.Reflect(accountWatch), restate.Reflect(post),
+			restate.Reflect(expiry)),
+		Service: svc,
 	}
 }

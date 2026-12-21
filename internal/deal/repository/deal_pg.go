@@ -23,8 +23,9 @@ type pgDeals struct{ db *pgxpool.Pool }
 
 func NewDeals(db *pgxpool.Pool) Deals { return pgDeals{db} }
 
-const dealColumns = `id, conversation_id, listing_id, buyer_id, seller_id, status, open_by, open_amount, open_at, listed_price,
-       agreed_price, agreed_at, write_id, created_at, updated_at`
+const dealColumns = `id, conversation_id, listing_id, buyer_id, seller_id, status, open_by, open_amount, open_at,
+       open_recipient_name, open_recipient_phone, open_recipient_street, open_recipient_commune, open_recipient_kind,
+       listed_price, agreed_price, agreed_at, write_id, created_at, updated_at`
 
 const orderColumns = `o.id, o.code, o.status, o.price, o.recipient_name, o.recipient_phone, o.recipient_street,
        o.recipient_commune, o.recipient_kind, o.shipment_mode, o.carrier, o.tracking_code, o.fee, o.shipment_status,
@@ -33,6 +34,7 @@ const orderColumns = `o.id, o.code, o.status, o.price, o.recipient_name, o.recip
 
 // selectDeal reads deals as d with each one's latest order.
 const selectDeal = `SELECT d.id, d.conversation_id, d.listing_id, d.buyer_id, d.seller_id, d.status, d.open_by, d.open_amount, d.open_at,
+       d.open_recipient_name, d.open_recipient_phone, d.open_recipient_street, d.open_recipient_commune, d.open_recipient_kind,
        d.listed_price, d.agreed_price, d.agreed_at, d.write_id, d.created_at, d.updated_at, ` + orderColumns + `
 FROM deal.deals d
 LEFT JOIN LATERAL (SELECT id FROM deal.orders WHERE orders.deal_id = d.id ORDER BY orders.id DESC LIMIT 1) latest ON true
@@ -132,11 +134,13 @@ func scanDeal(row pgx.CollectableRow) (domain.Deal, error) {
 		openBy     *domain.Party
 		openAmount *int64
 		openAt     *time.Time
+		to         struct{ name, phone, street, commune, kind *string }
 		agreed     *int64
 	)
 	var o orderScan
 	dest := append([]any{
 		&st.ID, &st.ConversationID, &st.ListingID, &st.BuyerID, &st.SellerID, &st.Status, &openBy, &openAmount, &openAt,
+		&to.name, &to.phone, &to.street, &to.commune, &to.kind,
 		&st.ListedPrice, &agreed, &st.AgreedAt, &st.WriteID, &st.CreatedAt, &st.UpdatedAt,
 	}, o.dest()...)
 	if err := row.Scan(dest...); err != nil {
@@ -145,6 +149,12 @@ func scanDeal(row pgx.CollectableRow) (domain.Deal, error) {
 	st.Order = o.order()
 	if openBy != nil {
 		st.Open = &domain.OpenPrice{By: *openBy, Amount: *openAmount, At: *openAt}
+		// The release before may leave a copy beside a seller's price.
+		if to.commune != nil && *openBy == domain.Buyer {
+			st.Open.To = &domain.Recipient{
+				Name: *to.name, Phone: *to.phone, Street: *to.street, CommuneCode: *to.commune, Kind: domain.AddressKind(*to.kind),
+			}
+		}
 	}
 	if agreed != nil {
 		st.AgreedPrice = *agreed
@@ -157,12 +167,17 @@ func scanDeal(row pgx.CollectableRow) (domain.Deal, error) {
 func dealArgs(st domain.DealState) pgx.StrictNamedArgs {
 	a := pgx.StrictNamedArgs{
 		"id": st.ID, "conversation_id": st.ConversationID, "listing_id": st.ListingID, "buyer_id": st.BuyerID, "seller_id": st.SellerID,
-		"status": st.Status, "open_by": nil, "open_amount": nil, "open_at": nil, "listed_price": st.ListedPrice,
-		"agreed_price": nil, "agreed_at": st.AgreedAt, "write_id": st.WriteID, "created_at": st.CreatedAt,
-		"updated_at": st.UpdatedAt,
+		"status": st.Status, "open_by": nil, "open_amount": nil, "open_at": nil, "open_recipient_name": nil,
+		"open_recipient_phone": nil, "open_recipient_street": nil, "open_recipient_commune": nil, "open_recipient_kind": nil,
+		"listed_price": st.ListedPrice, "agreed_price": nil, "agreed_at": st.AgreedAt, "write_id": st.WriteID,
+		"created_at": st.CreatedAt, "updated_at": st.UpdatedAt,
 	}
 	if o := st.Open; o != nil {
 		a["open_by"], a["open_amount"], a["open_at"] = o.By, o.Amount, o.At
+		if r := o.To; r != nil {
+			a["open_recipient_name"], a["open_recipient_phone"], a["open_recipient_street"] = r.Name, r.Phone, r.Street
+			a["open_recipient_commune"], a["open_recipient_kind"] = r.CommuneCode, r.Kind
+		}
 	}
 	if st.Status == domain.StatusAgreed || st.Status == domain.StatusSold {
 		a["agreed_price"] = st.AgreedPrice
@@ -172,8 +187,9 @@ func dealArgs(st domain.DealState) pgx.StrictNamedArgs {
 
 const insertDeal = `
 INSERT INTO deal.deals (` + dealColumns + `)
-VALUES (@id, @conversation_id, @listing_id, @buyer_id, @seller_id, @status, @open_by, @open_amount, @open_at, @listed_price,
-        @agreed_price, @agreed_at, @write_id, @created_at, @updated_at)
+VALUES (@id, @conversation_id, @listing_id, @buyer_id, @seller_id, @status, @open_by, @open_amount, @open_at,
+        @open_recipient_name, @open_recipient_phone, @open_recipient_street, @open_recipient_commune, @open_recipient_kind,
+        @listed_price, @agreed_price, @agreed_at, @write_id, @created_at, @updated_at)
 ON CONFLICT (listing_id, buyer_id) DO NOTHING`
 
 func (s pgDeals) Insert(ctx context.Context, d domain.Deal) (bool, error) {
@@ -212,7 +228,9 @@ func (s pgDeals) one(ctx context.Context, q string, a pgx.StrictNamedArgs) (doma
 const saveDeal = `
 UPDATE deal.deals
 SET status = @status, open_by = @open_by, open_amount = @open_amount, open_at = @open_at,
-    listed_price = @listed_price, agreed_price = @agreed_price, agreed_at = @agreed_at,
+    open_recipient_name = @open_recipient_name, open_recipient_phone = @open_recipient_phone,
+    open_recipient_street = @open_recipient_street, open_recipient_commune = @open_recipient_commune,
+    open_recipient_kind = @open_recipient_kind, listed_price = @listed_price, agreed_price = @agreed_price, agreed_at = @agreed_at,
     updated_at = @updated_at, write_id = @write_id
 WHERE id = @id AND (write_id = @read_write_id OR write_id = @write_id)
 RETURNING old.write_id = @write_id`
@@ -225,8 +243,12 @@ FROM unnest(@ids::uuid[], @kinds::text[], @by_parties::text[], @amounts::bigint[
     AS m(id, kind, by_party, amount, moved_at, order_id)
 ON CONFLICT (id) DO NOTHING`
 
-const countOpenOrders = `
-SELECT count(*) FROM deal.orders WHERE buyer_id = @buyer AND status = ANY(@open) AND id <> @id`
+// countSlots counts what the buyer holds against domain.MaxOpenOrders on
+// deals other than @deal: open orders and open offers.
+const countSlots = `
+SELECT (SELECT count(*) FROM deal.orders WHERE buyer_id = @buyer AND status = ANY(@open) AND deal_id <> @deal)
+     + (SELECT count(*) FROM deal.deals
+        WHERE buyer_id = @buyer AND status = 'negotiating' AND open_by = 'buyer' AND id <> @deal)`
 
 const upsertOrder = `
 INSERT INTO deal.orders (id, deal_id, listing_id, buyer_id, seller_id, status, price, recipient_name, recipient_phone,
@@ -262,6 +284,15 @@ func ships(d *domain.Deal) bool {
 		return false
 	}
 	return slices.ContainsFunc(d.Pending(), func(m domain.Move) bool { return m.Kind == domain.MoveShipped })
+}
+
+// takesSlot reports whether d's save adds a slot of the buyer's against
+// domain.MaxOpenOrders: a buyer's offer or a COD request. The seller's
+// accept turns the offer's slot into the order's.
+func takesSlot(d *domain.Deal) bool {
+	return slices.ContainsFunc(d.Pending(), func(m domain.Move) bool {
+		return m.Kind == domain.MoveOffer || m.Kind == domain.MoveCodRequested
+	})
 }
 
 // errSaved ends a save whose row already has its write ID: an earlier try
@@ -331,15 +362,16 @@ func (s pgDeals) Save(ctx context.Context, d *domain.Deal, writeID, key uuid.UUI
 			return nil
 		})
 		o := st.Order
-		if o != nil && o.Status == domain.OrderPending {
-			// The count decides whether the order may be written, so the
-			// batch breaks here.
+		if takesSlot(d) {
+			// The count decides whether the save may go on, so the batch
+			// breaks here. A deal holds one slot at most, so its own is
+			// left out.
 			var n int
 			postgres.QueueLock(b, "buyer_orders", st.BuyerID)
-			b.Queue(countOpenOrders, pgx.StrictNamedArgs{"buyer": st.BuyerID, "id": o.ID, "open": domain.OpenStatuses}).
+			b.Queue(countSlots, pgx.StrictNamedArgs{"buyer": st.BuyerID, "deal": st.ID, "open": domain.OpenStatuses}).
 				QueryRow(func(row pgx.Row) error {
 					if err := row.Scan(&n); err != nil {
-						return fmt.Errorf("count open orders: %w", err)
+						return fmt.Errorf("count the buyer's slots: %w", err)
 					}
 					return nil
 				})

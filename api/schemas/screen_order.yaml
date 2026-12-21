@@ -39,7 +39,7 @@ OrdersScreen:
       description: Present when more orders follow; pass it as cursor.
     cod_orders:
       $ref: "screen_account.yaml#/Cap"
-      description: Buying only. The caller's pending and shipped orders against the open COD order cap, as the checkout reads it. Absent for selling.
+      description: Buying only. The caller's pending and shipped orders and open offers against the open COD order cap, as the checkout reads it. Absent for selling.
     awaiting_shipment:
       type: integer
       minimum: 0
@@ -87,6 +87,7 @@ CodCheckoutScreen:
         - type: "null"
     cod_orders:
       $ref: "screen_account.yaml#/Cap"
+      description: The caller's pending and shipped orders and open offers on other deals, against the open COD order cap; an open offer on this deal holds the slot the order would take.
     shipping_estimate:
       description: Null on every call until the server has a pre-order estimator; the field is there for it.
       anyOf:

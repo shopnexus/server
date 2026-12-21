@@ -104,7 +104,7 @@ func TestReviews(t *testing.T) {
 	shipped := shippedOrder(t, seller.AccessToken, buyer.AccessToken, activeListing(t, seller.AccessToken, nil).ID)
 	check(t, "put a shipped order", put(seller.AccessToken, "/v1/orders/"+shipped.Order.ID+"/review", map[string]any{"stars": 5}), 409, "order_not_delivered")
 	cancelled := pendingOrder(t, buyer.AccessToken, activeListing(t, seller.AccessToken, nil).ID)
-	moved(t, buyer.AccessToken, cancelled.ID, "cancel", nil)
+	orderMoved(t, buyer.AccessToken, cancelled.Order.ID, "cancel", nil)
 	check(t, "put a cancelled order", put(buyer.AccessToken, "/v1/orders/"+cancelled.Order.ID+"/review", map[string]any{"stars": 5}), 409, "order_not_delivered")
 
 	check(t, "delete signed out", call(t, "DELETE", path, nil), 401, "unauthenticated")

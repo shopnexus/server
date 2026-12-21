@@ -34,12 +34,13 @@ func linked() domain.Shipment {
 	}
 }
 
-// agreed is a deal whose seller accepted the buyer's offer of 1,200,000 đ.
+// agreed is a deal whose seller accepted the buyer's offer of 1,200,000 đ,
+// which opened its pending order.
 func agreed(t *testing.T) domain.Deal {
 	t.Helper()
 	d := newDeal()
-	must(t, d.Offer(domain.Buyer, 1_200_000, onSale, now))
-	must(t, d.Accept(domain.Seller, 1_200_000, onSale, now))
+	must(t, d.Offer(domain.Buyer, 1_200_000, recipient, onSale, now))
+	must(t, d.Accept(domain.Seller, uuid.NewV7(), 1_200_000, onSale, now))
 	return d
 }
 
@@ -134,10 +135,6 @@ func TestParseShipmentStatus(t *testing.T) {
 func TestOrderLifecycle(t *testing.T) {
 	t.Parallel()
 	d := agreed(t)
-	if err := d.RequestCod(domain.Seller, uuid.NewV7(), 1_200_000, recipient, onSale, now); !errors.Is(err, domain.ErrMoveNotAllowed) {
-		t.Fatalf("seller requests: %v", err)
-	}
-	must(t, d.RequestCod(domain.Buyer, uuid.NewV7(), 1_200_000, recipient, onSale, now))
 	o := d.Order()
 	if o == nil || o.Status != domain.OrderPending || o.Price != 1_200_000 || !o.Open() || o.Shipment != nil {
 		t.Fatalf("%+v", o)
@@ -163,7 +160,7 @@ func TestOrderLifecycle(t *testing.T) {
 		t.Fatalf("%+v", m)
 	}
 	for _, by := range []domain.Party{domain.Buyer, domain.Seller} {
-		if err := d.Cancel(by, now); !errors.Is(err, domain.ErrMoveNotAllowed) {
+		if err := d.CancelPendingOrder(by, o.ID, now); !errors.Is(err, domain.ErrMoveNotAllowed) {
 			t.Fatalf("%s cancels a shipped order: %v", by, err)
 		}
 	}
@@ -179,9 +176,9 @@ func TestOrderLifecycle(t *testing.T) {
 		t.Fatalf("%+v", m)
 	}
 	for name, move := range map[string]func() error{
-		"offer":   func() error { return d.Offer(domain.Buyer, 1_000_000, onSale, now) },
-		"accept":  func() error { return d.Accept(domain.Buyer, 1_500_000, onSale, now) },
-		"cancel":  func() error { return d.Cancel(domain.Buyer, now) },
+		"offer":   func() error { return d.Offer(domain.Buyer, 1_000_000, recipient, onSale, now) },
+		"accept":  func() error { return d.Accept(domain.Buyer, uuid.NewV7(), 1_500_000, onSale, now) },
+		"cancel":  func() error { return d.CancelPendingOrder(domain.Buyer, o.ID, now) },
 		"request": func() error { return d.RequestCod(domain.Buyer, uuid.NewV7(), 1_200_000, recipient, onSale, now) },
 		"confirm": func() error { return d.ConfirmReceipt(domain.Buyer, o.ID, now) },
 	} {
@@ -199,12 +196,12 @@ func TestRequestCodWhileNegotiating(t *testing.T) {
 	t.Parallel()
 	offered := func(t *testing.T, d *domain.Deal) {
 		t.Helper()
-		must(t, d.Offer(domain.Buyer, 1_000_000, onSale, now))
+		must(t, d.Offer(domain.Buyer, 1_000_000, recipient, onSale, now))
 	}
 	countered := func(t *testing.T, d *domain.Deal) {
 		t.Helper()
 		offered(t, d)
-		must(t, d.Offer(domain.Seller, 1_300_000, onSale, now))
+		must(t, d.Counter(domain.Seller, 1_300_000, onSale, now))
 	}
 	cases := []struct {
 		name  string
@@ -259,17 +256,17 @@ func TestRequestCodRefusals(t *testing.T) {
 		{"the buyer's own offer", func(t *testing.T) domain.Deal {
 			t.Helper()
 			d := newDeal()
-			must(t, d.Offer(domain.Buyer, 1_000_000, onSale, now))
+			must(t, d.Offer(domain.Buyer, 1_000_000, recipient, onSale, now))
 			return d
 		}, domain.Buyer, 1_000_000, onSale, domain.ErrPriceChanged},
 		{"a counter a new listed price voided", func(t *testing.T) domain.Deal {
 			t.Helper()
 			d := newDeal()
-			must(t, d.Offer(domain.Buyer, 1_000_000, onSale, now))
-			must(t, d.Offer(domain.Seller, 1_300_000, onSale, now))
+			must(t, d.Offer(domain.Buyer, 1_000_000, recipient, onSale, now))
+			must(t, d.Counter(domain.Seller, 1_300_000, onSale, now))
 			return d
 		}, domain.Buyer, 1_300_000, cheaper, domain.ErrPriceChanged},
-		{"the listed price on an agreed deal", agreed, domain.Buyer, 1_500_000, onSale, domain.ErrPriceChanged},
+		{"an agreed deal", agreed, domain.Buyer, 1_200_000, onSale, domain.ErrMoveNotAllowed},
 		{"the seller", func(*testing.T) domain.Deal { return newDeal() }, domain.Seller, 1_500_000, onSale, domain.ErrMoveNotAllowed},
 		{"a deal with an open order", pending, domain.Buyer, 1_500_000, onSale, domain.ErrMoveNotAllowed},
 	}
@@ -574,7 +571,7 @@ func TestSellerTimeout(t *testing.T) {
 		t.Fatalf("%+v %s", o, d.Status())
 	}
 	cancelled := pending(t)
-	must(t, cancelled.Cancel(domain.Buyer, now))
+	must(t, cancelled.CancelPendingOrder(domain.Buyer, cancelled.Order().ID, now))
 	other := pending(t)
 	for name, c := range map[string]struct {
 		d     domain.Deal
@@ -668,34 +665,42 @@ func TestCancelAPendingOrder(t *testing.T) {
 		reason domain.CancelReason
 	}{{domain.Buyer, domain.CancelByBuyer}, {domain.Seller, domain.CancelBySeller}} {
 		d := pending(t)
-		must(t, d.Cancel(c.by, now))
+		must(t, d.CancelPendingOrder(c.by, d.Order().ID, now))
 		o := d.Order()
 		if o.Status != domain.OrderCancelled || o.CancelledBy != c.by || o.CancelReason != c.reason ||
 			d.Status() != domain.StatusNegotiating || last(&d).Kind != domain.MoveOrderCancelled {
 			t.Errorf("%s: %+v %s %v", c.by, o, d.Status(), kinds(&d))
 		}
 	}
+	// The order an accept opened cancels the same way; the system and
+	// another order cancel nothing.
 	d := agreed(t)
-	must(t, d.Cancel(domain.Buyer, now))
-	if k := kinds(&d); k[len(k)-1] != domain.MoveCancel {
-		t.Fatalf("%v", k)
+	if err := d.CancelPendingOrder(domain.System, d.Order().ID, now); !errors.Is(err, domain.ErrMoveNotAllowed) {
+		t.Fatalf("system: %v", err)
+	}
+	if err := d.CancelPendingOrder(domain.Buyer, uuid.NewV7(), now); !errors.Is(err, domain.ErrMoveNotAllowed) {
+		t.Fatalf("another order: %v", err)
+	}
+	must(t, d.CancelPendingOrder(domain.Seller, d.Order().ID, now))
+	if d.Status() != domain.StatusNegotiating || d.AgreedPrice() != 0 || d.Order().CancelReason != domain.CancelBySeller {
+		t.Fatalf("%+v", d.State())
 	}
 }
 
-// Every step of an order names it; a move on the price names none. A
-// second order of the deal is named by its own steps only.
+// Every step of an order names it, the accept that opens one too; a move
+// on the price names none. A second order of the deal is named by its own
+// steps only.
 func TestOrderStepsNameTheirOrder(t *testing.T) {
 	t.Parallel()
 	d := pending(t)
 	first := d.Order().ID
-	must(t, d.Cancel(domain.Buyer, now))
-	must(t, d.Offer(domain.Buyer, 1_200_000, onSale, later))
-	must(t, d.Accept(domain.Seller, 1_200_000, onSale, later))
-	must(t, d.RequestCod(domain.Buyer, uuid.NewV7(), 1_200_000, recipient, onSale, later))
+	must(t, d.CancelPendingOrder(domain.Buyer, first, now))
+	must(t, d.Offer(domain.Buyer, 1_200_000, recipient, onSale, later))
+	must(t, d.Accept(domain.Seller, uuid.NewV7(), 1_200_000, onSale, later))
 	second := d.Order().ID
 	must(t, d.Ship(domain.Seller, second, linked(), onSale, later))
 	want := map[domain.MoveKind][]uuid.UUID{
-		domain.MoveOffer: {{}}, domain.MoveAccept: {{}}, domain.MoveCodRequested: {first, second},
+		domain.MoveOffer: {{}}, domain.MoveAccept: {second}, domain.MoveCodRequested: {first},
 		domain.MoveOrderCancelled: {first}, domain.MoveShipped: {second},
 	}
 	got := map[domain.MoveKind][]uuid.UUID{}
@@ -719,10 +724,6 @@ func TestOrderStepsNameTheirOrder(t *testing.T) {
 func TestRequestNeedsAnActiveListing(t *testing.T) {
 	t.Parallel()
 	for name, l := range map[string]domain.Listing{"reserved": reserved, "hidden": hidden, "paused": paused} {
-		d := agreed(t)
-		if err := d.RequestCod(domain.Buyer, uuid.NewV7(), 1_200_000, recipient, l, now); !errors.Is(err, domain.ErrListingUnavailable) {
-			t.Errorf("%s, agreed: %v", name, err)
-		}
 		n := newDeal()
 		if err := n.RequestCod(domain.Buyer, uuid.NewV7(), 1_500_000, recipient, l, now); !errors.Is(err, domain.ErrListingUnavailable) {
 			t.Errorf("%s, negotiating: %v", name, err)
@@ -765,7 +766,7 @@ func TestListingChangedCancelsPendingOrders(t *testing.T) {
 func TestRecipientFor(t *testing.T) {
 	t.Parallel()
 	d := pending(t)
-	must(t, d.Cancel(domain.Buyer, now))
+	must(t, d.CancelPendingOrder(domain.Buyer, d.Order().ID, now))
 	o := d.Order()
 	if r := o.RecipientFor(domain.Seller); r.Phone != "" || r.Street != "" || r.Name != "Hân" || r.CommuneCode != "00004" ||
 		r.Kind != domain.AddressWork {
@@ -783,11 +784,11 @@ func TestRecipientFor(t *testing.T) {
 func TestReservedListingTakesNoPrice(t *testing.T) {
 	t.Parallel()
 	d := newDeal()
-	must(t, d.Offer(domain.Buyer, 1_000_000, onSale, now))
-	if err := d.Offer(domain.Seller, 1_200_000, reserved, now); !errors.Is(err, domain.ErrListingUnavailable) {
+	must(t, d.Offer(domain.Buyer, 1_000_000, recipient, onSale, now))
+	if err := d.Counter(domain.Seller, 1_200_000, reserved, now); !errors.Is(err, domain.ErrListingUnavailable) {
 		t.Fatalf("counter: %v", err)
 	}
-	if err := d.Accept(domain.Seller, 1_000_000, reserved, now); !errors.Is(err, domain.ErrListingUnavailable) {
+	if err := d.Accept(domain.Seller, uuid.NewV7(), 1_000_000, reserved, now); !errors.Is(err, domain.ErrListingUnavailable) {
 		t.Fatalf("accept: %v", err)
 	}
 	if d.ListingChanged(reserved, now) || d.OpenFor(reserved) == nil {

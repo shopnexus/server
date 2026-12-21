@@ -66,7 +66,7 @@ func (s *Screen) Orders(ctx context.Context, account uuid.UUID, as dealdomain.Pa
 		if countErr != nil {
 			return fmt.Errorf("count COD orders: %w", countErr)
 		}
-		out.CodOrders = &Cap{Used: n.Open, Max: dealdomain.MaxOpenOrders}
+		out.CodOrders = &Cap{Used: n.Slots, Max: dealdomain.MaxOpenOrders}
 		return nil
 	})
 	g.Go(func() error {

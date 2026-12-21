@@ -40,23 +40,43 @@ func TestNegotiateToAgreement(t *testing.T) {
 		t.Fatalf("open again: %v %v %v", again.ID, created, err)
 	}
 
-	must(t)(e.deals.Offer(ctx, buyer, v.ID, 1_000_000))
+	must(t)(e.deals.Offer(ctx, buyer, v.ID, 1_000_000, e.home(t, buyer)))
 	s := e.get(t, seller, v.ID)
 	if s.Role != domain.Seller || s.OpenPrice == nil || s.OpenPrice.By != domain.Buyer || s.OpenPrice.Amount != 1_000_000 ||
 		s.OfferRange == nil || *s.OfferRange != (domain.Range{Min: 1_001_000, Max: 1_499_000}) {
 		t.Fatalf("%+v", s)
 	}
-	must(t)(e.deals.Offer(ctx, seller, v.ID, 1_300_000))
-	agreed, err := e.deals.Accept(ctx, buyer, v.ID, 1_300_000)
+	// The seller sees the offer's commune and when it expires, no more.
+	if o := s.OpenPrice; o.ShipTo == nil || o.ShipTo.CommuneCode != "00004" || o.ShipTo.Commune == "" ||
+		!o.ExpiresAt.Equal(o.At.Add(domain.OrderWaits.Offer)) {
+		t.Fatalf("%+v", o)
+	}
+	must(t)(e.deals.Counter(ctx, seller, v.ID, 1_300_000))
+	if _, err = e.deals.Accept(ctx, buyer, v.ID, 1_300_000, uuid.Nil()); !errors.Is(err, domain.ErrMoveNotAllowed) {
+		t.Fatalf("the buyer accepts the counter: %v", err)
+	}
+	if _, err = e.deals.Counter(ctx, buyer, v.ID, 1_200_000); !errors.Is(err, domain.ErrMoveNotAllowed) {
+		t.Fatalf("the buyer counters: %v", err)
+	}
+	if c := e.get(t, buyer, v.ID).OpenPrice; c == nil || c.ShipTo != nil || c.ExpiresAt.IsZero() {
+		t.Fatalf("counter: %+v", c)
+	}
+	must(t)(e.deals.Decline(ctx, buyer, v.ID))
+	must(t)(e.deals.Offer(ctx, buyer, v.ID, 1_100_000, e.home(t, buyer)))
+	agreed, err := e.deals.Accept(ctx, seller, v.ID, 1_100_000, uuid.Nil())
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []domain.MoveKind{domain.MoveOffer, domain.MoveCounter, domain.MoveAccept}
-	if agreed.Status != domain.StatusAgreed || agreed.AgreedPrice == nil || *agreed.AgreedPrice != 1_300_000 ||
-		agreed.OfferRange != nil || !slices.Equal(moveKinds(agreed), want) {
+	want := []domain.MoveKind{domain.MoveOffer, domain.MoveCounter, domain.MoveDecline, domain.MoveOffer, domain.MoveAccept}
+	if agreed.Status != domain.StatusAgreed || agreed.AgreedPrice == nil || *agreed.AgreedPrice != 1_100_000 ||
+		agreed.OfferRange != nil || agreed.OpenPrice != nil || !slices.Equal(moveKinds(agreed), want) {
 		t.Fatalf("%+v", agreed)
 	}
-	if k := pgtest.EventKinds(t, e.db, v.ID); len(k) != 3 || k[0] != "deal.moved" {
+	if o := agreed.Order; o == nil || o.Status != domain.OrderPending || o.Price != 1_100_000 || o.Recipient.CommuneCode != "00004" ||
+		o.DueAt == nil {
+		t.Fatalf("the accept opens no order: %+v", o)
+	}
+	if k := pgtest.EventKinds(t, e.db, v.ID); len(k) != 5 || k[0] != "deal.moved" {
 		t.Fatalf("events %v", k)
 	}
 
@@ -69,16 +89,16 @@ func TestNegotiateToAgreement(t *testing.T) {
 		if listErr != nil || len(p.Items) != c.n {
 			t.Fatalf("%s: %+v %v", c.as, p, listErr)
 		}
-		if c.n == 1 && (p.Items[0].ID != v.ID || len(p.Items[0].Moves) != 3) {
+		if c.n == 1 && (p.Items[0].ID != v.ID || len(p.Items[0].Moves) != 5) {
 			t.Fatalf("%s: %+v", c.as, p.Items[0])
 		}
 	}
 
-	cancelled, err := e.deals.Cancel(ctx, seller, v.ID)
+	cancelled, err := e.deals.CancelOrder(ctx, seller, agreed.Order.ID, uuid.Nil())
 	if err != nil || cancelled.Status != domain.StatusNegotiating || cancelled.AgreedPrice != nil {
 		t.Fatalf("%+v %v", cancelled, err)
 	}
-	if m := cancelled.Moves[len(cancelled.Moves)-1]; m.Kind != domain.MoveCancel || m.By != domain.Seller {
+	if m := cancelled.Moves[len(cancelled.Moves)-1]; m.Kind != domain.MoveOrderCancelled || m.By != domain.Seller {
 		t.Fatalf("%+v", m)
 	}
 }
@@ -91,12 +111,12 @@ func TestTwoBuyersDealApart(t *testing.T) {
 	seller, one, two := e.person(t), e.person(t), e.person(t)
 	listing := catalogtest.Listing(t, e.db, seller)
 	first, second := e.open(t, one, listing), e.open(t, two, listing)
-	must(t)(e.deals.Offer(ctx, one, first.ID, 1_200_000))
-	must(t)(e.deals.Accept(ctx, seller, first.ID, 1_200_000))
+	must(t)(e.deals.Offer(ctx, one, first.ID, 1_200_000, e.home(t, one)))
+	must(t)(e.deals.Accept(ctx, seller, first.ID, 1_200_000, uuid.Nil()))
 	if v := e.get(t, two, second.ID); v.Status != domain.StatusNegotiating {
 		t.Fatalf("%+v", v)
 	}
-	must(t)(e.deals.Offer(ctx, two, second.ID, 1_000_000))
+	must(t)(e.deals.Offer(ctx, two, second.ID, 1_000_000, e.home(t, two)))
 }
 
 // UC-DEAL-02 A1, E1, E2, E3, E5.
@@ -146,21 +166,21 @@ func TestStrangerSeesNoDeal(t *testing.T) {
 	ctx := context.Background()
 	seller, buyer, stranger := e.person(t), e.person(t), e.person(t)
 	v := e.open(t, buyer, catalogtest.Listing(t, e.db, seller))
-	must(t)(e.deals.Offer(ctx, buyer, v.ID, 1_000_000))
+	must(t)(e.deals.Offer(ctx, buyer, v.ID, 1_000_000, e.home(t, buyer)))
 	for _, id := range []uuid.UUID{v.ID, uuid.NewV7()} {
 		calls := map[string]func() error{
 			"get": func() error { _, err := e.deals.Get(ctx, stranger, id); return err },
 			"offer": func() error {
-				_, err := e.deals.Offer(ctx, stranger, id, 1_100_000)
+				_, err := e.deals.Offer(ctx, stranger, id, 1_100_000, e.home(t, stranger))
 				return err
 			},
 			"accept": func() error {
-				_, err := e.deals.Accept(ctx, stranger, id, 1_000_000)
+				_, err := e.deals.Accept(ctx, stranger, id, 1_000_000, uuid.Nil())
 				return err
 			},
 			"decline":  func() error { _, err := e.deals.Decline(ctx, stranger, id); return err },
 			"withdraw": func() error { _, err := e.deals.Withdraw(ctx, stranger, id); return err },
-			"cancel":   func() error { _, err := e.deals.Cancel(ctx, stranger, id); return err },
+			"counter":  func() error { _, err := e.deals.Counter(ctx, stranger, id, 1_200_000); return err },
 		}
 		for name, call := range calls {
 			if err := call(); !errors.Is(err, domain.ErrNotFound) {
@@ -170,9 +190,9 @@ func TestStrangerSeesNoDeal(t *testing.T) {
 	}
 }
 
-// A new listed price voids the seller's counter at once: the buyer's
-// accept of it, and an order at it or at the old listed price, are
-// price_changed; an order at the new listed price agrees the deal.
+// A new listed price voids the seller's counter at once: an order at it
+// or at the old listed price is price_changed; an order at the new listed
+// price agrees the deal.
 //
 // UC-DEAL-02 E7.
 func TestAcceptAfterThePriceChanged(t *testing.T) {
@@ -183,12 +203,9 @@ func TestAcceptAfterThePriceChanged(t *testing.T) {
 	listing := catalogtest.Listing(t, e.db, seller)
 	v := e.open(t, buyer, listing)
 	address := e.address(t, buyer)
-	must(t)(e.deals.Offer(ctx, buyer, v.ID, 1_000_000))
-	must(t)(e.deals.Offer(ctx, seller, v.ID, 1_300_000))
+	must(t)(e.deals.Offer(ctx, buyer, v.ID, 1_000_000, e.home(t, buyer)))
+	must(t)(e.deals.Counter(ctx, seller, v.ID, 1_300_000))
 	e.edit(t, listing, func(d *catalogdomain.ListingInput) { d.Price = 1_400_000 })
-	if _, err := e.deals.Accept(ctx, buyer, v.ID, 1_300_000); !errors.Is(err, domain.ErrPriceChanged) {
-		t.Fatalf("accept the old counter: %v", err)
-	}
 	for _, old := range []int64{1_300_000, 1_500_000} {
 		if _, err := e.deals.RequestCod(ctx, buyer, v.ID, old, address, uuid.Nil()); !errors.Is(err, domain.ErrPriceChanged) {
 			t.Fatalf("order at %d: %v", old, err)
@@ -208,22 +225,23 @@ func TestTakeBackOnAHiddenListing(t *testing.T) {
 	seller, buyer, other := e.person(t), e.person(t), e.person(t)
 	listing := catalogtest.Listing(t, e.db, seller)
 	v, agreed := e.open(t, buyer, listing), e.open(t, other, listing)
-	must(t)(e.deals.Offer(ctx, buyer, v.ID, 1_000_000))
-	must(t)(e.deals.Offer(ctx, other, agreed.ID, 1_100_000))
-	must(t)(e.deals.Accept(ctx, seller, agreed.ID, 1_100_000))
+	must(t)(e.deals.Offer(ctx, buyer, v.ID, 1_000_000, e.home(t, buyer)))
+	must(t)(e.deals.Offer(ctx, other, agreed.ID, 1_100_000, e.home(t, other)))
+	must(t)(e.deals.Accept(ctx, seller, agreed.ID, 1_100_000, uuid.Nil()))
 	if _, err := e.catalog.Hide(ctx, seller, listing, locale.Vietnamese); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.deals.Offer(ctx, seller, v.ID, 1_200_000); !errors.Is(err, domain.ErrListingUnavailable) {
+	if _, err := e.deals.Counter(ctx, seller, v.ID, 1_200_000); !errors.Is(err, domain.ErrListingUnavailable) {
 		t.Fatalf("counter: %v", err)
 	}
-	if _, err := e.deals.Accept(ctx, seller, v.ID, 1_000_000); !errors.Is(err, domain.ErrListingUnavailable) {
+	if _, err := e.deals.Accept(ctx, seller, v.ID, 1_000_000, uuid.Nil()); !errors.Is(err, domain.ErrListingUnavailable) {
 		t.Fatalf("accept: %v", err)
 	}
 	if w, err := e.deals.Withdraw(ctx, buyer, v.ID); err != nil || w.OpenPrice != nil {
 		t.Fatalf("withdraw: %+v %v", w, err)
 	}
-	if c, err := e.deals.Cancel(ctx, other, agreed.ID); err != nil || c.Status != domain.StatusNegotiating {
+	if c, err := e.deals.CancelOrder(ctx, other, e.get(t, other, agreed.ID).Order.ID, uuid.Nil()); err != nil ||
+		c.Status != domain.StatusNegotiating {
 		t.Fatalf("cancel: %+v %v", c, err)
 	}
 }
@@ -233,23 +251,32 @@ func TestSuspendedCallerTakesBackOnly(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
-	seller, buyer := e.person(t), e.person(t)
-	v := e.open(t, buyer, catalogtest.Listing(t, e.db, seller))
-	must(t)(e.deals.Offer(ctx, buyer, v.ID, 1_000_000))
+	seller, buyer, other := e.person(t), e.person(t), e.person(t)
+	listing := catalogtest.Listing(t, e.db, seller)
+	v, ov := e.open(t, buyer, listing), e.open(t, other, listing)
+	must(t)(e.deals.Offer(ctx, buyer, v.ID, 1_000_000, e.home(t, buyer)))
+	must(t)(e.deals.Offer(ctx, other, ov.ID, 1_000_000, e.home(t, other)))
 	accounttest.Suspend(t, e.accounts, buyer)
-	if _, err := e.deals.Offer(ctx, buyer, v.ID, 1_100_000); !errors.Is(err, accountdomain.ErrSuspended) {
+	if _, err := e.deals.Offer(ctx, buyer, v.ID, 1_100_000, e.home(t, buyer)); !errors.Is(err, accountdomain.ErrSuspended) {
 		t.Fatalf("offer: %v", err)
-	}
-	if _, err := e.deals.Accept(ctx, buyer, v.ID, 1_500_000); !errors.Is(err, accountdomain.ErrSuspended) {
-		t.Fatalf("accept: %v", err)
 	}
 	if _, err := e.deals.Withdraw(ctx, buyer, v.ID); err != nil {
 		t.Fatalf("withdraw: %v", err)
 	}
+	accounttest.Suspend(t, e.accounts, seller)
+	if _, err := e.deals.Counter(ctx, seller, ov.ID, 1_200_000); !errors.Is(err, accountdomain.ErrSuspended) {
+		t.Fatalf("counter: %v", err)
+	}
+	if _, err := e.deals.Accept(ctx, seller, ov.ID, 1_000_000, uuid.Nil()); !errors.Is(err, accountdomain.ErrSuspended) {
+		t.Fatalf("accept: %v", err)
+	}
+	if _, err := e.deals.Decline(ctx, seller, ov.ID); err != nil {
+		t.Fatalf("decline: %v", err)
+	}
 }
 
-// While the seller is away, the buyer's offers and accepts are refused;
-// the seller's moves and a decline go on, and clearing away mode lifts it.
+// While the seller is away, the buyer's offers and orders are refused; the
+// seller's moves and a decline go on, and clearing away mode lifts it.
 //
 // UC-DEAL-02 E10 · UC-DEAL-03 E7.
 func TestSellerAwayRefusesTheBuyersBindingMoves(t *testing.T) {
@@ -260,17 +287,19 @@ func TestSellerAwayRefusesTheBuyersBindingMoves(t *testing.T) {
 	listing := catalogtest.Listing(t, e.db, seller)
 	v, ov := e.open(t, buyer, listing), e.open(t, other, listing)
 	address := e.address(t, buyer)
-	must(t)(e.deals.Offer(ctx, buyer, v.ID, 1_000_000))
-	must(t)(e.deals.Offer(ctx, other, ov.ID, 1_000_000))
+	must(t)(e.deals.Offer(ctx, buyer, v.ID, 1_000_000, e.home(t, buyer)))
+	must(t)(e.deals.Offer(ctx, other, ov.ID, 1_000_000, e.home(t, other)))
 	accounttest.Away(t, e.accounts, seller)
 
-	must(t)(e.deals.Offer(ctx, seller, v.ID, 1_300_000))
+	must(t)(e.deals.Counter(ctx, seller, v.ID, 1_300_000))
 	for name, move := range map[string]func() (service.DealView, error){
-		"accept the counter": func() (service.DealView, error) { return e.deals.Accept(ctx, buyer, v.ID, 1_300_000) },
+		"order at the counter": func() (service.DealView, error) {
+			return e.deals.RequestCod(ctx, buyer, v.ID, 1_300_000, address, uuid.Nil())
+		},
 		"order at the listed price": func() (service.DealView, error) {
 			return e.deals.RequestCod(ctx, buyer, v.ID, 1_500_000, address, uuid.Nil())
 		},
-		"offer": func() (service.DealView, error) { return e.deals.Offer(ctx, buyer, v.ID, 1_100_000) },
+		"offer": func() (service.DealView, error) { return e.deals.Offer(ctx, buyer, v.ID, 1_100_000, e.home(t, buyer)) },
 	} {
 		if _, err := move(); !errors.Is(err, domain.ErrSellerAway) {
 			t.Errorf("%s: %v", name, err)
@@ -279,14 +308,14 @@ func TestSellerAwayRefusesTheBuyersBindingMoves(t *testing.T) {
 	if d, err := e.deals.Decline(ctx, buyer, v.ID); err != nil || d.OpenPrice != nil {
 		t.Fatalf("decline: %+v %v", d, err)
 	}
-	if d, err := e.deals.Accept(ctx, seller, ov.ID, 1_000_000); err != nil || d.Status != domain.StatusAgreed {
+	if d, err := e.deals.Accept(ctx, seller, ov.ID, 1_000_000, uuid.Nil()); err != nil || d.Status != domain.StatusAgreed {
 		t.Fatalf("the seller accepts: %+v %v", d, err)
 	}
 
 	if _, err := e.accounts.Update(ctx, seller, accountsvc.UpdateInput{ClearAway: true}); err != nil {
 		t.Fatal(err)
 	}
-	must(t)(e.deals.Offer(ctx, buyer, v.ID, 1_100_000))
+	must(t)(e.deals.Offer(ctx, buyer, v.ID, 1_100_000, e.home(t, buyer)))
 }
 
 // UC-DEAL-02 E8 · NFR-CONC-01.
@@ -296,12 +325,12 @@ func TestMoveThatLostARace(t *testing.T) {
 	ctx := context.Background()
 	seller, buyer := e.person(t), e.person(t)
 	v := e.open(t, buyer, catalogtest.Listing(t, e.db, seller))
-	must(t)(e.deals.Offer(ctx, buyer, v.ID, 1_000_000))
+	must(t)(e.deals.Offer(ctx, buyer, v.ID, 1_000_000, e.home(t, buyer)))
 	stale, err := e.repo.Get(ctx, v.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	must(t)(e.deals.Offer(ctx, seller, v.ID, 1_300_000))
+	must(t)(e.deals.Counter(ctx, seller, v.ID, 1_300_000))
 	deps := e.deps
 	deps.Deals = staleGet{Deals: e.repo, stale: stale}
 	if _, err = service.New(deps).Withdraw(ctx, buyer, v.ID); !errors.Is(err, domain.ErrChanged) {
@@ -360,10 +389,11 @@ func TestBuyerSummary(t *testing.T) {
 		t.Fatalf("before: %v %v", ok, err)
 	}
 	v := e.open(t, buyer, l)
-	must(t)(e.deals.Offer(ctx, buyer, v.ID, 1_000_000))
+	must(t)(e.deals.Offer(ctx, buyer, v.ID, 1_000_000, e.home(t, buyer)))
 	got, ok, err := e.deals.BuyerSummary(ctx, buyer, l)
 	if err != nil || !ok || got.ID != v.ID || got.Role != domain.Buyer || got.Status != domain.StatusNegotiating ||
-		got.YourTurn || got.OpenPrice == nil || got.OpenPrice.Amount != 1_000_000 || got.Listing.ID != l {
+		got.YourTurn || got.OpenPrice == nil || got.OpenPrice.Amount != 1_000_000 || got.Listing.ID != l ||
+		got.OpenPrice.ShipTo != nil || got.OpenPrice.ExpiresAt.IsZero() {
 		t.Fatalf("buyer: %+v %v %v", got, ok, err)
 	}
 	if _, ok, err = e.deals.BuyerSummary(ctx, seller, l); err != nil || ok {

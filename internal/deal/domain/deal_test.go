@@ -36,21 +36,38 @@ func must(t *testing.T, err error) {
 	}
 }
 
+// The seller's accept opens the order at the offer, to the address the
+// offer copied.
+//
+// UC-DEAL-02 · BR-DEAL-06.
 func TestOfferCounterAccept(t *testing.T) {
 	t.Parallel()
 	d := newDeal()
-	must(t, d.Offer(domain.Buyer, 1_000_000, onSale, now))
-	must(t, d.Offer(domain.Seller, 1_300_000, onSale, now))
-	must(t, d.Accept(domain.Buyer, 1_300_000, onSale, now))
-	if d.Status() != domain.StatusAgreed || d.AgreedPrice() != 1_300_000 || d.AgreedAt() == nil || d.OpenPrice() != nil {
+	must(t, d.Offer(domain.Buyer, 1_000_000, recipient, onSale, now))
+	if o := d.OpenPrice(); o == nil || o.To == nil || *o.To != recipient {
+		t.Fatalf("the offer keeps no address: %+v", o)
+	}
+	must(t, d.Counter(domain.Seller, 1_300_000, onSale, now))
+	if o := d.OpenPrice(); o == nil || o.To != nil {
+		t.Fatalf("the counter keeps the offer's address: %+v", o)
+	}
+	must(t, d.Decline(domain.Buyer, now))
+	must(t, d.Offer(domain.Buyer, 1_100_000, recipient, onSale, now))
+	id := uuid.NewV7()
+	must(t, d.Accept(domain.Seller, id, 1_100_000, onSale, later))
+	if d.Status() != domain.StatusAgreed || d.AgreedPrice() != 1_100_000 || d.AgreedAt() == nil || d.OpenPrice() != nil {
 		t.Fatalf("%+v", d.State())
 	}
-	want := []domain.MoveKind{domain.MoveOffer, domain.MoveCounter, domain.MoveAccept}
+	if o := d.Order(); o == nil || o.ID != id || o.Status != domain.OrderPending || o.Price != 1_100_000 ||
+		o.Recipient != recipient || !o.RequestedAt.Equal(later) {
+		t.Fatalf("%+v", o)
+	}
+	want := []domain.MoveKind{domain.MoveOffer, domain.MoveCounter, domain.MoveDecline, domain.MoveOffer, domain.MoveAccept}
 	if !slices.Equal(kinds(&d), want) {
 		t.Fatalf("%v", kinds(&d))
 	}
-	if p := d.Pending(); p[2].By != domain.Buyer || p[2].Amount != 1_300_000 {
-		t.Fatalf("%+v", p[2])
+	if m := last(&d); m.By != domain.Seller || m.Amount != 1_100_000 || m.OrderID == nil || *m.OrderID != id {
+		t.Fatalf("%+v", m)
 	}
 	d.Saved(uuid.NewV7())
 	if len(d.Pending()) != 0 {
@@ -65,17 +82,24 @@ func TestMoveRules(t *testing.T) {
 	hidden := domain.Listing{Price: 1_500_000, AllowOffers: true, Status: domain.ListingHidden}
 	offered := func(t *testing.T, d *domain.Deal) {
 		t.Helper()
-		must(t, d.Offer(domain.Buyer, 1_000_000, onSale, now))
+		must(t, d.Offer(domain.Buyer, 1_000_000, recipient, onSale, now))
 	}
 	countered := func(t *testing.T, d *domain.Deal) {
 		t.Helper()
 		offered(t, d)
-		must(t, d.Offer(domain.Seller, 1_300_000, onSale, now))
+		must(t, d.Counter(domain.Seller, 1_300_000, onSale, now))
 	}
 	agreed := func(t *testing.T, d *domain.Deal) {
 		t.Helper()
 		offered(t, d)
-		must(t, d.Accept(domain.Seller, 1_000_000, onSale, now))
+		must(t, d.Accept(domain.Seller, uuid.NewV7(), 1_000_000, onSale, now))
+	}
+	addressless := func(t *testing.T, d *domain.Deal) {
+		t.Helper()
+		st := d.State()
+		st.Open = &domain.OpenPrice{By: domain.Buyer, Amount: 1_000_000, At: now}
+		st.ListedPrice = onSale.Price
+		*d = domain.RestoreDeal(st)
 	}
 	none := func(*testing.T, *domain.Deal) {}
 	cases := []struct {
@@ -84,24 +108,34 @@ func TestMoveRules(t *testing.T) {
 		move  func(*domain.Deal) error
 		want  error
 	}{
-		{"the seller offers first", none, func(d *domain.Deal) error { return d.Offer(domain.Seller, 1_200_000, onSale, now) }, domain.ErrMoveNotAllowed},
-		{"the buyer offers twice", offered, func(d *domain.Deal) error { return d.Offer(domain.Buyer, 1_100_000, onSale, now) }, domain.ErrMoveNotAllowed},
-		{"the seller counters twice", countered, func(d *domain.Deal) error { return d.Offer(domain.Seller, 1_400_000, onSale, now) }, domain.ErrMoveNotAllowed},
-		{"the buyer accepts their own offer", offered, func(d *domain.Deal) error { return d.Accept(domain.Buyer, 1_000_000, onSale, now) }, domain.ErrMoveNotAllowed},
-		{"the seller accepts with no offer", none, func(d *domain.Deal) error { return d.Accept(domain.Seller, 1_500_000, onSale, now) }, domain.ErrMoveNotAllowed},
-		{"the seller accepts their own counter", countered, func(d *domain.Deal) error { return d.Accept(domain.Seller, 1_300_000, onSale, now) }, domain.ErrMoveNotAllowed},
-		{"the seller accepts a stale offer", offered, func(d *domain.Deal) error { return d.Accept(domain.Seller, 900_000, onSale, now) }, domain.ErrPriceChanged},
-		{"the buyer accepts the listed price", none, func(d *domain.Deal) error { return d.Accept(domain.Buyer, 1_500_000, onSale, now) }, domain.ErrMoveNotAllowed},
-		{"the buyer accepts the listed price over their offer", offered, func(d *domain.Deal) error { return d.Accept(domain.Buyer, 1_500_000, onSale, now) }, domain.ErrMoveNotAllowed},
+		{"the seller counters first", none, func(d *domain.Deal) error { return d.Counter(domain.Seller, 1_200_000, onSale, now) }, domain.ErrMoveNotAllowed},
+		{"the seller offers", offered, func(d *domain.Deal) error { return d.Offer(domain.Seller, 1_200_000, recipient, onSale, now) }, domain.ErrMoveNotAllowed},
+		{"the buyer counters", countered, func(d *domain.Deal) error { return d.Counter(domain.Buyer, 1_100_000, onSale, now) }, domain.ErrMoveNotAllowed},
+		{"the buyer offers twice", offered, func(d *domain.Deal) error { return d.Offer(domain.Buyer, 1_100_000, recipient, onSale, now) }, domain.ErrMoveNotAllowed},
+		{"the seller counters twice", countered, func(d *domain.Deal) error { return d.Counter(domain.Seller, 1_400_000, onSale, now) }, domain.ErrMoveNotAllowed},
+		{"the buyer accepts their own offer", offered, func(d *domain.Deal) error { return d.Accept(domain.Buyer, uuid.NewV7(), 1_000_000, onSale, now) }, domain.ErrMoveNotAllowed},
+		{"the seller accepts with no offer", none, func(d *domain.Deal) error { return d.Accept(domain.Seller, uuid.NewV7(), 1_500_000, onSale, now) }, domain.ErrMoveNotAllowed},
+		{"the seller accepts their own counter", countered, func(d *domain.Deal) error { return d.Accept(domain.Seller, uuid.NewV7(), 1_300_000, onSale, now) }, domain.ErrMoveNotAllowed},
+		{"the seller accepts a stale offer", offered, func(d *domain.Deal) error { return d.Accept(domain.Seller, uuid.NewV7(), 900_000, onSale, now) }, domain.ErrPriceChanged},
+		{"the seller accepts an offer without an address", addressless, func(d *domain.Deal) error {
+			return d.Accept(domain.Seller, uuid.NewV7(), 1_000_000, onSale, now)
+		}, domain.ErrMoveNotAllowed},
+		{"the buyer accepts the seller's counter", countered, func(d *domain.Deal) error {
+			return d.Accept(domain.Buyer, uuid.NewV7(), 1_300_000, onSale, now)
+		}, domain.ErrMoveNotAllowed},
+		{"the buyer accepts the listed price", none, func(d *domain.Deal) error { return d.Accept(domain.Buyer, uuid.NewV7(), 1_500_000, onSale, now) }, domain.ErrMoveNotAllowed},
+		{"the buyer accepts the listed price over their offer", offered, func(d *domain.Deal) error { return d.Accept(domain.Buyer, uuid.NewV7(), 1_500_000, onSale, now) }, domain.ErrMoveNotAllowed},
 		{"the buyer declines their own offer", offered, func(d *domain.Deal) error { return d.Decline(domain.Buyer, now) }, domain.ErrMoveNotAllowed},
 		{"decline with nothing open", none, func(d *domain.Deal) error { return d.Decline(domain.Seller, now) }, domain.ErrMoveNotAllowed},
 		{"the seller withdraws the buyer's offer", offered, func(d *domain.Deal) error { return d.Withdraw(domain.Seller, now) }, domain.ErrMoveNotAllowed},
-		{"cancel while negotiating", offered, func(d *domain.Deal) error { return d.Cancel(domain.Buyer, now) }, domain.ErrMoveNotAllowed},
-		{"offer after agreeing", agreed, func(d *domain.Deal) error { return d.Offer(domain.Buyer, 1_000_000, onSale, now) }, domain.ErrMoveNotAllowed},
-		{"accept after agreeing", agreed, func(d *domain.Deal) error { return d.Accept(domain.Buyer, 1_500_000, onSale, now) }, domain.ErrMoveNotAllowed},
-		{"offer on a listing without offers", none, func(d *domain.Deal) error { return d.Offer(domain.Buyer, 1_000_000, noOffers, now) }, domain.ErrMoveNotAllowed},
-		{"offer on a hidden listing", none, func(d *domain.Deal) error { return d.Offer(domain.Buyer, 1_000_000, hidden, now) }, domain.ErrListingUnavailable},
-		{"accept on a hidden listing", none, func(d *domain.Deal) error { return d.Accept(domain.Buyer, 1_500_000, hidden, now) }, domain.ErrListingUnavailable},
+		{"cancel an order while negotiating", offered, func(d *domain.Deal) error { return d.CancelPendingOrder(domain.Buyer, uuid.NewV7(), now) }, domain.ErrMoveNotAllowed},
+		{"expire with nothing open", none, func(d *domain.Deal) error { return d.OfferExpired(now, later) }, domain.ErrMoveNotAllowed},
+		{"expire a newer offer", offered, func(d *domain.Deal) error { return d.OfferExpired(now.Add(-time.Minute), later) }, domain.ErrMoveNotAllowed},
+		{"offer after agreeing", agreed, func(d *domain.Deal) error { return d.Offer(domain.Buyer, 1_000_000, recipient, onSale, now) }, domain.ErrMoveNotAllowed},
+		{"accept after agreeing", agreed, func(d *domain.Deal) error { return d.Accept(domain.Seller, uuid.NewV7(), 1_000_000, onSale, now) }, domain.ErrMoveNotAllowed},
+		{"offer on a listing without offers", none, func(d *domain.Deal) error { return d.Offer(domain.Buyer, 1_000_000, recipient, noOffers, now) }, domain.ErrMoveNotAllowed},
+		{"offer on a hidden listing", none, func(d *domain.Deal) error { return d.Offer(domain.Buyer, 1_000_000, recipient, hidden, now) }, domain.ErrListingUnavailable},
+		{"accept on a hidden listing", offered, func(d *domain.Deal) error { return d.Accept(domain.Seller, uuid.NewV7(), 1_000_000, hidden, now) }, domain.ErrListingUnavailable},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -122,16 +156,16 @@ func TestMoveRules(t *testing.T) {
 func TestAllowedMoves(t *testing.T) {
 	t.Parallel()
 	d := newDeal()
-	must(t, d.Offer(domain.Buyer, 1_000_000, onSale, now))
+	must(t, d.Offer(domain.Buyer, 1_000_000, recipient, onSale, now))
 	must(t, d.Withdraw(domain.Buyer, now))
-	must(t, d.Offer(domain.Buyer, 1_000_000, onSale, now))
+	must(t, d.Offer(domain.Buyer, 1_000_000, recipient, onSale, now))
 	must(t, d.Decline(domain.Seller, now))
-	must(t, d.Offer(domain.Buyer, 1_000_000, onSale, now))
-	must(t, d.Offer(domain.Seller, 1_300_000, onSale, now))
+	must(t, d.Offer(domain.Buyer, 1_000_000, recipient, onSale, now))
+	must(t, d.Counter(domain.Seller, 1_300_000, onSale, now))
 	must(t, d.Decline(domain.Buyer, now))
-	must(t, d.Offer(domain.Buyer, 1_100_000, onSale, now))
-	must(t, d.Accept(domain.Seller, 1_100_000, onSale, now))
-	must(t, d.Cancel(domain.Seller, now))
+	must(t, d.Offer(domain.Buyer, 1_100_000, recipient, onSale, now))
+	must(t, d.Accept(domain.Seller, uuid.NewV7(), 1_100_000, onSale, now))
+	must(t, d.CancelPendingOrder(domain.Seller, d.Order().ID, now))
 	if d.Status() != domain.StatusNegotiating || d.AgreedPrice() != 0 || d.AgreedAt() != nil || d.OpenPrice() != nil {
 		t.Fatalf("%+v", d.State())
 	}
@@ -173,10 +207,10 @@ func TestOfferRange(t *testing.T) {
 			t.Parallel()
 			d := newDeal()
 			if c.offer != 0 {
-				must(t, d.Offer(domain.Buyer, c.offer, at(c.l.Price), now))
+				must(t, d.Offer(domain.Buyer, c.offer, recipient, at(c.l.Price), now))
 			}
 			if c.counter != 0 {
-				must(t, d.Offer(domain.Seller, c.counter, at(c.l.Price), now))
+				must(t, d.Counter(domain.Seller, c.counter, at(c.l.Price), now))
 			}
 			got, ok := d.OfferRange(c.by, c.l)
 			if got != c.want || ok != c.ok {
@@ -206,9 +240,12 @@ func TestOfferAmounts(t *testing.T) {
 			t.Parallel()
 			d := newDeal()
 			if c.by == domain.Seller {
-				must(t, d.Offer(domain.Buyer, 1_000_000, onSale, now))
+				must(t, d.Offer(domain.Buyer, 1_000_000, recipient, onSale, now))
 			}
-			err := d.Offer(c.by, c.amount, onSale, now)
+			err := d.Offer(c.by, c.amount, recipient, onSale, now)
+			if c.by == domain.Seller {
+				err = d.Counter(c.by, c.amount, onSale, now)
+			}
 			if !errors.Is(err, domain.ErrInvalidAmount) || apperr.From(err).Fields["amount"] != c.problem {
 				t.Fatalf("%v", err)
 			}
@@ -221,7 +258,7 @@ func TestListingChanged(t *testing.T) {
 	offered := func(t *testing.T) domain.Deal {
 		t.Helper()
 		d := newDeal()
-		must(t, d.Offer(domain.Buyer, 1_000_000, onSale, now))
+		must(t, d.Offer(domain.Buyer, 1_000_000, recipient, onSale, now))
 		d.Saved(uuid.NewV7())
 		return d
 	}
@@ -267,16 +304,30 @@ func TestListingChanged(t *testing.T) {
 	}
 }
 
-func TestListingGoneEndsTheAgreement(t *testing.T) {
+// An open price expires Waits.Offer after it was made; a timer for an
+// older one leaves a newer one alone.
+//
+// UC-DEAL-02.
+func TestOfferExpired(t *testing.T) {
 	t.Parallel()
-	d := agreed(t)
-	d.Saved(uuid.NewV7())
-	if d.ListingChanged(domain.Listing{Price: 1_500_000, AllowOffers: true, Status: domain.ListingHidden}, now) {
-		t.Fatal("a hidden listing ended the agreement")
+	d := newDeal()
+	must(t, d.Offer(domain.Buyer, 1_000_000, recipient, onSale, now))
+	must(t, d.Counter(domain.Seller, 1_300_000, onSale, later))
+	if err := d.OfferExpired(now, later); !errors.Is(err, domain.ErrMoveNotAllowed) {
+		t.Fatalf("the offer's timer expired the counter: %v", err)
 	}
-	if !d.ListingChanged(domain.Listing{Price: 1_500_000, AllowOffers: true, Status: domain.ListingGone}, now) ||
-		d.Status() != domain.StatusNegotiating || d.AgreedPrice() != 0 || kinds(&d)[0] != domain.MoveListingClosed {
-		t.Fatalf("%+v %v", d.State(), kinds(&d))
+	if got := d.OpenPrice().ExpiresAt(domain.OrderWaits); !got.Equal(later.Add(72 * time.Hour)) {
+		t.Fatalf("expires at %v", got)
+	}
+	must(t, d.OfferExpired(later, later.Add(72*time.Hour)))
+	if d.OpenPrice() != nil {
+		t.Fatalf("%+v", d.State())
+	}
+	if m := last(&d); m.Kind != domain.MoveOfferExpired || m.By != domain.System || m.Amount != 0 || m.OrderID != nil || m.InChat() {
+		t.Fatalf("%+v", m)
+	}
+	if _, ok := d.OfferRange(domain.Buyer, onSale); !ok {
+		t.Fatal("the buyer may not offer again")
 	}
 }
 
@@ -304,21 +355,21 @@ func TestStaleOpenPrice(t *testing.T) {
 	t.Run("offers off", func(t *testing.T) {
 		t.Parallel()
 		d := newDeal()
-		must(t, d.Offer(domain.Buyer, 1_000_000, onSale, now))
+		must(t, d.Offer(domain.Buyer, 1_000_000, recipient, onSale, now))
 		off := domain.Listing{Price: 1_500_000, Status: domain.ListingActive}
 		if _, ok := d.OfferRange(domain.Seller, off); ok {
 			t.Fatal("the seller may counter an offer the listing no longer takes")
 		}
-		if err := d.Offer(domain.Seller, 1_200_000, off, now); !errors.Is(err, domain.ErrMoveNotAllowed) {
+		if err := d.Counter(domain.Seller, 1_200_000, off, now); !errors.Is(err, domain.ErrMoveNotAllowed) {
 			t.Fatalf("counter: %v", err)
 		}
-		if err := d.Accept(domain.Seller, 1_000_000, off, now); !errors.Is(err, domain.ErrPriceChanged) {
+		if err := d.Accept(domain.Seller, uuid.NewV7(), 1_000_000, off, now); !errors.Is(err, domain.ErrPriceChanged) {
 			t.Fatalf("seller accepts: %v", err)
 		}
 		if d.OpenFor(off) != nil {
 			t.Fatal("the view shows a voided offer")
 		}
-		if err := d.Accept(domain.Buyer, 1_500_000, off, now); !errors.Is(err, domain.ErrMoveNotAllowed) {
+		if err := d.Accept(domain.Buyer, uuid.NewV7(), 1_500_000, off, now); !errors.Is(err, domain.ErrMoveNotAllowed) {
 			t.Fatalf("buyer accepts the listed price: %v", err)
 		}
 		must(t, d.RequestCod(domain.Buyer, uuid.NewV7(), 1_500_000, recipient, off, now))
@@ -326,16 +377,16 @@ func TestStaleOpenPrice(t *testing.T) {
 	t.Run("price drop", func(t *testing.T) {
 		t.Parallel()
 		d := newDeal()
-		must(t, d.Offer(domain.Buyer, 1_000_000, onSale, now))
-		must(t, d.Offer(domain.Seller, 1_400_000, onSale, now))
+		must(t, d.Offer(domain.Buyer, 1_000_000, recipient, onSale, now))
+		must(t, d.Counter(domain.Seller, 1_400_000, onSale, now))
 		cheaper := domain.Listing{Price: 1_200_000, AllowOffers: true, Status: domain.ListingActive}
-		if err := d.Accept(domain.Buyer, 1_400_000, cheaper, now); !errors.Is(err, domain.ErrPriceChanged) {
-			t.Fatalf("accept the old counter: %v", err)
+		if err := d.RequestCod(domain.Buyer, uuid.NewV7(), 1_400_000, recipient, cheaper, now); !errors.Is(err, domain.ErrPriceChanged) {
+			t.Fatalf("order at the old counter: %v", err)
 		}
 		if r, ok := d.OfferRange(domain.Buyer, cheaper); !ok || r != (domain.Range{Min: 600_000, Max: 1_199_000}) {
 			t.Fatalf("range %+v %v", r, ok)
 		}
-		must(t, d.Offer(domain.Buyer, 1_100_000, cheaper, now))
+		must(t, d.Offer(domain.Buyer, 1_100_000, recipient, cheaper, now))
 		if o := d.OpenFor(cheaper); o == nil || o.By != domain.Buyer || o.Amount != 1_100_000 {
 			t.Fatalf("%+v", o)
 		}
@@ -350,7 +401,8 @@ func TestMoveInChat(t *testing.T) {
 		domain.MoveOffer: true, domain.MoveCounter: true, domain.MoveAccept: true, domain.MoveDecline: true,
 		domain.MoveWithdraw: true, domain.MoveCancel: true, domain.MoveCodRequested: true, domain.MoveShipped: true,
 		domain.MoveShipmentUpdated: true, domain.MoveCompleted: true, domain.MoveFailed: true, domain.MoveOrderCancelled: true,
-		domain.MovePriceChanged: false, domain.MoveOffersClosed: false, domain.MoveListingClosed: false, "unknown": false,
+		domain.MovePriceChanged: false, domain.MoveOffersClosed: false, domain.MoveListingClosed: false, domain.MoveOfferExpired: false,
+		"unknown": false,
 	} {
 		if got := (domain.Move{Kind: kind}).InChat(); got != want {
 			t.Errorf("%s: %v", kind, got)

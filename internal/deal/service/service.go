@@ -30,7 +30,7 @@ import (
 type Service interface {
 	OrderFor(ctx context.Context, viewer, id uuid.UUID) (OrderView, uuid.UUID, error)
 	// CancelOrder cancels the caller's pending order, as its buyer or its
-	// seller, and drops the agreed price.
+	// seller, and drops the agreed price: the deal negotiates again.
 	//
 	// A repeated key of the same caller moves nothing more; uuid.Nil()
 	// runs every call.
@@ -68,15 +68,24 @@ type Service interface {
 	// OpenOfferCount counts the buyers' open offers on seller's listings,
 	// a voided one until the change of its listing is recorded.
 	OpenOfferCount(ctx context.Context, seller uuid.UUID) (int, error)
-	// Offer opens the caller's price: the buyer's offer or the seller's
-	// counter.
+	// Offer opens the buyer's price, with a copy of one of the buyer's
+	// addresses that the order goes to once the seller accepts. With the
+	// buyer's open orders and open offers on other deals at
+	// domain.MaxOpenOrders it is domain.ErrCodLimit.
+	//
+	// UC-DEAL-02 · BR-DEAL-06
+	Offer(ctx context.Context, caller, id uuid.UUID, amount int64, addressID uuid.UUID) (DealView, error)
+	// Counter opens the seller's price over the buyer's open offer.
 	//
 	// UC-DEAL-02
-	Offer(ctx context.Context, caller, id uuid.UUID, amount int64) (DealView, error)
-	// Accept agrees the deal at price, the price the caller saw.
+	Counter(ctx context.Context, caller, id uuid.UUID, amount int64) (DealView, error)
+	// Accept takes the buyer's open offer at price, the price the seller
+	// saw: the deal agrees and its pending order opens to the offer's
+	// address. A repeated key of the same caller moves nothing more;
+	// uuid.Nil() runs every call.
 	//
-	// UC-DEAL-02
-	Accept(ctx context.Context, caller, id uuid.UUID, price int64) (DealView, error)
+	// UC-DEAL-02 · NFR-IDEM-01
+	Accept(ctx context.Context, caller, id uuid.UUID, price int64, key uuid.UUID) (DealView, error)
 	// Decline turns down the other side's open price.
 	//
 	// UC-DEAL-02
@@ -85,13 +94,9 @@ type Service interface {
 	//
 	// UC-DEAL-02
 	Withdraw(ctx context.Context, caller, id uuid.UUID) (DealView, error)
-	// Cancel drops the agreed price, and the pending order with it.
-	//
-	// UC-DEAL-02 · UC-DEAL-06
-	Cancel(ctx context.Context, caller, id uuid.UUID) (DealView, error)
 	// RequestCod asks for cash on delivery at price, the price the buyer
-	// saw (agreed, listed or the seller's counter), to a copy of one of the
-	// buyer's addresses; a deal still negotiating agrees in the same save.
+	// saw (listed or the seller's counter), to a copy of one of the
+	// buyer's addresses; the deal agrees in the same save.
 	// A repeated key of the same caller moves nothing more; uuid.Nil()
 	// runs every call.
 	//
@@ -162,6 +167,15 @@ type Service interface {
 	// CountOrders counts the orders requested at or after since, the zero
 	// time for all, in each status.
 	CountOrders(ctx context.Context, since time.Time) (map[domain.OrderStatus]int, error)
+	// OfferWaits reads the offers and counters among the moves ids of a
+	// deal and how long each open price still waits before it expires; the
+	// worker calls it on deal.moved.
+	OfferWaits(ctx context.Context, dealID uuid.UUID, ids []uuid.UUID) ([]OfferWait, error)
+	// ExpireOffer drops the deal's open price made at at, once it waited
+	// domain.Waits.Offer; the worker's timer calls it.
+	//
+	// UC-DEAL-02
+	ExpireOffer(ctx context.Context, dealID uuid.UUID, at time.Time) error
 	// AccountDeleted ends what a deleted account leaves open in its deals;
 	// the worker calls it on account.deleted.
 	AccountDeleted(ctx context.Context, account uuid.UUID) error
@@ -182,8 +196,9 @@ type Deps struct {
 	// Shipping makes, reads and cancels shipments on the seller's linked
 	// accounts: module shipping.
 	Shipping Shipping
-	// Waits are how long the system waits before it moves an order on:
-	// domain.OrderWaits outside tests. New refuses a zero wait.
+	// Waits are how long the system waits before it moves an order or an
+	// open price on: domain.OrderWaits outside tests. New refuses a zero
+	// wait.
 	Waits domain.Waits
 	// PollEvery is how often a shipped order's shipment is read from its
 	// carrier, under the carrier's reports: CARRIER_POLL_EVERY.
@@ -203,7 +218,9 @@ type Deals struct {
 	d       Deps
 	ship    restatex.Caller[FlowInput, FlowResult]
 	confirm restatex.Caller[FlowInput, FlowResult]
-	// requestCod and cancelOrder run DealRequestCod and DealCancelOrder.
+	// accept, requestCod and cancelOrder run DealAccept, DealRequestCod
+	// and DealCancelOrder.
+	accept      restatex.Caller[AcceptInput, FlowResult]
 	requestCod  restatex.Caller[CodInput, FlowResult]
 	cancelOrder restatex.Caller[FlowInput, FlowResult]
 	shipment    restatex.Caller[ShipmentSignal, ShipmentResult]
@@ -211,16 +228,18 @@ type Deals struct {
 
 var _ Service = (*Deals)(nil)
 
-// New builds Deals. A zero wait would move every order on the moment it
-// is made, so New panics on one.
+// New builds Deals. A zero wait would move every order or open price on
+// the moment it is made, so New panics on one.
 func New(d Deps) *Deals {
-	if d.Waits.Seller <= 0 || d.Waits.Pickup <= 0 || d.Waits.Complete <= 0 || d.Waits.Transit <= 0 || d.PollEvery <= 0 {
+	w := d.Waits
+	if w.Offer <= 0 || w.Seller <= 0 || w.Pickup <= 0 || w.Complete <= 0 || w.Transit <= 0 || d.PollEvery <= 0 {
 		panic("deal: Deps.Waits needs every wait, domain.OrderWaits, and Deps.PollEvery a period")
 	}
 	return &Deals{
 		d:           d,
 		ship:        restatex.Caller[FlowInput, FlowResult]{Ingress: d.Ingress, Service: d.Prefix + dealShip, Handler: flowHandler},
 		confirm:     restatex.Caller[FlowInput, FlowResult]{Ingress: d.Ingress, Service: d.Prefix + dealConfirm, Handler: flowHandler},
+		accept:      restatex.Caller[AcceptInput, FlowResult]{Ingress: d.Ingress, Service: d.Prefix + dealAccept, Handler: flowHandler},
 		requestCod:  restatex.Caller[CodInput, FlowResult]{Ingress: d.Ingress, Service: d.Prefix + dealRequestCod, Handler: flowHandler},
 		cancelOrder: restatex.Caller[FlowInput, FlowResult]{Ingress: d.Ingress, Service: d.Prefix + dealCancelOrder, Handler: flowHandler},
 		shipment: restatex.Caller[ShipmentSignal, ShipmentResult]{
@@ -233,7 +252,7 @@ func New(d Deps) *Deals {
 func (s *Deals) Durable() []restate.ServiceDefinition {
 	return []restate.ServiceDefinition{
 		restate.Reflect(DealShip{Deals: s}), restate.Reflect(DealConfirm{Deals: s}),
-		restate.Reflect(DealRequestCod{Deals: s}), restate.Reflect(DealCancelOrder{Deals: s}),
+		restate.Reflect(DealAccept{Deals: s}), restate.Reflect(DealRequestCod{Deals: s}), restate.Reflect(DealCancelOrder{Deals: s}),
 		restate.Reflect(OrderTimers{Deals: s}), restate.Reflect(ShipmentUpdates{Deals: s}),
 	}
 }

@@ -31,14 +31,27 @@ func (e env) address(t *testing.T, owner uuid.UUID) uuid.UUID {
 	return a.ID
 }
 
+// home is owner's first address, added when the book is empty.
+func (e env) home(t *testing.T, owner uuid.UUID) uuid.UUID {
+	t.Helper()
+	book, err := e.accounts.Addresses(context.Background(), owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(book) > 0 {
+		return book[0].ID
+	}
+	return e.address(t, owner)
+}
+
 // agreed opens buyer's deal on listing, and the seller accepts the buyer's
-// offer of 1,200,000 đ.
+// offer of 1,200,000 đ, which opens its pending order.
 func (e env) agreed(t *testing.T, buyer, listing uuid.UUID) service.DealView {
 	t.Helper()
 	ctx := context.Background()
 	v := e.open(t, buyer, listing)
-	must(t)(e.deals.Offer(ctx, buyer, v.ID, 1_200_000))
-	a, err := e.deals.Accept(ctx, v.SellerID, v.ID, 1_200_000)
+	must(t)(e.deals.Offer(ctx, buyer, v.ID, 1_200_000, e.home(t, buyer)))
+	a, err := e.deals.Accept(ctx, v.SellerID, v.ID, 1_200_000, uuid.Nil())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,18 +94,26 @@ func TestRequestCod(t *testing.T) {
 
 	// At the seller's counter.
 	c := e.open(t, buyer, catalogtest.Listing(t, e.db, seller))
-	must(t)(e.deals.Offer(context.Background(), buyer, c.ID, 1_000_000))
-	must(t)(e.deals.Offer(context.Background(), seller, c.ID, 1_300_000))
+	must(t)(e.deals.Offer(context.Background(), buyer, c.ID, 1_000_000, e.home(t, buyer)))
+	must(t)(e.deals.Counter(context.Background(), seller, c.ID, 1_300_000))
 	if r, err := e.deals.RequestCod(context.Background(), buyer, c.ID, 1_300_000, e.address(t, buyer), uuid.Nil()); err != nil ||
 		r.Order == nil || r.Order.Price != 1_300_000 || r.AgreedPrice == nil || *r.AgreedPrice != 1_300_000 || r.OpenPrice != nil {
 		t.Fatalf("at the counter: %+v %v", r, err)
 	}
 
-	// On a deal agreed before, at the agreed price.
-	a := e.agreed(t, buyer, catalogtest.Listing(t, e.db, seller))
-	if r, err := e.deals.RequestCod(context.Background(), buyer, a.ID, 1_200_000, e.address(t, buyer), uuid.Nil()); err != nil ||
-		r.Order == nil || r.Order.Price != 1_200_000 {
-		t.Fatalf("agreed: %+v %v", r, err)
+	// At the listed price over the buyer's own offer, which it drops.
+	o2 := e.open(t, buyer, catalogtest.Listing(t, e.db, seller))
+	must(t)(e.deals.Offer(context.Background(), buyer, o2.ID, 1_000_000, e.home(t, buyer)))
+	if r, err := e.deals.RequestCod(context.Background(), buyer, o2.ID, 1_500_000, e.home(t, buyer), uuid.Nil()); err != nil ||
+		r.Order == nil || r.Order.Price != 1_500_000 || r.OpenPrice != nil {
+		t.Fatalf("over the offer: %+v %v", r, err)
+	}
+	// An agreed deal has its order already. This buyer holds three slots, so
+	// another one asks.
+	other := e.person(t)
+	a := e.agreed(t, other, catalogtest.Listing(t, e.db, seller))
+	if _, err := e.deals.RequestCod(context.Background(), other, a.ID, 1_200_000, e.home(t, other), uuid.Nil()); !errors.Is(err, domain.ErrMoveNotAllowed) {
+		t.Fatalf("agreed: %v", err)
 	}
 }
 
@@ -247,7 +268,7 @@ func TestCancelAPendingOrder(t *testing.T) {
 	e := newEnv(t)
 	seller, buyer := e.person(t), e.person(t)
 	v := e.pending(t, buyer, catalogtest.Listing(t, e.db, seller))
-	c, err := e.deals.Cancel(context.Background(), buyer, v.ID)
+	c, err := e.deals.CancelOrder(context.Background(), buyer, v.Order.ID, uuid.Nil())
 	if err != nil || c.Status != domain.StatusNegotiating || c.Order.Status != domain.OrderCancelled ||
 		c.Order.CancelReason != domain.CancelByBuyer {
 		t.Fatalf("%+v %v", c, err)

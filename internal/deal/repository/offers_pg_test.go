@@ -21,7 +21,7 @@ import (
 func offered(t *testing.T, db *pgxpool.Pool, s repository.Deals, seller uuid.UUID, after time.Duration) domain.Deal {
 	t.Helper()
 	d := inserted(t, db, s, catalogtest.Listing(t, db, seller), accounttest.New(t, db), seller)
-	if err := d.Offer(domain.Buyer, 1_000_000, onSale, now.Add(after)); err != nil {
+	if err := d.Offer(domain.Buyer, 1_000_000, recipient, onSale, now.Add(after)); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Save(context.Background(), &d, uuid.NewV7(), uuid.Nil()); err != nil {
@@ -42,7 +42,7 @@ func TestOpenOffers(t *testing.T) {
 
 	// Left out: a deal the seller countered, an agreed one, another seller's.
 	countered := offered(t, db, s, seller, 4*time.Minute)
-	if err := countered.Offer(domain.Seller, 1_200_000, onSale, now.Add(5*time.Minute)); err != nil {
+	if err := countered.Counter(domain.Seller, 1_200_000, onSale, now.Add(5*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Save(ctx, &countered, uuid.NewV7(), uuid.Nil()); err != nil {

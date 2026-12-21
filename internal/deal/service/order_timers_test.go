@@ -187,7 +187,7 @@ func TestTimersLeaveAnOrderThatMovedOn(t *testing.T) {
 	// first order's timer leaves the second alone, and the second's own
 	// timer cancels it.
 	first := e.pending(t, buyer, catalogtest.Listing(t, e.db, seller))
-	must(t)(e.deals.Cancel(ctx, buyer, first.ID))
+	must(t)(e.deals.CancelOrder(ctx, buyer, first.Order.ID, uuid.Nil()))
 	second, err := e.deals.RequestCod(ctx, buyer, first.ID, 1_500_000, e.address(t, buyer), uuid.Nil())
 	if err != nil {
 		t.Fatal(err)

@@ -13,19 +13,36 @@ import (
 
 // DealView is the Deal schema in api/schemas/deal.yaml.
 type DealView struct {
-	ID             uuid.UUID         `json:"id"`
-	ConversationID uuid.UUID         `json:"conversation_id"`
-	BuyerID        uuid.UUID         `json:"buyer_id"`
-	SellerID       uuid.UUID         `json:"seller_id"`
-	Listing        ListingRef        `json:"listing"`
-	Role           domain.Party      `json:"role"`
-	Status         domain.Status     `json:"status"`
-	OpenPrice      *domain.OpenPrice `json:"open_price,omitempty"`
-	AgreedPrice    *int64            `json:"agreed_price,omitempty"`
-	AgreedAt       *time.Time        `json:"agreed_at,omitempty"`
-	OfferRange     *domain.Range     `json:"offer_range,omitempty"`
-	Order          *OrderView        `json:"order,omitempty"`
-	Moves          []MoveView        `json:"moves"`
+	ID             uuid.UUID      `json:"id"`
+	ConversationID uuid.UUID      `json:"conversation_id"`
+	BuyerID        uuid.UUID      `json:"buyer_id"`
+	SellerID       uuid.UUID      `json:"seller_id"`
+	Listing        ListingRef     `json:"listing"`
+	Role           domain.Party   `json:"role"`
+	Status         domain.Status  `json:"status"`
+	OpenPrice      *OpenPriceView `json:"open_price,omitempty"`
+	AgreedPrice    *int64         `json:"agreed_price,omitempty"`
+	AgreedAt       *time.Time     `json:"agreed_at,omitempty"`
+	OfferRange     *domain.Range  `json:"offer_range,omitempty"`
+	Order          *OrderView     `json:"order,omitempty"`
+	Moves          []MoveView     `json:"moves"`
+}
+
+// OpenPriceView is the OpenPrice schema in api/schemas/deal.yaml.
+type OpenPriceView struct {
+	By        domain.Party `json:"by"`
+	Amount    int64        `json:"amount"`
+	At        time.Time    `json:"at"`
+	ExpiresAt time.Time    `json:"expires_at"`
+	ShipTo    *ShipTo      `json:"ship_to,omitempty"`
+}
+
+// ShipTo is the ShipTo schema: the commune a buyer's offer ships to, and
+// no more of the address it copied.
+type ShipTo struct {
+	CommuneCode string `json:"commune_code"`
+	Commune     string `json:"commune"`
+	Province    string `json:"province"`
 }
 
 // OrderView is the Order schema in api/schemas/deal.yaml.
@@ -136,21 +153,50 @@ func orderView(o domain.Order, viewer domain.Party, place catalogsvc.Location, w
 	}
 }
 
+// openPriceView shows the open price o, when one stands, with the commune
+// of a buyer's offer at places; nil places leave it out.
+func openPriceView(o *domain.OpenPrice, places map[string]catalogsvc.Location, w domain.Waits) *OpenPriceView {
+	if o == nil {
+		return nil
+	}
+	v := &OpenPriceView{By: o.By, Amount: o.Amount, At: o.At, ExpiresAt: o.ExpiresAt(w)}
+	if o.To != nil && places != nil {
+		p := places[o.To.CommuneCode]
+		v.ShipTo = &ShipTo{CommuneCode: o.To.CommuneCode, Commune: p.Commune.DisplayName, Province: p.Province.DisplayName}
+	}
+	return v
+}
+
+// placeCodes are the communes d's views show: its order's recipient's and
+// its open offer's.
+func placeCodes(d *domain.Deal) []string {
+	var codes []string
+	if o := d.Order(); o != nil {
+		codes = append(codes, o.Recipient.CommuneCode)
+	}
+	if o := d.OpenPrice(); o != nil && o.To != nil {
+		codes = append(codes, o.To.CommuneCode)
+	}
+	return codes
+}
+
 // view builds the DealView of d for viewer, one of its sides, from its
-// listing, its moves, the place of its order's recipient and the waits.
-func view(viewer uuid.UUID, d domain.Deal, l catalogsvc.Summary, moves []domain.Move, place catalogsvc.Location, w domain.Waits) DealView {
+// listing, its moves, the places of its communes and the waits.
+func view(viewer uuid.UUID, d domain.Deal, l catalogsvc.Summary, moves []domain.Move, places map[string]catalogsvc.Location,
+	w domain.Waits,
+) DealView {
 	by, _ := d.PartyOf(viewer)
 	v := DealView{
 		ID: d.ID(), ConversationID: d.ConversationID(), BuyerID: d.BuyerID(), SellerID: d.SellerID(),
 		Listing: listingRef(l),
-		Role:    by, Status: d.Status(), OpenPrice: d.OpenFor(facts(l)), AgreedAt: d.AgreedAt(),
+		Role:    by, Status: d.Status(), OpenPrice: openPriceView(d.OpenFor(facts(l)), places, w), AgreedAt: d.AgreedAt(),
 		Moves: make([]MoveView, 0, len(moves)),
 	}
 	if d.Status() == domain.StatusAgreed || d.Status() == domain.StatusSold {
 		v.AgreedPrice = new(d.AgreedPrice())
 	}
 	if o := d.Order(); o != nil {
-		v.Order = new(orderView(*o, by, place, w))
+		v.Order = new(orderView(*o, by, places[o.Recipient.CommuneCode], w))
 	}
 	if r, ok := d.OfferRange(by, facts(l)); ok {
 		v.OfferRange = &r
@@ -165,21 +211,19 @@ func view(viewer uuid.UUID, d domain.Deal, l catalogsvc.Summary, moves []domain.
 	return v
 }
 
-// read builds d's view for viewer, reading its moves and its order's place.
+// read builds d's view for viewer, reading its moves and its places.
 func (s *Deals) read(ctx context.Context, viewer uuid.UUID, d domain.Deal, l catalogsvc.Summary) (DealView, error) {
 	moves, err := s.d.Deals.Moves(ctx, []uuid.UUID{d.ID()})
 	if err != nil {
 		return DealView{}, fmt.Errorf("read moves: %w", err)
 	}
-	var place catalogsvc.Location
-	if o := d.Order(); o != nil {
-		places, placeErr := s.d.Catalog.Places(ctx, []string{o.Recipient.CommuneCode})
-		if placeErr != nil {
-			return DealView{}, fmt.Errorf("read the recipient's commune: %w", placeErr)
+	places := map[string]catalogsvc.Location{}
+	if codes := placeCodes(&d); len(codes) > 0 {
+		if places, err = s.d.Catalog.Places(ctx, codes); err != nil {
+			return DealView{}, fmt.Errorf("read the communes: %w", err)
 		}
-		place = places[o.Recipient.CommuneCode]
 	}
-	return view(viewer, d, l, moves[d.ID()], place, s.d.Waits), nil
+	return view(viewer, d, l, moves[d.ID()], places, s.d.Waits), nil
 }
 
 // OrderFacts is what another module reads of an order: module support
@@ -207,18 +251,19 @@ type DealSummary struct {
 	Role           domain.Party       `json:"role"`
 	Listing        ListingRef         `json:"listing"`
 	Status         domain.Status      `json:"status"`
-	OpenPrice      *domain.OpenPrice  `json:"open_price,omitempty"`
+	OpenPrice      *OpenPriceView     `json:"open_price,omitempty"`
 	AgreedPrice    *int64             `json:"agreed_price,omitempty"`
 	OrderStatus    domain.OrderStatus `json:"order_status,omitempty"`
 	YourTurn       bool               `json:"your_turn"`
 }
 
-// summary is d at a glance for viewer, one of its sides, with its listing.
-func summary(viewer uuid.UUID, d *domain.Deal, l catalogsvc.Summary) DealSummary {
+// summary is d at a glance for viewer, one of its sides, with its listing
+// and the waits; its open price shows no commune.
+func summary(viewer uuid.UUID, d *domain.Deal, l catalogsvc.Summary, w domain.Waits) DealSummary {
 	by, _ := d.PartyOf(viewer)
 	v := DealSummary{
-		ID: d.ID(), ConversationID: d.ConversationID(), Role: by, Listing: listingRef(l), Status: d.Status(), OpenPrice: d.OpenFor(facts(l)),
-		YourTurn: d.TurnOf(by, facts(l)),
+		ID: d.ID(), ConversationID: d.ConversationID(), Role: by, Listing: listingRef(l), Status: d.Status(),
+		OpenPrice: openPriceView(d.OpenFor(facts(l)), nil, w), YourTurn: d.TurnOf(by, facts(l)),
 	}
 	if d.Status() == domain.StatusAgreed || d.Status() == domain.StatusSold {
 		v.AgreedPrice = new(d.AgreedPrice())

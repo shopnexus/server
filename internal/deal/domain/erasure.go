@@ -7,8 +7,8 @@ import "time"
 const KeepRecipientsFor = 365 * 24 * time.Hour
 
 // PartyLeft ends what a deleted account leaves open on the deal, by the
-// system: a pending order is cancelled, an agreement dropped, an open
-// price taken back. A shipped order stays; erasure refuses a deletion
+// system: a pending order is cancelled, an open price taken back with the
+// address it copied. A shipped order stays; erasure refuses a deletion
 // while one exists. It reports whether the deal changed.
 func (d *Deal) PartyLeft(now time.Time) bool {
 	if o := d.openOrder(); o != nil {
@@ -18,14 +18,10 @@ func (d *Deal) PartyLeft(now time.Time) bool {
 		d.cancelOrder(System, CancelListingClosed, now)
 		return true
 	}
-	switch {
-	case d.s.Status == StatusAgreed:
-		d.reopen()
-	case d.s.Open != nil:
-		d.s.Open = nil
-	default:
+	if d.s.Open == nil {
 		return false
 	}
+	d.s.Open = nil
 	d.record(MoveListingClosed, System, 0, now)
 	return true
 }

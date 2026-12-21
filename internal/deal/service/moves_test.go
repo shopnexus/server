@@ -21,7 +21,7 @@ func TestMoves(t *testing.T) {
 	seller, buyer := e.person(t), e.person(t)
 	l := catalogtest.Listing(t, e.db, seller)
 	v := e.open(t, buyer, l)
-	must(t)(e.deals.Offer(ctx, buyer, v.ID, 1_000_000))
+	must(t)(e.deals.Offer(ctx, buyer, v.ID, 1_000_000, e.home(t, buyer)))
 	var offer uuid.UUID
 	if err := e.db.QueryRow(ctx, `SELECT id FROM deal.moves WHERE deal_id = @id AND kind = 'offer'`,
 		pgx.StrictNamedArgs{"id": v.ID}).Scan(&offer); err != nil {
@@ -38,8 +38,8 @@ func TestMoves(t *testing.T) {
 	}
 }
 
-// Moves reads the order each step names: after the buyer asked again, at a
-// price agreed since, the steps of the cancelled order read the cancelled
+// Moves reads the order each step names: after the seller accepted the
+// buyer's next offer, which opened another order, the steps of the cancelled order read the cancelled
 // order. The latest order comes apart too, for a move that names none.
 func TestMovesNameTheirOrders(t *testing.T) {
 	t.Parallel()
@@ -48,9 +48,8 @@ func TestMovesNameTheirOrders(t *testing.T) {
 	seller, buyer := e.person(t), e.person(t)
 	first := e.pending(t, buyer, catalogtest.Listing(t, e.db, seller))
 	must(t)(e.deals.CancelOrder(ctx, buyer, first.Order.ID, uuid.Nil()))
-	must(t)(e.deals.Offer(ctx, buyer, first.ID, 1_200_000))
-	must(t)(e.deals.Accept(ctx, seller, first.ID, 1_200_000))
-	second, err := e.deals.RequestCod(ctx, buyer, first.ID, 1_200_000, e.address(t, buyer), uuid.Nil())
+	must(t)(e.deals.Offer(ctx, buyer, first.ID, 1_200_000, e.home(t, buyer)))
+	second, err := e.deals.Accept(ctx, seller, first.ID, 1_200_000, uuid.Nil())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +82,7 @@ func TestMovesNameTheirOrders(t *testing.T) {
 			got = append(got, string(m.Kind)+" another order")
 		}
 	}
-	want := []string{"cod_requested first", "order_cancelled first", "offer", "accept", "cod_requested second"}
+	want := []string{"cod_requested first", "order_cancelled first", "offer", "accept second"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("moves %v, want %v", got, want)
 	}

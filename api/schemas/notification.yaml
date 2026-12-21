@@ -105,7 +105,7 @@ NotificationSettings:
       description: Chat messages.
     offers:
       type: boolean
-      description: Offers, counters, agreements and their ends.
+      description: Offers, counters, accepted offers and their ends.
     orders:
       type: boolean
       description: COD requests, shipping, delivery, failed deliveries and cancellations.

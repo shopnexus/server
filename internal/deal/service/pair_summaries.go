@@ -40,7 +40,7 @@ func (s *Deals) PairSummaries(ctx context.Context, viewer uuid.UUID, others []uu
 	rank := map[uuid.UUID]int{}
 	for i := range deals {
 		d, other := &deals[i], otherOf[i]
-		v := summary(viewer, d, listings[d.ListingID()])
+		v := summary(viewer, d, listings[d.ListingID()], s.d.Waits)
 		r := 0
 		if d.Active() {
 			r = 1

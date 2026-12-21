@@ -46,7 +46,7 @@ func TestOfPairs(t *testing.T) {
 	soldDeal(t, db, s, viewer, a)
 	soldB := soldDeal(t, db, s, viewer, b)
 	inserted(t, db, s, catalogtest.Listing(t, db, viewer), stranger, viewer)
-	if err := open.Offer(domain.Buyer, 1_000_000, onSale, now); err != nil {
+	if err := open.Offer(domain.Buyer, 1_000_000, recipient, onSale, now); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Save(ctx, &open, uuid.NewV7(), uuid.Nil()); err != nil {

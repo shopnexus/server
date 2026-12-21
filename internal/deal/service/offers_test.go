@@ -21,7 +21,7 @@ func TestOpenOffersLeaveOutVoided(t *testing.T) {
 	for range 3 {
 		buyer, listing := e.person(t), catalogtest.Listing(t, e.db, seller)
 		d := e.open(t, buyer, listing)
-		must(t)(e.deals.Offer(ctx, buyer, d.ID, 1_000_000))
+		must(t)(e.deals.Offer(ctx, buyer, d.ID, 1_000_000, e.home(t, buyer)))
 		deals = append(deals, d)
 	}
 	older, middle, newest := deals[0], deals[1], deals[2]

@@ -56,8 +56,13 @@ func (s *Screen) CodCheckout(ctx context.Context, account, deal uuid.UUID, addre
 	if err != nil {
 		return CodCheckoutScreen{}, fmt.Errorf("count COD orders: %w", err)
 	}
+	// The caller's open offer here holds the slot the order would take.
+	used := orders.Slots
+	if d.OpenPrice != nil && d.OpenPrice.By == dealdomain.Buyer {
+		used--
+	}
 	return CodCheckoutScreen{
 		Deal: d, Seller: person, Address: selected,
-		CodOrders: Cap{Used: orders.Open, Max: dealdomain.MaxOpenOrders},
+		CodOrders: Cap{Used: used, Max: dealdomain.MaxOpenOrders},
 	}, nil
 }

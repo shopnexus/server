@@ -425,30 +425,29 @@ func (r *run) sale(ctx context.Context, s saleRow) error {
 	return nil
 }
 
-// deal runs a sale's deal through the server's rules: agreed, a COD order
-// to the buyer's address, shipped by GHTK, delivered and confirmed.
+// deal runs a sale's deal through the server's rules: a COD order to the
+// buyer's address, shipped by GHTK, delivered and confirmed.
 func (r *run) deal(s saleRow, conversation uuid.UUID, shipped, completed time.Time) (dealdomain.Deal, error) {
 	seller, buyer := r.pl.ids[s.sale.Listing.Seller], r.pl.ids[s.sale.Buyer]
 	d := dealdomain.Open(seedpack.ID(r.name, "deal", s.sale.Listing.Key, s.sale.OrderedAt), conversation, s.id, buyer, seller, s.sale.OrderedAt.Add(-2*time.Hour))
 	dl := dealdomain.Listing{Price: s.sale.Listing.Price, AllowOffers: s.sale.Listing.AllowOffers, Status: dealdomain.ListingActive}
-	if err := agree(&d, dl, s.sale.Price, s.sale.OrderedAt); err != nil {
-		return d, err
-	}
 	b := r.people[s.sale.Buyer]
 	to := dealdomain.Recipient{Name: b.Name, Phone: b.Phone, Street: "Giao tại nhà", CommuneCode: b.Commune, Kind: dealdomain.AddressHome}
 	if ad := b.Address; ad != nil {
 		to.Street, to.CommuneCode, to.Kind = ad.Street, ad.Commune, dealdomain.AddressKind(ad.Kind)
 	}
-	// A sale at the listed price agrees it with the order.
-	price := dl.Price
-	if d.Status() == dealdomain.StatusAgreed {
-		price = d.AgreedPrice()
+	accepted, err := agree(&d, dl, s.sale.Price, to, s.sale.OrderedAt)
+	if err != nil {
+		return d, err
 	}
-	if err := d.RequestCod(dealdomain.Buyer, uuid.NewV7(), price, to, dl, s.sale.OrderedAt); err != nil {
-		return d, fmt.Errorf("request COD: %w", err)
+	// A sale at the listed price orders it by COD.
+	if !accepted {
+		if err = d.RequestCod(dealdomain.Buyer, uuid.NewV7(), dl.Price, to, dl, s.sale.OrderedAt); err != nil {
+			return d, fmt.Errorf("request COD: %w", err)
+		}
 	}
 	order := d.Order().ID
-	err := d.Ship(dealdomain.Seller, order, dealdomain.Shipment{
+	err = d.Ship(dealdomain.Seller, order, dealdomain.Shipment{
 		Mode: dealdomain.ModeLinked, Carrier: dealdomain.CarrierGHTK, TrackingCode: "SEED" + order.String()[24:],
 	}, dl, shipped)
 	if err != nil {
@@ -466,22 +465,25 @@ func (r *run) deal(s saleRow, conversation uuid.UUID, shipped, completed time.Ti
 	return d, nil
 }
 
-// agree brings the deal to the sale's price: the buyer offers it and the
-// seller accepts. When no offer fits, the order takes the listed price.
-func agree(d *dealdomain.Deal, dl dealdomain.Listing, price int64, ordered time.Time) error {
-	if price < dl.Price && dl.AllowOffers {
-		if rng, ok := d.OfferRange(dealdomain.Buyer, dl); ok {
-			amount := min(max(price/dealdomain.Step*dealdomain.Step, rng.Min), rng.Max)
-			if err := d.Offer(dealdomain.Buyer, amount, dl, ordered.Add(-90*time.Minute)); err != nil {
-				return fmt.Errorf("offer: %w", err)
-			}
-			if err := d.Accept(dealdomain.Seller, amount, dl, ordered.Add(-time.Hour)); err != nil {
-				return fmt.Errorf("accept: %w", err)
-			}
-			return nil
-		}
+// agree brings the deal to the sale's price: the buyer offers it, to ship
+// to to, and the seller accepts, which opens the order. It reports false when no offer
+// fits and the order takes the listed price.
+func agree(d *dealdomain.Deal, dl dealdomain.Listing, price int64, to dealdomain.Recipient, ordered time.Time) (bool, error) {
+	if price >= dl.Price || !dl.AllowOffers {
+		return false, nil
 	}
-	return nil
+	rng, ok := d.OfferRange(dealdomain.Buyer, dl)
+	if !ok {
+		return false, nil
+	}
+	amount := min(max(price/dealdomain.Step*dealdomain.Step, rng.Min), rng.Max)
+	if err := d.Offer(dealdomain.Buyer, amount, to, dl, ordered.Add(-30*time.Minute)); err != nil {
+		return false, fmt.Errorf("offer: %w", err)
+	}
+	if err := d.Accept(dealdomain.Seller, uuid.NewV7(), amount, dl, ordered); err != nil {
+		return false, fmt.Errorf("accept: %w", err)
+	}
+	return true, nil
 }
 
 func (r *run) follow(ctx context.Context, f seedpack.Follow) error {

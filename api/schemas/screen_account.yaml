@@ -122,7 +122,8 @@ ReputationCaps:
     The caps every account has, and how much of each the caller uses.
     listings counts the listings on sale, waiting for review, hidden or
     refused, and those reserved for an order; cod_orders counts the
-    caller's orders as a buyer that are pending or shipped.
+    caller's orders as a buyer that are pending or shipped, and the
+    caller's open offers.
   properties:
     listings:
       $ref: "#/Cap"

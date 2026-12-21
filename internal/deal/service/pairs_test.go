@@ -18,15 +18,18 @@ func TestPairSummaries(t *testing.T) {
 	// With a: the viewer's offer waits for a; a's offer waits for the
 	// viewer; a newer deal has nothing open.
 	waiting := e.open(t, viewer, catalogtest.Listing(t, e.db, a))
-	must(t)(e.deals.Offer(ctx, viewer, waiting.ID, 1_000_000))
+	must(t)(e.deals.Offer(ctx, viewer, waiting.ID, 1_000_000, e.home(t, viewer)))
 	facing := e.open(t, a, catalogtest.Listing(t, e.db, viewer))
-	must(t)(e.deals.Offer(ctx, a, facing.ID, 1_100_000))
+	must(t)(e.deals.Offer(ctx, a, facing.ID, 1_100_000, e.home(t, a)))
 	e.open(t, viewer, catalogtest.Listing(t, e.db, a))
 	// With c: an idle deal, then a pending order the seller has to ship.
 	e.open(t, viewer, catalogtest.Listing(t, e.db, c))
 	requested := e.pending(t, viewer, catalogtest.Listing(t, e.db, c))
-	// With d: an agreement waiting for the viewer's COD request.
-	agreed := e.agreed(t, viewer, catalogtest.Listing(t, e.db, d))
+	// With d: the seller's counter, which the viewer may take with a COD
+	// request.
+	countered := e.open(t, viewer, catalogtest.Listing(t, e.db, d))
+	must(t)(e.deals.Offer(ctx, viewer, countered.ID, 1_000_000, e.home(t, viewer)))
+	must(t)(e.deals.Counter(ctx, d, countered.ID, 1_300_000))
 
 	got, err := e.deals.PairSummaries(ctx, viewer, []uuid.UUID{a, b, c, d})
 	if err != nil {
@@ -50,8 +53,8 @@ func TestPairSummaries(t *testing.T) {
 		t.Fatalf("with c: %+v", gc)
 	}
 	gd := got[d]
-	if gd.Deal.ID != agreed.ID || !gd.Deal.YourTurn || gd.Deal.Role != domain.Buyer || gd.Deal.OrderStatus != "" ||
-		gd.OtherActive != 0 {
+	if gd.Deal.ID != countered.ID || !gd.Deal.YourTurn || gd.Deal.Role != domain.Buyer || gd.Deal.OrderStatus != "" ||
+		gd.Deal.OpenPrice == nil || gd.Deal.OpenPrice.By != domain.Seller || gd.OtherActive != 0 {
 		t.Fatalf("with d: %+v", gd)
 	}
 	// The seller of the pending order has to ship it.

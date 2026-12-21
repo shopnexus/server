@@ -59,7 +59,7 @@ func TestPostMoves(t *testing.T) {
 	}
 	lamp := catalogtest.Listing(t, e.db, seller)
 	offered := e.open(t, buyer, lamp)
-	must(t)(e.deals.Offer(ctx, buyer, offered.ID, 1_000_000))
+	must(t)(e.deals.Offer(ctx, buyer, offered.ID, 1_000_000, e.home(t, buyer)))
 	e.edit(t, lamp, func(in *catalogdomain.ListingInput) { in.Price = 1_400_000 })
 	if err := e.deals.ListingChanged(ctx, lamp); err != nil {
 		t.Fatal(err)
@@ -163,8 +163,8 @@ func TestPostMovesSkipsAStrayParty(t *testing.T) {
 	deals := start(t, deps)
 	seller, buyer := e.person(t), e.person(t)
 	d := e.open(t, buyer, catalogtest.Listing(t, e.db, seller))
-	must(t)(e.deals.Offer(ctx, buyer, d.ID, 1_000_000))
-	must(t)(e.deals.Offer(ctx, seller, d.ID, 1_300_000))
+	must(t)(e.deals.Offer(ctx, buyer, d.ID, 1_000_000, e.home(t, buyer)))
+	must(t)(e.deals.Counter(ctx, seller, d.ID, 1_300_000))
 	moves, err := e.repo.Moves(ctx, []uuid.UUID{d.ID})
 	if err != nil {
 		t.Fatal(err)

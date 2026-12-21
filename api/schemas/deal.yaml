@@ -9,6 +9,21 @@ DealOpen:
 Offer:
   type: object
   additionalProperties: false
+  required: [amount, address_id]
+  properties:
+    amount:
+      type: integer
+      format: int64
+      description: |
+        Whole đồng in multiples of 1,000, inside the deal's offer_range. The
+        range is a business rule, so an amount outside it is 422.
+    address_id:
+      type: string
+      format: uuid
+      description: An address of the caller's from GET /v1/addresses. The offer keeps a copy, which becomes the order's recipient when the seller accepts.
+Counter:
+  type: object
+  additionalProperties: false
   required: [amount]
   properties:
     amount:
@@ -26,8 +41,8 @@ Accept:
       type: integer
       format: int64
       description: |
-        The price the person saw: the other side's open price or, for the
-        buyer, the listed price. Another price is 409 price_changed.
+        The buyer's open offer as the seller saw it. Another price is 409
+        price_changed.
 Party:
   type: string
   enum: [buyer, seller]
@@ -35,7 +50,8 @@ DealStatus:
   type: string
   enum: [negotiating, agreed, sold]
   description: |
-    Agreeing reserves nothing; several buyers may agree a price on one
+    agreed: the price is agreed and the deal's order is pending or shipped;
+    a pending order reserves nothing, so several buyers may have one on a
     listing. sold: the deal's order was completed; the deal takes no move.
 DealListing:
   type: object
@@ -62,7 +78,7 @@ DealListing:
 OpenPrice:
   type: object
   additionalProperties: false
-  required: [by, amount, at]
+  required: [by, amount, at, expires_at]
   description: The offer or counter waiting for the other side.
   properties:
     by:
@@ -73,6 +89,27 @@ OpenPrice:
     at:
       type: string
       format: date-time
+    expires_at:
+      type: string
+      format: date-time
+      description: When the server drops it with offer_expired, 3 days after at.
+    ship_to:
+      $ref: "#/ShipTo"
+ShipTo:
+  type: object
+  additionalProperties: false
+  required: [commune_code, commune, province]
+  description: |
+    Where the buyer's offer ships once the seller accepts it: only the
+    commune of the address it copied. Present on the buyer's offer in a
+    deal, not in a deal summary.
+  properties:
+    commune_code:
+      type: string
+    commune:
+      type: string
+    province:
+      type: string
 DealSummary:
   type: object
   additionalProperties: false
@@ -104,9 +141,8 @@ DealSummary:
       type: boolean
       description: |
         The caller has to act: the deal is negotiating and the open price is
-        the other side's; or the caller is the buyer of an agreed deal
-        without a pending or shipped order, on a listing still active; or
-        the caller is the seller and the deal's newest order is pending.
+        the other side's; or the caller is the seller and the deal's newest
+        order is pending.
 OfferRange:
   type: object
   additionalProperties: false
@@ -136,6 +172,7 @@ Move:
         - withdraw
         - cancel
         - price_changed
+        - offer_expired
         - offers_closed
         - listing_closed
         - cod_requested
@@ -152,8 +189,11 @@ Move:
       type: integer
       format: int64
       description: |
-        The offered or agreed price, the new listed price on price_changed,
-        the order's price on cod_requested, the carrier's fee on shipped when it gave one.
+        The offered price, the order's price on accept and cod_requested,
+        the new listed price on price_changed, the carrier's fee on shipped
+        when it gave one. cancel is only on deals from before every accept
+        opened an order; offer_expired drops an open price 3 days after it
+        was made.
     at:
       type: string
       format: date-time
@@ -225,7 +265,7 @@ CodRequest:
       type: integer
       format: int64
       minimum: 1
-      description: The price the buyer saw. On an agreed deal, the agreed price. On a deal still negotiating, the listed price or the seller's open counter; the order agrees the deal at it. Any other price is price_changed.
+      description: The price the buyer saw, the listed price or the seller's open counter; the order agrees the deal at it. Any other price is price_changed.
     address_id:
       type: string
       format: uuid
@@ -342,7 +382,8 @@ OrderStatus:
   type: string
   enum: [pending, shipped, completed, failed, cancelled]
   description: |
-    pending: the buyer asked for COD; either side may cancel. shipped: the
+    pending: the buyer asked for COD, or the seller accepted the buyer's
+    offer; either side may cancel. shipped: the
     seller created the shipment; the listing is reserved. completed: the
     buyer confirmed receipt, or 3 days passed after the carrier reported
     the parcel delivered. failed: the carrier returned the parcel, and
@@ -355,7 +396,7 @@ Order:
   type: object
   additionalProperties: false
   required: [id, code, status, price, recipient, requested_at]
-  description: A buyer's request for cash on delivery at the agreed price.
+  description: A cash-on-delivery order at the agreed price, opened by the buyer's COD request or the seller's accept of the buyer's offer.
   properties:
     id:
       type: string

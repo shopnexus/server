@@ -20,7 +20,7 @@ func TestOffersShowTheSellerEachOfferWithItsBuyer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = e.deals.Offer(ctx, buyer, d.ID, 1_000_000); err != nil {
+	if _, err = e.deals.Offer(ctx, buyer, d.ID, 1_000_000, e.address(t, buyer)); err != nil {
 		t.Fatal(err)
 	}
 

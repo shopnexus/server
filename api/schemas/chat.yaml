@@ -238,7 +238,8 @@ MessageDeal:
   description: |
     The move a deal message is about. Every move a person makes on a deal
     writes one, and so does every order step, whoever made it. A change of
-    the listing (price_changed, offers_closed, listing_closed) writes none.
+    the listing (price_changed, offers_closed, listing_closed) and an
+    expiry (offer_expired) write none.
   properties:
     deal_id:
       type: string

@@ -68,7 +68,7 @@ func TestNotifications(t *testing.T) {
 	expect[readAllResult](t, call(t, "POST", "/v1/notifications/read-all", nil, bearer(seller.AccessToken)), http.StatusOK)
 	d := openDeal(t, buyer.AccessToken, l.ID, http.StatusCreated)
 
-	moved(t, buyer.AccessToken, d.ID, "offer", map[string]any{"amount": 1_000_000})
+	moved(t, buyer.AccessToken, d.ID, "offer", offerBody(t, buyer.AccessToken, 1_000_000))
 	got := notices(t, seller.AccessToken, 2)
 	n := got.Items[0]
 	if n.Type != "offer" || !n.Unread || got.Unread != 1 || n.Target.Kind != "deal" || n.Target.ID != d.ID ||
@@ -84,7 +84,7 @@ func TestNotifications(t *testing.T) {
 	}
 
 	moved(t, buyer.AccessToken, d.ID, "withdraw", nil)
-	moved(t, buyer.AccessToken, d.ID, "offer", map[string]any{"amount": 1_100_000})
+	moved(t, buyer.AccessToken, d.ID, "offer", offerBody(t, buyer.AccessToken, 1_100_000))
 	phones.wait(t, sellerPhone, 3)
 	got = notices(t, seller.AccessToken, 2)
 	if len(got.Items) != 2 || got.Unread != 1 || !strings.Contains(got.Items[0].Text, "1,1 tr") {
@@ -205,7 +205,7 @@ func TestOrderNoticesOpenTheirOwnOrder(t *testing.T) {
 	first := pendingOrder(t, buyer.AccessToken, activeListing(t, seller.AccessToken, nil).ID)
 	newestNotice(t, seller.AccessToken, "cod_requested")
 	expect[readAllResult](t, call(t, "POST", "/v1/notifications/read-all", nil, bearer(seller.AccessToken)), http.StatusOK)
-	moved(t, buyer.AccessToken, first.ID, "cancel", nil)
+	orderMoved(t, buyer.AccessToken, first.Order.ID, "cancel", nil)
 	newestNotice(t, seller.AccessToken, "order_cancelled")
 	expect[readAllResult](t, call(t, "POST", "/v1/notifications/read-all", nil, bearer(seller.AccessToken)), http.StatusOK)
 	second := moved(t, buyer.AccessToken, first.ID, "cod", codBody(1_500_000, deliveryAddress(t, buyer.AccessToken)))
