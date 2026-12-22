@@ -27,8 +27,11 @@ const (
 const (
 	// MaxTranscript is the longest transcript a phone may send with its video.
 	MaxTranscript = 1000
-	// TranscriptWait is how long a transcript waits for its read's insert.
-	TranscriptWait = 10 * time.Minute
+	// MaxNote is the longest note a seller may type with their photo.
+	MaxNote = 500
+	// WordsWait is how long the seller's words, a transcript or a note,
+	// wait for their read's insert.
+	WordsWait = 10 * time.Minute
 )
 
 // Cap is how many reads of s an account may start in ReadWindow.
@@ -165,7 +168,7 @@ func (r *ListingRead) PastDeadline(now time.Time) bool { return now.Sub(r.create
 func (r *ListingRead) Saved(writeID uuid.UUID) { r.writeID = writeID }
 
 // ListingReadState is every stored field of a read. Stores only. It has no
-// transcript: a read is journaled, and the transcript never is.
+// seller's words: a read is journaled, and the words never are.
 type ListingReadState struct {
 	ID            uuid.UUID `json:"id"`
 	AccountID     uuid.UUID `json:"account_id"`

@@ -111,25 +111,25 @@ SET status = 'deleted', deleted_at = now(), display_name = NULL, bio = NULL, ava
 	}
 }
 
-// The waiting transcript moves into its video read once; a later insert
+// The waiting words move into their read once; a later insert
 // under the same key gives back that read, and stale waits are pruned.
-func TestTranscriptMovesOnce(t *testing.T) {
+func TestWordsMoveOnce(t *testing.T) {
 	t.Parallel()
 	db := pgtest.New(t)
 	ctx := context.Background()
 	reads := repository.NewListingReads(db)
 	me, key1, key2 := accounttest.New(t, db), uuid.NewV7(), uuid.NewV7()
-	if err := reads.PutTranscript(ctx, me, key1.String(), "Xe đạp Asama, một triệu hai.", now); err != nil {
+	if err := reads.PutWords(ctx, me, key1.String(), "Xe đạp Asama, một triệu hai.", now); err != nil {
 		t.Fatal(err)
 	}
-	if err := reads.PutTranscript(ctx, me, "stale", "cũ", now.Add(-domain.TranscriptWait-time.Second)); err != nil {
+	if err := reads.PutWords(ctx, me, "stale", "cũ", now.Add(-domain.WordsWait-time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	r := domain.NewVideoRead(uuid.NewV7(), me, uuid.NewV7(), now)
 	if _, err := reads.Insert(ctx, r, key1); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := reads.Transcript(ctx, r.ID()); err != nil || got != "Xe đạp Asama, một triệu hai." {
+	if got, err := reads.Words(ctx, r.ID()); err != nil || got != "Xe đạp Asama, một triệu hai." {
 		t.Fatalf("%q %v", got, err)
 	}
 	if n := waiting(t, db, me); n != 0 {
@@ -142,16 +142,16 @@ func TestTranscriptMovesOnce(t *testing.T) {
 	if id, err := reads.ByKey(ctx, me, key1); err != nil || id != r.ID() {
 		t.Fatalf("by key: %s %v", id, err)
 	}
-	// A photo read never takes a transcript, even under a key that has one.
-	if err := reads.PutTranscript(ctx, me, key2.String(), "nghe được", now); err != nil {
+	// A photo read takes the note waiting under its key the same way.
+	if err := reads.PutWords(ctx, me, key2.String(), "128GB, còn bảo hành", now); err != nil {
 		t.Fatal(err)
 	}
 	p := domain.NewPhotoRead(uuid.NewV7(), me, uuid.NewV7(), now)
 	if _, err := reads.Insert(ctx, p, key2); err != nil {
-		t.Fatalf("a photo read under a transcript's key: %v", err)
+		t.Fatalf("a photo read under a note's key: %v", err)
 	}
-	if s := transcriptOf(t, db, p.ID()); s != nil {
-		t.Fatalf("a photo read holds %q", *s)
+	if got, err := reads.Words(ctx, p.ID()); err != nil || got != "128GB, còn bảo hành" {
+		t.Fatalf("the photo read's note: %q %v", got, err)
 	}
 }
 
@@ -162,7 +162,7 @@ func TestSaveDropsTheTranscriptAtTheEnd(t *testing.T) {
 	ctx := context.Background()
 	reads := repository.NewListingReads(db)
 	me, key := accounttest.New(t, db), uuid.NewV7()
-	if err := reads.PutTranscript(ctx, me, key.String(), "một triệu hai", now); err != nil {
+	if err := reads.PutWords(ctx, me, key.String(), "một triệu hai", now); err != nil {
 		t.Fatal(err)
 	}
 	r := domain.NewVideoRead(uuid.NewV7(), me, uuid.NewV7(), now)
@@ -246,7 +246,7 @@ func TestDeleteAccountsReadsAndTranscripts(t *testing.T) {
 		if _, err := reads.Insert(ctx, domain.NewPhotoRead(uuid.NewV7(), a, uuid.NewV7(), now), uuid.Nil()); err != nil {
 			t.Fatal(err)
 		}
-		if err := reads.PutTranscript(ctx, a, "k", "x", now); err != nil {
+		if err := reads.PutWords(ctx, a, "k", "x", now); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -270,7 +270,7 @@ func TestRefusedInsertPrunesStaleTranscripts(t *testing.T) {
 	ctx := context.Background()
 	reads := repository.NewListingReads(db)
 	me := accounttest.New(t, db)
-	if err := reads.PutTranscript(ctx, me, "stale", "cũ", now.Add(-domain.TranscriptWait-time.Second)); err != nil {
+	if err := reads.PutWords(ctx, me, "stale", "cũ", now.Add(-domain.WordsWait-time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	for range domain.VideoCap {
@@ -278,7 +278,7 @@ func TestRefusedInsertPrunesStaleTranscripts(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := reads.PutTranscript(ctx, me, "stale", "cũ", now.Add(-domain.TranscriptWait-time.Second)); err != nil {
+	if err := reads.PutWords(ctx, me, "stale", "cũ", now.Add(-domain.WordsWait-time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := reads.Insert(ctx, domain.NewVideoRead(uuid.NewV7(), me, uuid.NewV7(), now), uuid.NewV7()); !errors.Is(err, domain.ErrReadLimit) {

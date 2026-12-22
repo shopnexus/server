@@ -19,7 +19,7 @@ func TestWatchReadSendsTheText(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, func(e *env) { e.model.gap = 300 * time.Millisecond })
 	seller := accounttest.WithPhone(t, e.db)
-	started := e.startPhoto(t, seller, e.photo(t, seller))
+	started := e.startPhoto(t, seller, e.photo(t, seller), "")
 	var events []service.ReadEvent
 	err := e.assist.WatchRead(context.Background(), seller, started.ID, func(ev service.ReadEvent) error {
 		events = append(events, ev)
@@ -55,7 +55,7 @@ func TestWatchReadOfAnEndedRead(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	seller, other := accounttest.WithPhone(t, e.db), accounttest.WithPhone(t, e.db)
-	v := e.end(t, seller, e.startPhoto(t, seller, e.photo(t, seller)).ID)
+	v := e.end(t, seller, e.startPhoto(t, seller, e.photo(t, seller), "").ID)
 	var n int
 	count := func(service.ReadEvent) error { n++; return nil }
 	if err := e.assist.WatchRead(context.Background(), seller, v.ID, count); err != nil || n != 1 {

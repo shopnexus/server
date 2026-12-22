@@ -16,6 +16,7 @@ type startReadRequest struct {
 	Video      *uuid.UUID `json:"video"`
 	Photo      *uuid.UUID `json:"photo"`
 	Transcript string     `json:"transcript"`
+	Note       string     `json:"note"`
 	Key        uuid.UUID  `header:"Idempotency-Key" json:"-"`
 }
 
@@ -26,7 +27,7 @@ func (h *Handler) StartRead(w http.ResponseWriter, r *http.Request) {
 		case in.Video != nil:
 			return h.svc.StartVideoRead(r.Context(), p.AccountID, in.Key, *in.Video, in.Transcript)
 		case in.Photo != nil:
-			return h.svc.StartPhotoRead(r.Context(), p.AccountID, in.Key, *in.Photo)
+			return h.svc.StartPhotoRead(r.Context(), p.AccountID, in.Key, *in.Photo, in.Note)
 		default:
 			return service.ListingReadView{}, domain.ErrNoSource
 		}

@@ -99,7 +99,7 @@ func TestVideoDraft(t *testing.T) {
 func TestPhotoDraft(t *testing.T) {
 	t.Parallel()
 	photo := uuid.NewV7()
-	d, err := domain.PhotoDraft(item("iPhone 11 Trắng", strings.Repeat("a", 400)), photo)
+	d, err := domain.PhotoDraft(item("iPhone 11 Trắng", strings.Repeat("a", domain.MaxPhotoDescription+100)), photo)
 	if err != nil || d.Title != "iPhone 11 Trắng" || utf8.RuneCountInString(d.Description) != domain.MaxPhotoDescription ||
 		len(d.Photos) != 1 || d.Photos[0] != photo || d.Condition != catalogdomain.ConditionUsed {
 		t.Fatalf("%+v %v", d, err)

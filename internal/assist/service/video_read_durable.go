@@ -225,7 +225,7 @@ func (s VideoRead) Run(ctx restate.Context, id uuid.UUID) error {
 	}
 	fill, err := restate.Run(ctx, func(rc restate.RunContext) (filled, error) {
 		started := time.Now()
-		transcript, trErr := s.Reads.Transcript(rc, id)
+		transcript, trErr := s.Reads.Words(rc, id)
 		if trErr != nil {
 			return filled{}, fmt.Errorf("read the transcript: %w", trErr)
 		}

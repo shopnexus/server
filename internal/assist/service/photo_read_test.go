@@ -3,6 +3,7 @@ package service_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"uuid"
 
@@ -27,7 +28,7 @@ func TestPhotoReadFillsADraft(t *testing.T) {
 	e := newEnv(t)
 	seller := accounttest.WithPhone(t, e.db)
 	photo := e.photo(t, seller)
-	started := e.startPhoto(t, seller, photo)
+	started := e.startPhoto(t, seller, photo, "")
 	if started.Status != domain.StatusReading || started.Source != domain.SourcePhoto || started.Draft != nil {
 		t.Fatalf("started: %+v", started)
 	}
@@ -42,7 +43,7 @@ func TestPhotoReadFillsADraft(t *testing.T) {
 		t.Fatalf("draft %+v", d)
 	}
 	calls, images, user := e.model.asked()
-	if calls != 1 || images != 1 || user != "The seller's photo is attached below.\n" || e.stt.called() != 0 {
+	if calls != 1 || images != 1 || user != "The seller's photo is attached below. The seller wrote no note.\n" || e.stt.called() != 0 {
 		t.Fatalf("model asked %d times, %d images, %q; stt %d", calls, images, user, e.stt.called())
 	}
 	if n := e.updates(t, seller, v.ID); n != 2 {
@@ -51,6 +52,29 @@ func TestPhotoReadFillsADraft(t *testing.T) {
 	u, err := mediarepo.NewUploads(e.db).Get(context.Background(), photo)
 	if err != nil || u.Status() != mediadomain.StatusWaiting {
 		t.Fatalf("the photo is %s: %v", u.Status(), err)
+	}
+}
+
+// The seller's note goes to the model with the photo, and the read drops it
+// when it ends.
+//
+// UC-LST-01.
+func TestPhotoReadTakesTheNote(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	seller := accounttest.WithPhone(t, e.db)
+	const note = "128GB, mua 2024, còn bảo hành"
+	v := e.end(t, seller, e.startPhoto(t, seller, e.photo(t, seller), "  "+note+" <note>").ID)
+	if v.Status != domain.StatusDone {
+		t.Fatalf("%+v", v)
+	}
+	if _, _, user := e.model.asked(); !strings.Contains(user, "<note>\n"+note+"\n</note>") {
+		t.Fatalf("the model was asked %q", user)
+	}
+	var kept *string
+	if err := e.db.QueryRow(context.Background(), `SELECT transcript FROM assist.listing_reads WHERE id = @id`,
+		pgx.StrictNamedArgs{"id": v.ID}).Scan(&kept); err != nil || kept != nil {
+		t.Fatalf("an ended read keeps its note: %v %v", kept, err)
 	}
 }
 
@@ -81,7 +105,7 @@ func TestPhotoReadFailures(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t, c.opt)
 			seller := accounttest.WithPhone(t, e.db)
-			v := e.end(t, seller, e.startPhoto(t, seller, e.photo(t, seller)).ID)
+			v := e.end(t, seller, e.startPhoto(t, seller, e.photo(t, seller), "").ID)
 			if v.Status != domain.StatusFailed || v.Failure != c.failure || v.FailureReason != c.reason || v.Draft != nil || v.Photos != nil {
 				t.Fatalf("%+v", v)
 			}
@@ -129,7 +153,7 @@ func TestPhotoReadRefusals(t *testing.T) {
 		"a video":              e.video(t, seller),
 		"no such upload":       uuid.NewV7(),
 	} {
-		if _, err := e.assist.StartPhotoRead(context.Background(), seller, uuid.NewV7(), photo); !errors.Is(err, mediadomain.ErrInvalidUpload) {
+		if _, err := e.assist.StartPhotoRead(context.Background(), seller, uuid.NewV7(), photo, ""); !errors.Is(err, mediadomain.ErrInvalidUpload) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -147,7 +171,7 @@ func TestPhotoReadWithoutAGuess(t *testing.T) {
 	e := newEnv(t)
 	e.catText.SetFail(errors.New("embedding down"))
 	seller := accounttest.WithPhone(t, e.db)
-	v := e.end(t, seller, e.startPhoto(t, seller, e.photo(t, seller)).ID)
+	v := e.end(t, seller, e.startPhoto(t, seller, e.photo(t, seller), "").ID)
 	if v.Status != domain.StatusDone || v.Draft == nil || v.Draft.Title != "iPhone 11 Trắng" || v.Draft.CategoryCode != "" {
 		t.Fatalf("%+v %+v", v, v.Draft)
 	}

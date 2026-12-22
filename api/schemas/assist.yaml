@@ -1,12 +1,15 @@
 ListingReadRequest:
   type: object
   additionalProperties: false
-  description: What to read, exactly one of video and photo, with transcript only beside video.
+  description: |
+    What to read, exactly one of video and photo, with transcript only
+    beside video and note only beside photo.
   oneOf:
     - required: [video]
     - required: [photo]
   dependentRequired:
     transcript: [video]
+    note: [photo]
   properties:
     video:
       type: string
@@ -25,6 +28,14 @@ ListingReadRequest:
       description: |
         A photo upload of the caller's, uploaded and not yet in a listing:
         the cover. The read does not take it; post it in the listing.
+    note:
+      type: string
+      maxLength: 500
+      description: |
+        What the seller typed about the item before the read, taken as their
+        words: what the photo cannot show, such as capacity, age or what
+        comes with it. Blank or absent, the read has the photo alone. Never
+        stored past the read, logged or returned.
 ListingRead:
   type: object
   additionalProperties: false

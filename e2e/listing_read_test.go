@@ -182,6 +182,10 @@ func TestCreateListingReadRefusals(t *testing.T) {
 	check(t, "a long transcript", call(t, "POST", "/v1/listing-reads",
 		map[string]any{"video": uploadVideo(t, me.AccessToken, "a video"), "transcript": strings.Repeat("a", 1001)},
 		bearer(me.AccessToken), newKey()), 400, "invalid_request")
+	check(t, "a note beside a video", call(t, "POST", "/v1/listing-reads",
+		map[string]any{"video": uuid.NewV7().String(), "note": "128GB"}, bearer(me.AccessToken), newKey()), 400, "invalid_request")
+	check(t, "a long note", call(t, "POST", "/v1/listing-reads",
+		map[string]any{"photo": uuid.NewV7().String(), "note": strings.Repeat("a", 501)}, bearer(me.AccessToken), newKey()), 400, "invalid_request")
 	check(t, "two sources", call(t, "POST", "/v1/listing-reads",
 		map[string]any{"video": uuid.NewV7().String(), "photo": uuid.NewV7().String()}, bearer(me.AccessToken), newKey()), 400, "invalid_request")
 	check(t, "a photo", post(me.AccessToken, upload(t, me.AccessToken, photoWithGPS(t)), newKey()), 422, "invalid_upload")
@@ -293,6 +297,25 @@ func TestPhotoReadToListing(t *testing.T) {
 	l := expect[listing](t, call(t, "POST", "/v1/listings", body, bearer(seller.AccessToken), newKey()), http.StatusCreated)
 	if l = settled(t, seller.AccessToken, l.ID); l.Status != "active" || len(l.Photos) != 1 {
 		t.Fatalf("listing %+v", l)
+	}
+}
+
+// A photo read with the seller's note fills its draft and leaves no note
+// behind.
+func TestPhotoReadWithANote(t *testing.T) {
+	t.Parallel()
+	seller, _ := newAccount(t)
+	photo := upload(t, seller.AccessToken, frameJPEG(1))
+	r := readEnd(t, seller.AccessToken, startRead(t, seller.AccessToken,
+		map[string]any{"photo": photo, "note": "Mua năm 2024, đi ít, kèm khóa xe."}).ID)
+	if r.Status != "done" || r.Draft == nil {
+		t.Fatalf("%+v", r)
+	}
+	var left int
+	if err := db.QueryRow(context.Background(), `SELECT count(*) FILTER (WHERE transcript IS NOT NULL) +
+       (SELECT count(*) FROM assist.listing_read_transcripts WHERE account_id = @a) FROM assist.listing_reads WHERE account_id = @a`,
+		pgx.StrictNamedArgs{"a": seller.Account.ID}).Scan(&left); err != nil || left != 0 {
+		t.Fatalf("%d notes left: %v", left, err)
 	}
 }
 

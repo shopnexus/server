@@ -9,7 +9,7 @@ listingReads:
       Starts reading what the body names: a video the caller uploaded with
       POST /v1/uploads, or one photo upload of the caller's.
       A video may carry the phone's transcript; then the server runs no
-      speech recognition.
+      speech recognition. A photo may carry the seller's note.
       The answer comes at once with status reading. Each step that finishes
       adds its fields and sends a listing_read update on /v1/ws; the app
       then reads the read with GET. Checks, in order: account_suspended,

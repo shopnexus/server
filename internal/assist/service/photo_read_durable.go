@@ -95,7 +95,12 @@ func (s PhotoRead) Run(ctx restate.Context, id uuid.UUID) error {
 		if imgErr != nil {
 			return filledPhoto{}, fmt.Errorf("read photo: %w", imgErr)
 		}
-		rep, modelErr := s.writeReply(rc, id, llm.Request{System: photoSystemPrompt, User: photoUserPrompt, Images: [][]byte{img}}, mediaTries,
+		// The note stays inside the step, so it never enters the journal.
+		note, noteErr := s.Reads.Words(rc, id)
+		if noteErr != nil {
+			return filledPhoto{}, fmt.Errorf("read the note: %w", noteErr)
+		}
+		rep, modelErr := s.writeReply(rc, id, llm.Request{System: photoSystemPrompt, User: photoUserPrompt(note), Images: [][]byte{img}}, mediaTries,
 			func(so string) domain.Text { return domain.PartialText(so, domain.MaxPhotoDescription) })
 		if refusedModel(modelErr) {
 			s.Log.WarnContext(rc, "the model refused the photo read", "read", id, "err", modelErr)
@@ -108,10 +113,10 @@ func (s PhotoRead) Run(ctx restate.Context, id uuid.UUID) error {
 		if cleanErr == nil {
 			d.CategoryCode = s.guessCategory(rc, id, d.Title, d.Description)
 		}
-		// One line per answer, with no word of the draft's: no title or
-		// description.
+		// One line per answer, with no word of the seller's or the draft's:
+		// no note, title or description.
 		s.Log.InfoContext(rc, "photo read filled", "read", id, "prompt_version", PhotoPromptVersion,
-			"is_item", cleanErr == nil, "category", d.CategoryCode,
+			"is_item", cleanErr == nil, "category", d.CategoryCode, "note_chars", utf8.RuneCountInString(note),
 			"description_chars", utf8.RuneCountInString(d.Description), "ms", time.Since(started).Milliseconds())
 		if noItem, ok := errors.AsType[domain.NoItemError](cleanErr); ok {
 			return filledPhoto{Failure: domain.FailNoItem, Reason: noItem.Reason}, nil

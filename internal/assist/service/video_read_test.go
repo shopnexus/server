@@ -535,7 +535,7 @@ func waitingTranscripts(t *testing.T, e env, account uuid.UUID) int {
 
 // A retry's transcript, and the transcript of a refused start, do not wait
 // for a read that never takes them.
-func TestNoTranscriptWaitsAfterTheStart(t *testing.T) {
+func TestNoWordsWaitsAfterTheStart(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()

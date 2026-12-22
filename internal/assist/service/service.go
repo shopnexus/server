@@ -33,10 +33,11 @@ type Service interface {
 	// UC-LST-01
 	StartVideoRead(ctx context.Context, account, key, video uuid.UUID, transcript string) (ListingReadView, error)
 	// StartPhotoRead starts a read of the photo, once per account and key,
-	// and returns the read as it is then.
+	// and returns the read as it is then. note is what the seller typed
+	// about the item; blank is none.
 	//
 	// UC-LST-01
-	StartPhotoRead(ctx context.Context, account, key, photo uuid.UUID) (ListingReadView, error)
+	StartPhotoRead(ctx context.Context, account, key, photo uuid.UUID, note string) (ListingReadView, error)
 	// GetRead returns one of account's reads of any source. Another
 	// account's, an unknown one and one past its expiry are
 	// domain.ErrNotFound.

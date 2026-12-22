@@ -350,10 +350,10 @@ func (e env) photo(t *testing.T, owner uuid.UUID) uuid.UUID {
 	return mediatest.Upload(t, e.media, owner, "image/jpeg", mediatest.JPEG(t, 96, 64))
 }
 
-// startPhoto starts a read of photo as owner.
-func (e env) startPhoto(t *testing.T, owner, photo uuid.UUID) service.ListingReadView {
+// startPhoto starts a read of photo as owner, with the seller's note.
+func (e env) startPhoto(t *testing.T, owner, photo uuid.UUID, note string) service.ListingReadView {
 	t.Helper()
-	v, err := e.assist.StartPhotoRead(context.Background(), owner, uuid.NewV7(), photo)
+	v, err := e.assist.StartPhotoRead(context.Background(), owner, uuid.NewV7(), photo, note)
 	if err != nil {
 		t.Fatal(err)
 	}

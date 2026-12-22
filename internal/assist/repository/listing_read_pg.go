@@ -21,14 +21,14 @@ type pgListingReads struct{ db *pgxpool.Pool }
 
 func NewListingReads(db *pgxpool.Pool) ListingReads { return pgListingReads{db} }
 
-// insertRead takes in the transcript waiting under the read's account and
-// request key, for a video read only.
+// insertRead takes in the seller's words waiting under the read's account
+// and request key. The columns keep their first name, transcript.
 const insertRead = `
 INSERT INTO assist.listing_reads (id, account_id, source, media_id, transcript,
     status, failure, failure_reason, photos, draft, created_at, expires_at, write_id, request_key)
 VALUES (@id, @account_id, @source, @media_id,
     (SELECT text FROM assist.listing_read_transcripts
-     WHERE account_id = @account_id AND request_key = @transcript_key AND @source::text = 'video'),
+     WHERE account_id = @account_id AND request_key = @words_key),
     @status, NULLIF(@failure, ''), NULLIF(@failure_reason, ''), @photos, @draft, @created_at,
     @expires_at, @write_id, @request_key)`
 
@@ -73,14 +73,14 @@ func (s pgListingReads) Insert(ctx context.Context, r domain.ListingRead, key uu
 	if err != nil {
 		return uuid.Nil(), err
 	}
-	a["request_key"], a["transcript_key"] = nil, key.String()
+	a["request_key"], a["words_key"] = nil, key.String()
 	if key != uuid.Nil() {
 		a["request_key"] = key
 	}
 	// Stale waits go outside the transaction, so a refused insert prunes them too.
 	if _, err = s.db.Exec(ctx, `DELETE FROM assist.listing_read_transcripts WHERE created_at < @stale`,
-		pgx.StrictNamedArgs{"stale": st.CreatedAt.Add(-domain.TranscriptWait)}); err != nil {
-		return uuid.Nil(), fmt.Errorf("delete stale transcripts: %w", err)
+		pgx.StrictNamedArgs{"stale": st.CreatedAt.Add(-domain.WordsWait)}); err != nil {
+		return uuid.Nil(), fmt.Errorf("delete stale words: %w", err)
 	}
 	id := st.ID
 	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
@@ -212,32 +212,32 @@ FROM assist.listing_reads WHERE id = @id`, pgx.StrictNamedArgs{"id": id}).
 	return domain.RestoreListingRead(st), nil
 }
 
-func (s pgListingReads) Transcript(ctx context.Context, id uuid.UUID) (string, error) {
+func (s pgListingReads) Words(ctx context.Context, id uuid.UUID) (string, error) {
 	var text string
 	err := s.db.QueryRow(ctx, `SELECT coalesce(transcript, '') FROM assist.listing_reads WHERE id = @id`, pgx.StrictNamedArgs{"id": id}).Scan(&text)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", domain.ErrNotFound
 	}
 	if err != nil {
-		return "", fmt.Errorf("select transcript: %w", err)
+		return "", fmt.Errorf("select words: %w", err)
 	}
 	return text, nil
 }
 
-func (s pgListingReads) PutTranscript(ctx context.Context, account uuid.UUID, requestKey, text string, at time.Time) error {
+func (s pgListingReads) PutWords(ctx context.Context, account uuid.UUID, requestKey, text string, at time.Time) error {
 	if _, err := s.db.Exec(ctx, `INSERT INTO assist.listing_read_transcripts (account_id, request_key, text, created_at)
 VALUES (@account, @key, @text, @at)
 ON CONFLICT (account_id, request_key) DO UPDATE SET text = excluded.text, created_at = excluded.created_at`,
 		pgx.StrictNamedArgs{"account": account, "key": requestKey, "text": text, "at": at}); err != nil {
-		return fmt.Errorf("keep transcript: %w", err)
+		return fmt.Errorf("keep words: %w", err)
 	}
 	return nil
 }
 
-func (s pgListingReads) DeleteTranscript(ctx context.Context, account uuid.UUID, requestKey string) error {
+func (s pgListingReads) DeleteWords(ctx context.Context, account uuid.UUID, requestKey string) error {
 	if _, err := s.db.Exec(ctx, `DELETE FROM assist.listing_read_transcripts WHERE account_id = @account AND request_key = @key`,
 		pgx.StrictNamedArgs{"account": account, "key": requestKey}); err != nil {
-		return fmt.Errorf("delete waiting transcript: %w", err)
+		return fmt.Errorf("delete waiting words: %w", err)
 	}
 	return nil
 }

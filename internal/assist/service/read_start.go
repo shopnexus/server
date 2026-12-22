@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 	"uuid"
 
@@ -132,4 +133,31 @@ func (a *Assist) readOfKey(ctx context.Context, account, key uuid.UUID) (Listing
 	}
 	v, err := a.GetRead(ctx, account, id)
 	return v, err == nil, err
+}
+
+// startWithWords is the body of StartVideoRead and StartPhotoRead: a key
+// the account started a read with already answers that read; otherwise it
+// keeps the seller's words under the account and the key outside Restate,
+// so they never enter a journal, runs start with in, then reads the read it
+// started. Blank words keep nothing.
+func startWithWords[I any](ctx context.Context, a *Assist, start restatex.Caller[I, StartResult], account, key uuid.UUID, words string, in I) (ListingReadView, error) {
+	if v, ok, err := a.readOfKey(ctx, account, key); ok || err != nil {
+		return v, err
+	}
+	if w := strings.TrimSpace(words); w != "" {
+		if err := a.d.Reads.PutWords(ctx, account, key.String(), w, a.d.Now()); err != nil {
+			return ListingReadView{}, fmt.Errorf("keep the seller's words: %w", err)
+		}
+	}
+	res, err := start.Call(ctx, in)
+	// The insert took the words in, or nothing will: a retry answered with
+	// the first read, or a refused start. A transient failure that loses
+	// them leaves the read without them.
+	if delErr := a.d.Reads.DeleteWords(ctx, account, key.String()); delErr != nil {
+		return ListingReadView{}, errors.Join(err, fmt.Errorf("drop the waiting words: %w", delErr))
+	}
+	if err != nil {
+		return ListingReadView{}, err
+	}
+	return a.GetRead(ctx, account, res.ReadID)
 }
