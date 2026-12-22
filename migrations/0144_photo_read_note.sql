@@ -9,6 +9,9 @@ BEGIN
     EXECUTE format('ALTER TABLE assist.listing_reads DROP CONSTRAINT %I', c);
 END $$;
 
-ALTER TABLE assist.listing_reads ADD CONSTRAINT listing_reads_words_check
-    CHECK (transcript IS NULL OR (source IN ('video', 'photo') AND status = 'reading')) NOT VALID;
+ALTER TABLE assist.listing_reads ADD CONSTRAINT listing_reads_words_check CHECK (
+    transcript IS NULL OR (source IN ('video', 'photo') AND status = 'reading')
+) NOT VALID;
+-- Small table: rows live 24 hours.
+-- squawk-ignore constraint-missing-not-valid
 ALTER TABLE assist.listing_reads VALIDATE CONSTRAINT listing_reads_words_check;
