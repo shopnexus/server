@@ -91,6 +91,29 @@ func TestReadListsTheSpecKeys(t *testing.T) {
 	}
 }
 
+// The speech is heard while the frames are cut.
+func TestReadHearsWhileCutting(t *testing.T) {
+	t.Parallel()
+	early := make(chan bool, 1)
+	e := newEnv(t, func(x *env) {
+		stt := x.stt
+		x.cut.onCall = func() {
+			for range 100 {
+				if stt.called() > 0 {
+					early <- true
+					return
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+			early <- false
+		}
+	})
+	seller := accounttest.WithPhone(t, e.db)
+	if v := e.end(t, seller, e.start(t, seller).ID); v.Status != domain.StatusDone || !<-early {
+		t.Fatalf("speech to text waited for the frames: %+v", v)
+	}
+}
+
 // Speech to text that keeps failing fails the read, and the model is not
 // asked.
 func TestReadSpeechToTextDown(t *testing.T) {

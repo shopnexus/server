@@ -167,7 +167,7 @@ func (s VideoRead) Run(ctx restate.Context, id uuid.UUID) error {
 	// The speech is heard while the frames are cut: both only need the video.
 	hearing := restate.RunAsync(ctx, func(rc restate.RunContext) (string, error) { return s.hear(rc, id, r.Media()) },
 		restate.WithMaxRetryDuration(deadline.Sub(at)), restate.WithMaxRetryAttempts(modelAttempts))
-	cut, err := restate.Run(ctx, func(rc restate.RunContext) (cutFrames, error) {
+	cutting := restate.RunAsync(ctx, func(rc restate.RunContext) (cutFrames, error) {
 		key, keyErr := s.Media.VideoKey(rc, r.Media())
 		if errors.Is(keyErr, objectstore.ErrNotFound) {
 			return cutFrames{Failure: domain.FailUnreadable}, nil
@@ -210,6 +210,11 @@ func (s VideoRead) Run(ctx restate.Context, id uuid.UUID) error {
 		}
 		return out, nil
 	}, restate.WithMaxRetryDuration(deadline.Sub(at)), restate.WithMaxRetryAttempts(modelAttempts))
+	// Restate runs a step only once something waits for it: this starts both.
+	if _, err = restate.WaitFirst(ctx, hearing, cutting); err != nil {
+		return fmt.Errorf("wait for the frames or the speech: %w", err)
+	}
+	cut, err := cutting.Result()
 	if err != nil {
 		return run.fail(at, domain.FailUnavailable, "")
 	}
