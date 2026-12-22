@@ -185,6 +185,10 @@ func TestSaveDropsTheTranscriptAtTheEnd(t *testing.T) {
 	if err := reads.Save(ctx, &r, uuid.NewV7()); err != nil {
 		t.Fatal(err)
 	}
+	// Words heard after the read ended are not kept.
+	if err := reads.SetWords(ctx, r.ID(), "một triệu hai"); err != nil {
+		t.Fatal(err)
+	}
 	if s := transcriptOf(t, db, r.ID()); s != nil {
 		t.Fatalf("an ended read holds %q", *s)
 	}

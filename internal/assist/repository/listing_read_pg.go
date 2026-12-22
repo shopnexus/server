@@ -224,6 +224,14 @@ func (s pgListingReads) Words(ctx context.Context, id uuid.UUID) (string, error)
 	return text, nil
 }
 
+func (s pgListingReads) SetWords(ctx context.Context, id uuid.UUID, text string) error {
+	if _, err := s.db.Exec(ctx, `UPDATE assist.listing_reads SET transcript = @text WHERE id = @id AND status = 'reading'`,
+		pgx.StrictNamedArgs{"id": id, "text": text}); err != nil {
+		return fmt.Errorf("set words: %w", err)
+	}
+	return nil
+}
+
 func (s pgListingReads) PutWords(ctx context.Context, account uuid.UUID, requestKey, text string, at time.Time) error {
 	if _, err := s.db.Exec(ctx, `INSERT INTO assist.listing_read_transcripts (account_id, request_key, text, created_at)
 VALUES (@account, @key, @text, @at)

@@ -1,7 +1,6 @@
 package service
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"time"
@@ -101,8 +100,8 @@ func (s PhotoRead) Run(ctx restate.Context, id uuid.UUID) error {
 		if noteErr != nil {
 			return filledPhoto{}, fmt.Errorf("read the note: %w", noteErr)
 		}
-		rep, modelErr := s.writeReply(rc, id, llm.Request{System: photoSystemPrompt, User: photoUserPrompt(note), Images: [][]byte{img}, Schema: domain.ReplySchema}, mediaTries,
-			func(so string) domain.Text { return domain.PartialText(so, domain.MaxPhotoDescription) })
+		w, modelErr := s.writeListing(rc, id, llm.Request{System: photoSystemPrompt, User: photoUserPrompt(note), Images: [][]byte{img}},
+			domain.PhotoReplySchema, func(so string) domain.Text { return domain.PartialText(so, domain.MaxPhotoDescription) })
 		if refusedModel(modelErr) {
 			s.Log.WarnContext(rc, "the model refused the photo read", "read", id, "err", modelErr)
 			return filledPhoto{Failure: domain.FailUnavailable, Reason: modelReason(modelErr)}, nil
@@ -110,12 +109,9 @@ func (s PhotoRead) Run(ctx restate.Context, id uuid.UUID) error {
 		if modelErr != nil {
 			return filledPhoto{}, modelErr
 		}
-		d, cleanErr := domain.PhotoDraft(rep, r.Media())
+		d, cleanErr := domain.PhotoDraft(w.Reply, r.Media())
 		if cleanErr == nil {
-			guessCtx, cancel := context.WithTimeout(rc, guessWait)
-			d.CategoryCode = s.guessCategory(guessCtx, id, d.Title, d.Description)
-			cancel()
-			d.Specs = s.fillSpecs(rc, id, d)
+			d.CategoryCode, d.Specs = w.Category, w.Specs
 		}
 		// One line per answer, with no word of the seller's or the draft's:
 		// no note, title or description.

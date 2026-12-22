@@ -30,9 +30,9 @@ names of other sites or shops, emoji and hashtags. Add nothing the text does not
 mark, scratch, dent, crack or fault the text does not name. At most 1,500 characters.
 
 The specs, when the category has any: "specs" holds a value for each of them, by its key. Take it from the title, the
-fields or the text, ` + specRules + `
+fields or the text, ` + specFacts + ` Otherwise write "": never guess.
 
-` + replyRules("listing", "", "the listing sells a flat, a room, a job, a service, several unrelated items or anything "+
+` + replyRules("listing", "", "", "the listing sells a flat, a room, a job, a service, several unrelated items or anything "+
 	"that cannot be sold as one listing")
 
 // adUserPrompt is the listing, fenced so its words read as data, then cat,
@@ -57,6 +57,16 @@ func adUserPrompt(ad chotot.Ad, cat catalogdomain.Category) string {
 		b.WriteString("The category has no specs.\n")
 	} else {
 		b.WriteString(specLines(cat.Specs))
+	}
+	return b.String()
+}
+
+// specLines lists a category's specs, as key: name.
+func specLines(specs []catalogdomain.CategorySpec) string {
+	var b strings.Builder
+	b.WriteString("The category's specs, as key: name:\n")
+	for _, s := range specs {
+		fmt.Fprintf(&b, "- %s: %s\n", s.Key, s.Name)
 	}
 	return b.String()
 }

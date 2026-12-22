@@ -26,13 +26,52 @@ type Reply struct {
 	Reason      string                  `json:"reason"`
 }
 
+// ListingReply is a photo's or a video's reply: Reply with the specs the
+// model read, of any category.
+type ListingReply struct {
+	Reply
+
+	Specs []ReadSpec `json:"specs"`
+}
+
+// ReadSpec is a spec's value by its key.
+type ReadSpec struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
+}
+
+// SpecsByKey are the reply's spec values; a key given twice keeps its last.
+func (r ListingReply) SpecsByKey() map[string]string {
+	out := make(map[string]string, len(r.Specs))
+	for _, s := range r.Specs {
+		out[s.Key] = s.Value
+	}
+	return out
+}
+
 // ReplySchema is Reply's JSON schema. The fields are in the order the model
 // writes them, so it names the subject before it decides.
 var ReplySchema = replySchema("", "")
 
-// VideoReplySchema is ReplySchema with "said" before the title: the facts
-// the seller spoke, which the description is written from. Reply drops it.
-var VideoReplySchema = replySchema(`"said":{"type":"string"},`, "")
+// PhotoReplySchema is ReplySchema with specs, each by one of keys.
+func PhotoReplySchema(keys []string) json.RawMessage { return replySchema("", listSchema(keys)) }
+
+// VideoReplySchema is PhotoReplySchema with "said" before the title: the
+// facts the seller spoke, which the description is written from. Reply
+// drops it.
+func VideoReplySchema(keys []string) json.RawMessage {
+	return replySchema(`"said":{"type":"string"},`, listSchema(keys))
+}
+
+// listSchema is a list of specs, each by one of keys.
+func listSchema(keys []string) string {
+	quoted := make([]string, len(keys))
+	for i, k := range keys {
+		quoted[i] = jsonString(k)
+	}
+	return `{"type":"array","items":{"type":"object","additionalProperties":false,"required":["key","value"],` +
+		`"properties":{"key":{"type":"string","enum":[` + strings.Join(quoted, ",") + `]},"value":{"type":"string"}}}}`
+}
 
 // replySchema is Reply's JSON schema with said, a property, before the title
 // and specs, a property's schema, after the description; "" leaves each out.
@@ -56,8 +95,8 @@ const ReplySchemaName = "listing_read"
 
 // ParseReply reads the model's whole answer. Text or a code fence around
 // the object is dropped.
-func ParseReply(raw string) (Reply, error) {
-	var r Reply
+func ParseReply(raw string) (ListingReply, error) {
+	var r ListingReply
 	err := parseObject(raw, &r)
 	return r, err
 }
@@ -116,6 +155,21 @@ func PartialText(raw string, maxDescription int) Text {
 		description = ""
 	}
 	return cleanText(title, description, maxDescription)
+}
+
+// WrittenTitle is the subject and title of an answer that found an item,
+// once the model has written past them.
+func WrittenTitle(raw string) (subject, title string, ok bool) {
+	v := scanPartial(raw)
+	if found, is := v["found"].(bool); !is || !found {
+		return "", "", false
+	}
+	if _, past := v["description"]; !past {
+		return "", "", false
+	}
+	subject, hasSubject := v["subject"].(string)
+	title, hasTitle := v["title"].(string)
+	return subject, title, hasSubject && hasTitle && strings.TrimSpace(title) != ""
 }
 
 // textDraft is the draft of a whole reply: its title, description and

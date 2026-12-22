@@ -137,8 +137,8 @@ func (s VideoRead) Start(ctx restate.Context, in StartInput) (StartResult, error
 	return StartResult{ReadID: id}, nil
 }
 
-// Run is UC-LST-01, step 2: frames, then a fill step that streams the
-// model's text to the relay, saving after each. Every end consumes the
+// Run is UC-LST-01, step 2: the frames and the speech at once, then a fill
+// step that streams the model's text to the relay, saving after each. Every end consumes the
 // video; past the deadline the read fails with unavailable.
 func (s VideoRead) Run(ctx restate.Context, id uuid.UUID) error {
 	run, ok, err := s.loadRun(ctx, id)
@@ -164,6 +164,9 @@ func (s VideoRead) Run(ctx restate.Context, id uuid.UUID) error {
 	for i := range ids {
 		ids[i] = restatex.NewID(ctx, at)
 	}
+	// The speech is heard while the frames are cut: both only need the video.
+	hearing := restate.RunAsync(ctx, func(rc restate.RunContext) (string, error) { return s.hear(rc, id, r.Media()) },
+		restate.WithMaxRetryDuration(deadline.Sub(at)), restate.WithMaxRetryAttempts(modelAttempts))
 	cut, err := restate.Run(ctx, func(rc restate.RunContext) (cutFrames, error) {
 		key, keyErr := s.Media.VideoKey(rc, r.Media())
 		if errors.Is(keyErr, objectstore.ErrNotFound) {
@@ -223,42 +226,15 @@ func (s VideoRead) Run(ctx restate.Context, id uuid.UUID) error {
 	if at, done, err = run.tick(); done {
 		return err
 	}
+	from, err := hearing.Result()
+	if err != nil {
+		return run.fail(at, domain.FailUnavailable, "")
+	}
 	fill, err := restate.Run(ctx, func(rc restate.RunContext) (filled, error) {
 		started := time.Now()
 		transcript, trErr := s.Reads.Words(rc, id)
 		if trErr != nil {
 			return filled{}, fmt.Errorf("read the transcript: %w", trErr)
-		}
-		from := fromPhone
-		if transcript == "" {
-			from = fromServer
-			key, keyErr := s.Media.VideoKey(rc, r.Media())
-			if errors.Is(keyErr, objectstore.ErrNotFound) {
-				return filled{Failure: domain.FailUnreadable}, nil
-			}
-			if keyErr != nil {
-				return filled{}, fmt.Errorf("find video: %w", keyErr)
-			}
-			sttCtx, cancelSTT := context.WithTimeout(rc, s.CallTimeout)
-			heard, sttErr := s.AI.Transcribe(sttCtx, key)
-			cancelSTT()
-			switch {
-			case errors.Is(sttErr, aidomain.ErrUnreadable):
-				// No audio track: the read goes on without speech.
-			case errors.Is(sttErr, aidomain.ErrNotFound):
-				return filled{Failure: domain.FailUnreadable}, nil
-			case errors.Is(sttErr, aidomain.ErrTooLong), errors.Is(sttErr, aidomain.ErrRefused):
-				// The frames step read the video, so a refusal is ai's limit
-				// or a bad request: read without speech.
-				s.Log.WarnContext(rc, "speech to text refused; the read goes on without speech", "read", id, "err", sttErr)
-			case sttErr != nil:
-				return filled{}, fmt.Errorf("transcribe: %w", sttErr)
-			default:
-				transcript = heard
-			}
-			if strings.TrimSpace(transcript) == "" {
-				from = fromNone
-			}
 		}
 		images := make([][]byte, len(r.Photos()))
 		for i, f := range r.Photos() {
@@ -268,9 +244,9 @@ func (s VideoRead) Run(ctx restate.Context, id uuid.UUID) error {
 			}
 			images[i] = img
 		}
-		rep, modelErr := s.writeReply(rc, id, llm.Request{
-			System: systemPrompt, User: userPrompt(transcript, len(images), from), Images: images, Schema: domain.VideoReplySchema,
-		}, mediaTries, func(so string) domain.Text {
+		w, modelErr := s.writeListing(rc, id, llm.Request{
+			System: systemPrompt, User: userPrompt(transcript, len(images), from), Images: images,
+		}, domain.VideoReplySchema, func(so string) domain.Text {
 			t := domain.PartialText(so, catalogdomain.MaxDescription)
 			if from == fromNone {
 				t.Description = ""
@@ -287,14 +263,11 @@ func (s VideoRead) Run(ctx restate.Context, id uuid.UUID) error {
 		if from == fromNone {
 			// The description is the seller's words; the model sometimes
 			// describes the frames instead.
-			rep.Description = ""
+			w.Reply.Description = ""
 		}
-		d, cleanErr := domain.VideoDraft(rep, r.Photos(), cut.Sharpest)
+		d, cleanErr := domain.VideoDraft(w.Reply, r.Photos(), cut.Sharpest)
 		if cleanErr == nil {
-			guessCtx, cancelGuess := context.WithTimeout(rc, guessWait)
-			d.CategoryCode = s.guessCategory(guessCtx, id, d.Title, d.Description)
-			cancelGuess()
-			d.Specs = s.fillSpecs(rc, id, d)
+			d.CategoryCode, d.Specs = w.Category, w.Specs
 		}
 		// One line per answer, with no word of the seller's: no transcript,
 		// title or description.
@@ -320,6 +293,50 @@ func (s VideoRead) Run(ctx restate.Context, id uuid.UUID) error {
 		return fmt.Errorf("set draft: %w", err)
 	}
 	return run.finish(at)
+}
+
+// hear answers where the read's transcript is from. It hears the video
+// unless the phone did, and keeps the words on the read's row: the journal
+// never holds them. A video without a sound track, or one speech to text
+// refuses, reads on without speech.
+func (s VideoRead) hear(ctx context.Context, read, video uuid.UUID) (string, error) {
+	words, err := s.Reads.Words(ctx, read)
+	if errors.Is(err, domain.ErrNotFound) {
+		// The row went meanwhile; the frames' save ends the run.
+		return fromNone, nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("read the transcript: %w", err)
+	}
+	if words != "" {
+		return fromPhone, nil
+	}
+	key, err := s.Media.VideoKey(ctx, video)
+	if errors.Is(err, objectstore.ErrNotFound) {
+		return fromNone, nil // the frames step fails the read
+	}
+	if err != nil {
+		return "", fmt.Errorf("find video: %w", err)
+	}
+	callCtx, cancel := context.WithTimeout(ctx, s.CallTimeout)
+	defer cancel()
+	heard, err := s.AI.Transcribe(callCtx, key)
+	switch {
+	case errors.Is(err, aidomain.ErrUnreadable), errors.Is(err, aidomain.ErrNotFound):
+		return fromNone, nil
+	case errors.Is(err, aidomain.ErrTooLong), errors.Is(err, aidomain.ErrRefused):
+		s.Log.WarnContext(ctx, "speech to text refused; the read goes on without speech", "read", read, "err", err)
+		return fromNone, nil
+	case err != nil:
+		return "", fmt.Errorf("transcribe: %w", err)
+	}
+	if heard = strings.TrimSpace(heard); heard == "" {
+		return fromNone, nil
+	}
+	if err = s.Reads.SetWords(ctx, read, heard); err != nil {
+		return "", fmt.Errorf("keep the transcript: %w", err)
+	}
+	return fromServer, nil
 }
 
 // Expire deletes a read a day after it started. It consumes the video

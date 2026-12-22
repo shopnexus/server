@@ -96,18 +96,3 @@ func samplesOf(ss []catalogsvc.PriceSample) []domain.Sample {
 	}
 	return out
 }
-
-// guessWait is how long a read waits for its category: the seller is
-// watching and can pick it themselves.
-const guessWait = 5 * time.Second
-
-// guessCategory is the subcategory catalog reads title and description
-// as; "" when the guess fails, which leaves the seller to pick.
-func (d Deps) guessCategory(ctx context.Context, read uuid.UUID, title, description string) string {
-	code, err := d.Catalog.GuessCategory(ctx, title, description)
-	if err != nil {
-		d.Log.WarnContext(ctx, "the draft goes without a category", "read", read, "err", err)
-		return ""
-	}
-	return code
-}

@@ -42,6 +42,9 @@ type ListingReads interface {
 	// transcript or a photo's note; "" when there are none. An unknown id
 	// is domain.ErrNotFound.
 	Words(ctx context.Context, id uuid.UUID) (string, error)
+	// SetWords gives a read still reading the words the server heard in its
+	// video; a read that ended or is gone keeps none.
+	SetWords(ctx context.Context, id uuid.UUID, text string) error
 	// PutWords keeps text for the read account starts under requestKey,
 	// until Insert takes it in or domain.WordsWait passes.
 	// A second put under the same key replaces the first.

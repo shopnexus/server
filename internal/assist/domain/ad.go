@@ -53,40 +53,34 @@ func AdReplySchema(specs []catalogdomain.CategorySpec) json.RawMessage {
 	if len(specs) == 0 {
 		return ReplySchema
 	}
-	return replySchema("", string(SpecsSchema(specs)))
-}
-
-// SpecsSchema is the JSON schema of a category's specs: one string each,
-// named by its key and described by its name.
-func SpecsSchema(specs []catalogdomain.CategorySpec) json.RawMessage {
 	keys, props := make([]string, len(specs)), make([]string, len(specs))
 	for i, s := range specs {
 		keys[i] = jsonString(s.Key)
 		props[i] = keys[i] + `:{"type":"string","description":` + jsonString(s.Name) + `}`
 	}
-	return json.RawMessage(`{"type":"object","additionalProperties":false,"required":[` + strings.Join(keys, ",") +
-		`],"properties":{` + strings.Join(props, ",") + `}}`)
-}
-
-// ParseSpecs reads the model's whole answer in SpecsSchema.
-func ParseSpecs(raw string) (map[string]string, error) {
-	var v map[string]string
-	err := parseObject(raw, &v)
-	return v, err
+	return replySchema("", `{"type":"object","additionalProperties":false,"required":[`+strings.Join(keys, ",")+
+		`],"properties":{`+strings.Join(props, ",")+`}}`)
 }
 
 // SpecValues are the values the model gave the category's specs, in the
 // category's order, squeezed and cut to catalog's length; a key the category
-// lacks and an empty value are dropped.
+// lacks, an empty value and one that says it is not known are dropped.
 func SpecValues(values map[string]string, specs []catalogdomain.CategorySpec) []catalogdomain.Spec {
 	out := []catalogdomain.Spec{}
 	for _, s := range specs {
 		v := cut(strings.Join(strings.Fields(values[s.Key]), " "), catalogdomain.MaxSpecText)
-		if v != "" {
+		if v != "" && !saysUnknown(v) {
 			out = append(out, catalogdomain.Spec{Key: s.Key, Label: s.Name, Value: v})
 		}
 	}
 	return out
+}
+
+// saysUnknown reports a value such as "Không rõ", which the model sometimes
+// writes instead of leaving the spec out.
+func saysUnknown(v string) bool {
+	v = strings.ToLower(v)
+	return strings.HasPrefix(v, "không rõ") || strings.HasPrefix(v, "chưa rõ")
 }
 
 // jsonString is s as a JSON string; a string always encodes.

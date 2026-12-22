@@ -76,15 +76,30 @@ func TestReadFillsADraft(t *testing.T) {
 	}
 }
 
-// A model that fails on the specs leaves them to the seller; the draft is
-// still done.
-func TestReadWithoutSpecs(t *testing.T) {
+// The prompt lists every spec key with the kinds of item that have it, since
+// the category is guessed while the model writes.
+func TestReadListsTheSpecKeys(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t, func(e *env) { e.model.specs = "" })
+	e := newEnv(t)
+	seller := accounttest.WithPhone(t, e.db)
+	e.end(t, seller, e.start(t, seller).ID)
+	e.model.mu.Lock()
+	system := e.model.system
+	e.model.mu.Unlock()
+	if !strings.Contains(system, "- battery: Pin (iPhone)\n") || strings.Count(system, "- vehicle_model: ") != 1 {
+		t.Fatalf("%s", system)
+	}
+}
+
+// Speech to text that keeps failing fails the read, and the model is not
+// asked.
+func TestReadSpeechToTextDown(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, func(x *env) { x.stt.err = errors.New("speech to text is down") })
 	seller := accounttest.WithPhone(t, e.db)
 	v := e.end(t, seller, e.start(t, seller).ID)
-	if v.Status != domain.StatusDone || v.Draft.CategoryCode != "vehicles.bicycle" || v.Draft.Specs == nil || len(v.Draft.Specs) != 0 {
-		t.Fatalf("%+v", v)
+	if calls, _, _ := e.model.asked(); v.Status != domain.StatusFailed || v.Failure != domain.FailUnavailable || calls != 0 || e.stt.called() != 3 {
+		t.Fatalf("%+v, model %d, stt %d", v, calls, e.stt.called())
 	}
 }
 

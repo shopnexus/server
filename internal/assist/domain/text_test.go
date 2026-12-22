@@ -1,6 +1,7 @@
 package domain_test
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -22,13 +23,38 @@ func TestParseReply(t *testing.T) {
 		`{"subject":"xe đạp","found":true,"title":"Xe đạp","description":"Xe trắng.","reason":""}`,
 		"```json\n{\"subject\": \"xe đạp\", \"found\": true, \"title\": \"Xe đạp\", \"description\": \"Xe trắng.\"}\n```",
 	} {
-		if got, err := domain.ParseReply(raw); err != nil || got != want {
+		if got, err := domain.ParseReply(raw); err != nil || got.Reply != want {
 			t.Errorf("%q: %+v %v", raw, got, err)
 		}
 	}
 	for _, raw := range []string{"", "Xe đạp\nXe trắng.", `{"found": tru`} {
 		if _, err := domain.ParseReply(raw); !errors.Is(err, domain.ErrBadReply) {
 			t.Errorf("%q: %v", raw, err)
+		}
+	}
+}
+
+// The title is written once the model goes on to the description, and the
+// specs come by key.
+func TestWrittenTitle(t *testing.T) {
+	t.Parallel()
+	raw := `{"subject":"quạt","found":true,"title":"Quạt bàn","description":"Còn hộp.","specs":[{"key":"brand","value":"Senko"}],"reason":""}`
+	for i := range len(raw) + 1 {
+		subject, title, ok := domain.WrittenTitle(raw[:i])
+		if ok != (i > strings.Index(raw, `"description":`)+len(`"description":`)) || (ok && (subject != "quạt" || title != "Quạt bàn")) {
+			t.Fatalf("cut at %d: %q %q %v", i, subject, title, ok)
+		}
+	}
+	if _, _, ok := domain.WrittenTitle(strings.Replace(raw, "true", "false", 1)); ok {
+		t.Fatal("no item has a title")
+	}
+	rep, err := domain.ParseReply(raw)
+	if err != nil || rep.SpecsByKey()["brand"] != "Senko" {
+		t.Fatalf("%+v %v", rep, err)
+	}
+	for _, schema := range []json.RawMessage{domain.VideoReplySchema([]string{"brand"}), domain.PhotoReplySchema([]string{"brand"})} {
+		if !json.Valid(schema) {
+			t.Fatalf("%s", schema)
 		}
 	}
 }

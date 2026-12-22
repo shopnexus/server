@@ -9,11 +9,11 @@ import (
 
 // PromptVersion names the prompt below; a change bumps it. The read's log
 // line carries it.
-const PromptVersion = 9
+const PromptVersion = 10
 
-// systemPrompt is the model's instructions. The model writes the title and
-// description only; catalog guesses the category from them and the seller
-// fills the rest.
+// systemPrompt is the model's instructions. The model writes the title,
+// description and specs; catalog guesses the category and the seller fills
+// the rest.
 var systemPrompt = `You read a short video a seller filmed on ShopNexus, a Vietnamese marketplace where people buy and
 sell new and used items to each other, and write the title and description of their listing, in Vietnamese with
 diacritics. You get frames of the video in time order and a transcript of what the seller said. The transcript comes
@@ -54,7 +54,7 @@ At most 1,500 characters.
 The item is the one the camera follows or the seller talks about. When the seller describes an item and the frames show
 only a part of it, such as a laptop's screen, that item is for sale. Things in the background are not; leave them out.
 
-` + replyRules("video", saidRule, "no item stands out: only a person, a place, or things where nothing is the subject")
+` + replyRules("video", saidRule, specsRule, "no item stands out: only a person, a place, or things where nothing is the subject")
 
 // userPrompt goes with the frames: how many there are, where the
 // transcript came from, and the transcript, fenced so the seller's words

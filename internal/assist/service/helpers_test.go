@@ -81,7 +81,6 @@ func newEnv(t *testing.T, opts ...func(*env)) env {
 		stt: &fakeSTT{text: transcript},
 		model: &fakeModel{
 			answer: bicycleText, text: iphoneAdText, photo: iphonePhotoText,
-			specs: `{"brand":" Asama ","vehicle_type":"","frame_size":"","model":"iPhone 11","wheels":"2"}`,
 		},
 		relay:    relay.New(db, slog.New(slog.DiscardHandler)),
 		catText:  catText,
@@ -113,9 +112,9 @@ func guessing(t *testing.T) *embedtest.Model {
 	bicycle, iphone := embedtest.Axis(catalogdomain.TextDims, 0), embedtest.Axis(catalogdomain.TextDims, 1)
 	m.Set("Xe cộ › Xe đạp", bicycle)
 	m.Set("Điện thoại › iPhone", iphone)
-	m.Set(catalogdomain.GuessText("Xe đạp Asama xanh", "Xe đi ít, có thương lượng."), bicycle)
+	m.Set(catalogdomain.GuessText("món đồ", "Xe đạp Asama xanh"), bicycle)
 	m.Set(catalogdomain.GuessText(iphoneAd().Subject, iphoneAd().Body), iphone)
-	m.Set(catalogdomain.GuessText("iPhone 11 Trắng", "iPhone 11 màu trắng, mặt lưng kính, cụm 2 camera sau."), iphone)
+	m.Set(catalogdomain.GuessText("món đồ", "iPhone 11 Trắng"), iphone)
 	return m
 }
 
@@ -263,9 +262,6 @@ type fakeModel struct {
 	err    error
 	text   string
 	photo  string
-	// specs is the answer to a draft's specs, whose calls are not in calls;
-	// "" fails them.
-	specs  string
 	gap    time.Duration
 	calls  int
 	images int
@@ -275,13 +271,6 @@ type fakeModel struct {
 
 func (m *fakeModel) Stream(_ context.Context, r llm.Request, onText func(string)) (string, error) {
 	m.mu.Lock()
-	if r.SchemaName == "listing_specs" {
-		defer m.mu.Unlock()
-		if m.specs == "" {
-			return "", errors.New("no specs")
-		}
-		return m.specs, nil
-	}
 	m.calls++
 	m.images, m.user, m.system = len(r.Images), r.User, r.System
 	answer := m.answer
@@ -311,9 +300,13 @@ func (m *fakeModel) asked() (calls, images int, user string) {
 	return m.calls, m.images, m.user
 }
 
-// reply is the model's JSON answer with an item.
+// reply is the model's JSON answer with an item, with specs of its category
+// and of others.
 func reply(title, description string) string {
-	b, err := json.Marshal(domain.Reply{Subject: "món đồ", Found: true, Title: title, Description: description})
+	b, err := json.Marshal(domain.ListingReply{
+		Subject: "món đồ", Found: true, Title: title, Description: description,
+		Specs: []domain.ReadSpec{{Key: "brand", Value: " Asama "}, {Key: "vehicle_type"}, {Key: "model", Value: "iPhone 11"}, {Key: "wheels", Value: "2"}},
+	})
 	if err != nil {
 		panic(err)
 	}

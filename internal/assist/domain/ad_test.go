@@ -70,6 +70,9 @@ func TestAdSpecs(t *testing.T) {
 	if got := domain.SpecValues(map[string]string{"brand": long}, specs); len(got) != 1 || len(got[0].Value) != catalogdomain.MaxSpecText {
 		t.Fatalf("%+v", got)
 	}
+	if got := domain.SpecValues(map[string]string{"brand": "Không rõ"}, specs); len(got) != 0 {
+		t.Fatalf("an unknown value stays: %+v", got)
+	}
 	if got := domain.SpecValues(nil, specs); got == nil || len(got) != 0 {
 		t.Fatalf("no specs: %#v", got)
 	}
