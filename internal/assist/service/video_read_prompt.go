@@ -9,7 +9,7 @@ import (
 
 // PromptVersion names the prompt below; a change bumps it. The read's log
 // line carries it.
-const PromptVersion = 10
+const PromptVersion = 11
 
 // systemPrompt is the model's instructions. The model writes the title,
 // description and specs; catalog guesses the category and the seller fills
@@ -53,6 +53,9 @@ At most 1,500 characters.
 
 The item is the one the camera follows or the seller talks about. When the seller describes an item and the frames show
 only a part of it, such as a laptop's screen, that item is for sale. Things in the background are not; leave them out.
+The frames alone can show the item: when one item is their subject it is for sale and "found" is true, whatever the
+transcript is, a greeting, a test or talk about something else. Such talk only leaves "said" and the description empty;
+the title then comes from the frames.
 
 ` + replyRules("video", saidRule, specsRule, "no item stands out: only a person, a place, or things where nothing is the subject")
 

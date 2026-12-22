@@ -28,7 +28,7 @@ type written struct {
 }
 
 // writeListing asks the model for a read's reply, up to mediaTries times
-// while it finds no item, publishing its text as partial makes it. The model
+// while it finds no item or gives it no title, publishing its text as partial makes it. The model
 // fills specs without knowing the category; catalog guesses that from the
 // title while the model writes on, and only its specs are kept. schema is
 // the reply's for the spec keys.
@@ -56,6 +56,7 @@ func (d Deps) writeListing(ctx context.Context, read uuid.UUID, r llm.Request, s
 		}()
 	}
 	var rep domain.ListingReply
+	found := false
 	for range mediaTries {
 		raw, askErr := d.writeText(ctx, read, r, func(so string) domain.Text {
 			if !guessing {
@@ -71,12 +72,12 @@ func (d Deps) writeListing(ctx context.Context, read uuid.UUID, r llm.Request, s
 		if rep, err = domain.ParseReply(raw); err != nil {
 			return written{}, err
 		}
-		if rep.Found {
+		if found = rep.Found && strings.TrimSpace(rep.Title) != ""; found {
 			break
 		}
 	}
 	out := written{Reply: rep.Reply, Specs: []catalogdomain.Spec{}}
-	if !rep.Found || strings.TrimSpace(rep.Title) == "" {
+	if !found {
 		return out, nil
 	}
 	if !guessing {
