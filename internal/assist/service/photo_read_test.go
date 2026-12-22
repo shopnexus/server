@@ -39,7 +39,7 @@ func TestPhotoReadFillsADraft(t *testing.T) {
 	}
 	d := v.Draft
 	if d == nil || d.Title != "iPhone 11 Trắng" || d.CategoryCode != "phones.iphone" || d.Condition != catalogdomain.ConditionUsed ||
-		d.Price != nil || d.AllowOffers || len(d.Specs) != 0 || len(d.Photos) != 1 || d.Photos[0] != photo {
+		d.Price != nil || d.AllowOffers || len(d.Specs) != 1 || d.Specs[0].Key != "model" || d.Specs[0].Value != "iPhone 11" || len(d.Photos) != 1 || d.Photos[0] != photo {
 		t.Fatalf("draft %+v", d)
 	}
 	calls, images, user := e.model.asked()

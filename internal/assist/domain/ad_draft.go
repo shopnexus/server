@@ -17,7 +17,7 @@ func AdDraft(r AdReply, price int64, specs []catalogdomain.CategorySpec) (Draft,
 	}
 	var stripped bool
 	d.Description, stripped = StripPhones(d.Description)
-	d.Specs = AdSpecs(r.Specs, specs)
+	d.Specs = SpecValues(r.Specs, specs)
 	if price >= catalogdomain.MinPrice && price <= catalogdomain.MaxPrice {
 		d.Price = &price
 	}

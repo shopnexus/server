@@ -30,9 +30,7 @@ names of other sites or shops, emoji and hashtags. Add nothing the text does not
 mark, scratch, dent, crack or fault the text does not name. At most 1,500 characters.
 
 The specs, when the category has any: "specs" holds a value for each of them, by its key. Take it from the title, the
-fields or the text, short and in the listing's units, as in "Asus", "27 inch", "165Hz". The exact model the listing
-names counts as stating what every unit of that model has, such as an iPhone 11's brand, Apple. Otherwise write "":
-never guess.
+fields or the text, ` + specRules + `
 
 ` + replyRules("listing", "", "the listing sells a flat, a room, a job, a service, several unrelated items or anything "+
 	"that cannot be sold as one listing")
@@ -58,10 +56,7 @@ func adUserPrompt(ad chotot.Ad, cat catalogdomain.Category) string {
 	if len(cat.Specs) == 0 {
 		b.WriteString("The category has no specs.\n")
 	} else {
-		b.WriteString("The category's specs, as key: name:\n")
-	}
-	for _, s := range cat.Specs {
-		fmt.Fprintf(&b, "- %s: %s\n", s.Key, s.Name)
+		b.WriteString(specLines(cat.Specs))
 	}
 	return b.String()
 }

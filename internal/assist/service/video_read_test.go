@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -55,7 +56,7 @@ func TestReadFillsADraft(t *testing.T) {
 	}
 	d := v.Draft
 	if d == nil || d.Title != "Xe đạp Asama xanh" || d.CategoryCode != "vehicles.bicycle" ||
-		d.Condition != catalogdomain.ConditionUsed || d.Price != nil || d.AllowOffers || len(d.Specs) != 0 ||
+		d.Condition != catalogdomain.ConditionUsed || d.Price != nil || d.AllowOffers || !slices.Equal(d.Specs, []catalogdomain.Spec{{Key: "brand", Label: "Hãng", Value: "Asama"}}) ||
 		d.Description != "Xe đi ít, có thương lượng." || len(d.Photos) != 3 ||
 		d.Photos[0] != v.Photos[2].UploadID || d.Photos[1] != v.Photos[0].UploadID || d.Photos[2] != v.Photos[1].UploadID {
 		t.Fatalf("draft %+v", d)
@@ -72,6 +73,18 @@ func TestReadFillsADraft(t *testing.T) {
 	}
 	if s := e.videoOf(t, v.ID); s != mediadomain.StatusConsumed {
 		t.Fatalf("video %s", s)
+	}
+}
+
+// A model that fails on the specs leaves them to the seller; the draft is
+// still done.
+func TestReadWithoutSpecs(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, func(e *env) { e.model.specs = "" })
+	seller := accounttest.WithPhone(t, e.db)
+	v := e.end(t, seller, e.start(t, seller).ID)
+	if v.Status != domain.StatusDone || v.Draft.CategoryCode != "vehicles.bicycle" || v.Draft.Specs == nil || len(v.Draft.Specs) != 0 {
+		t.Fatalf("%+v", v)
 	}
 }
 

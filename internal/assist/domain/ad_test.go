@@ -63,14 +63,14 @@ func TestAdSpecs(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []catalogdomain.Spec{{Key: "brand", Label: "Hãng", Value: "Asus"}, {Key: "refresh_rate", Label: "Tần số quét", Value: "165Hz"}}
-	if got := domain.AdSpecs(rep.Specs, specs); !slices.Equal(got, want) {
+	if got := domain.SpecValues(rep.Specs, specs); !slices.Equal(got, want) {
 		t.Fatalf("%+v", got)
 	}
 	long := strings.Repeat("a", catalogdomain.MaxSpecText+5)
-	if got := domain.AdSpecs(map[string]string{"brand": long}, specs); len(got) != 1 || len(got[0].Value) != catalogdomain.MaxSpecText {
+	if got := domain.SpecValues(map[string]string{"brand": long}, specs); len(got) != 1 || len(got[0].Value) != catalogdomain.MaxSpecText {
 		t.Fatalf("%+v", got)
 	}
-	if got := domain.AdSpecs(nil, specs); got == nil || len(got) != 0 {
+	if got := domain.SpecValues(nil, specs); got == nil || len(got) != 0 {
 		t.Fatalf("no specs: %#v", got)
 	}
 }

@@ -4,14 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"time"
 	"unicode/utf8"
 	"uuid"
 
 	"github.com/shopnexus/server/internal/assist/domain"
 	catalogdomain "github.com/shopnexus/server/internal/catalog/domain"
-	"github.com/shopnexus/server/internal/platform/locale"
 	"github.com/shopnexus/server/internal/provider/chotot"
 	"github.com/shopnexus/server/internal/provider/llm"
 )
@@ -25,12 +23,9 @@ func (a *Assist) FillAd(ctx context.Context, ad chotot.Ad) (AdFill, error) {
 	// gets the category's specs to fill.
 	var cat catalogdomain.Category
 	if code := a.d.guessCategory(ctx, uuid.UUID{}, ad.Subject, ad.Body); code != "" {
-		cats, err := a.d.Catalog.Categories(ctx, locale.Vietnamese)
-		if err != nil {
-			return AdFill{}, fmt.Errorf("read the categories: %w", err)
-		}
-		if i := slices.IndexFunc(cats, func(c catalogdomain.Category) bool { return c.Code == code }); i >= 0 {
-			cat = cats[i]
+		var err error
+		if cat, err = a.d.category(ctx, code); err != nil {
+			return AdFill{}, err
 		}
 	}
 	modelCtx, cancel := context.WithTimeout(ctx, a.d.CallTimeout)

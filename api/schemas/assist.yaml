@@ -111,7 +111,8 @@ ReadDraft:
   description: |
     ListingInput's fields as the read filled them. The model writes only
     the title and the description; catalog guesses the category from them.
-    The seller adds the price, the category's specs and
+    A second model call fills the category's specs from that title and
+    description. The seller adds the price and
     commune_code (and gps when allowed), then posts it to POST /v1/listings.
   properties:
     title:
@@ -125,8 +126,10 @@ ReadDraft:
       description: Always used; the seller changes it.
     specs:
       type: array
-      maxItems: 0
-      description: Always empty; the seller fills the category's specs.
+      maxItems: 20
+      description: |
+        The category's specs the title and description state, each with its
+        key and Vietnamese name; the seller fills the rest.
       items:
         $ref: "catalog.yaml#/Spec"
     description:

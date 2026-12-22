@@ -77,9 +77,12 @@ func newEnv(t *testing.T, opts ...func(*env)) env {
 	e := env{
 		db: db, accounts: accounts, media: m, reads: repository.NewListingReads(db),
 		clock: restatetest.NewClock(time.Now()), ingress: in, prefix: p,
-		cut:      &fakeCutter{frames: 3, jpeg: mediatest.JPEG(t, 96, 64)},
-		stt:      &fakeSTT{text: transcript},
-		model:    &fakeModel{answer: bicycleText, text: iphoneAdText, photo: iphonePhotoText},
+		cut: &fakeCutter{frames: 3, jpeg: mediatest.JPEG(t, 96, 64)},
+		stt: &fakeSTT{text: transcript},
+		model: &fakeModel{
+			answer: bicycleText, text: iphoneAdText, photo: iphonePhotoText,
+			specs: `{"brand":" Asama ","vehicle_type":"","frame_size":"","model":"iPhone 11","wheels":"2"}`,
+		},
 		relay:    relay.New(db, slog.New(slog.DiscardHandler)),
 		catText:  catText,
 		watchers: &watchersOf{rows: []discoverysvc.Watcher{}},
@@ -260,6 +263,9 @@ type fakeModel struct {
 	err    error
 	text   string
 	photo  string
+	// specs is the answer to a draft's specs, whose calls are not in calls;
+	// "" fails them.
+	specs  string
 	gap    time.Duration
 	calls  int
 	images int
@@ -269,6 +275,13 @@ type fakeModel struct {
 
 func (m *fakeModel) Stream(_ context.Context, r llm.Request, onText func(string)) (string, error) {
 	m.mu.Lock()
+	if r.SchemaName == "listing_specs" {
+		defer m.mu.Unlock()
+		if m.specs == "" {
+			return "", errors.New("no specs")
+		}
+		return m.specs, nil
+	}
 	m.calls++
 	m.images, m.user, m.system = len(r.Images), r.User, r.System
 	answer := m.answer

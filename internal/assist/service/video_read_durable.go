@@ -294,12 +294,13 @@ func (s VideoRead) Run(ctx restate.Context, id uuid.UUID) error {
 			guessCtx, cancelGuess := context.WithTimeout(rc, guessWait)
 			d.CategoryCode = s.guessCategory(guessCtx, id, d.Title, d.Description)
 			cancelGuess()
+			d.Specs = s.fillSpecs(rc, id, d)
 		}
 		// One line per answer, with no word of the seller's: no transcript,
 		// title or description.
 		s.Log.InfoContext(rc, "video read filled", "read", id, "prompt_version", PromptVersion,
 			"frames", len(images), "transcript_chars", utf8.RuneCountInString(transcript), "transcript_from", from,
-			"is_item", cleanErr == nil, "category", d.CategoryCode, "kept", len(d.Photos),
+			"is_item", cleanErr == nil, "category", d.CategoryCode, "specs", len(d.Specs), "kept", len(d.Photos),
 			"description_chars", utf8.RuneCountInString(d.Description), "ms", time.Since(started).Milliseconds())
 		if noItem, ok := errors.AsType[domain.NoItemError](cleanErr); ok {
 			return filled{Failure: domain.FailNoItem, Reason: noItem.Reason}, nil

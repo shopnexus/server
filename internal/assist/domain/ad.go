@@ -53,19 +53,32 @@ func AdReplySchema(specs []catalogdomain.CategorySpec) json.RawMessage {
 	if len(specs) == 0 {
 		return ReplySchema
 	}
+	return replySchema("", string(SpecsSchema(specs)))
+}
+
+// SpecsSchema is the JSON schema of a category's specs: one string each,
+// named by its key and described by its name.
+func SpecsSchema(specs []catalogdomain.CategorySpec) json.RawMessage {
 	keys, props := make([]string, len(specs)), make([]string, len(specs))
 	for i, s := range specs {
 		keys[i] = jsonString(s.Key)
 		props[i] = keys[i] + `:{"type":"string","description":` + jsonString(s.Name) + `}`
 	}
-	return replySchema("", `{"type":"object","additionalProperties":false,"required":[`+strings.Join(keys, ",")+
-		`],"properties":{`+strings.Join(props, ",")+`}}`)
+	return json.RawMessage(`{"type":"object","additionalProperties":false,"required":[` + strings.Join(keys, ",") +
+		`],"properties":{` + strings.Join(props, ",") + `}}`)
 }
 
-// AdSpecs are the values the model gave the category's specs, in the
+// ParseSpecs reads the model's whole answer in SpecsSchema.
+func ParseSpecs(raw string) (map[string]string, error) {
+	var v map[string]string
+	err := parseObject(raw, &v)
+	return v, err
+}
+
+// SpecValues are the values the model gave the category's specs, in the
 // category's order, squeezed and cut to catalog's length; a key the category
 // lacks and an empty value are dropped.
-func AdSpecs(values map[string]string, specs []catalogdomain.CategorySpec) []catalogdomain.Spec {
+func SpecValues(values map[string]string, specs []catalogdomain.CategorySpec) []catalogdomain.Spec {
 	out := []catalogdomain.Spec{}
 	for _, s := range specs {
 		v := cut(strings.Join(strings.Fields(values[s.Key]), " "), catalogdomain.MaxSpecText)

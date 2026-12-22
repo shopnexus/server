@@ -115,11 +115,12 @@ func (s PhotoRead) Run(ctx restate.Context, id uuid.UUID) error {
 			guessCtx, cancel := context.WithTimeout(rc, guessWait)
 			d.CategoryCode = s.guessCategory(guessCtx, id, d.Title, d.Description)
 			cancel()
+			d.Specs = s.fillSpecs(rc, id, d)
 		}
 		// One line per answer, with no word of the seller's or the draft's:
 		// no note, title or description.
 		s.Log.InfoContext(rc, "photo read filled", "read", id, "prompt_version", PhotoPromptVersion,
-			"is_item", cleanErr == nil, "category", d.CategoryCode, "note_chars", utf8.RuneCountInString(note),
+			"is_item", cleanErr == nil, "category", d.CategoryCode, "specs", len(d.Specs), "note_chars", utf8.RuneCountInString(note),
 			"description_chars", utf8.RuneCountInString(d.Description), "ms", time.Since(started).Milliseconds())
 		if noItem, ok := errors.AsType[domain.NoItemError](cleanErr); ok {
 			return filledPhoto{Failure: domain.FailNoItem, Reason: noItem.Reason}, nil
