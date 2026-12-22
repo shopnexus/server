@@ -155,14 +155,23 @@ func TestHold(t *testing.T) {
 		}
 	}
 	processing := newListing(t)
-	conflict("hold processing", processing.Hold(now))
+	conflict("hold processing", processing.Hold(now, domain.HoldScam, ""))
 	conflict("lift unheld", processing.Lift(now))
 
 	l := published(t)
-	if err := l.Hold(now); err != nil || l.Status() != domain.StatusHidden || l.HeldAt() == nil || !l.HeldAt().Equal(now) {
+	for _, bad := range []struct {
+		reason domain.HoldReason
+		note   string
+	}{{"", ""}, {"rude", ""}, {domain.HoldOther, "  "}, {domain.HoldSpam, strings.Repeat("x", domain.MaxHoldNote+1)}} {
+		if err := l.Hold(now, bad.reason, bad.note); !errors.Is(err, domain.ErrInvalidHold) || l.HeldAt() != nil {
+			t.Fatalf("hold %q %q: %v", bad.reason, bad.note, err)
+		}
+	}
+	if err := l.Hold(now, domain.HoldSpam, "  Trùng tin cũ  "); err != nil || l.Status() != domain.StatusHidden || l.HeldAt() == nil ||
+		!l.HeldAt().Equal(now) || l.HeldReason() != domain.HoldSpam || l.HeldNote() != "Trùng tin cũ" {
 		t.Fatalf("hold active: %v %+v", err, l.State())
 	}
-	conflict("hold twice", l.Hold(now))
+	conflict("hold twice", l.Hold(now, domain.HoldScam, ""))
 	if err := l.Unhide(now); !errors.Is(err, domain.ErrHeld) {
 		t.Fatalf("seller unhides: %v", err)
 	}
@@ -182,7 +191,7 @@ func TestHold(t *testing.T) {
 	if err := l.UnmarkSold(now); err != nil || l.Status() != domain.StatusHidden {
 		t.Fatalf("unsell held: %v %s", err, l.Status())
 	}
-	if err := l.Lift(now); err != nil || l.Status() != domain.StatusActive || l.HeldAt() != nil {
+	if err := l.Lift(now); err != nil || l.Status() != domain.StatusActive || l.HeldAt() != nil || l.HeldReason() != "" || l.HeldNote() != "" {
 		t.Fatalf("lift: %v %+v", err, l.State())
 	}
 	conflict("lift twice", l.Lift(now))
@@ -191,7 +200,7 @@ func TestHold(t *testing.T) {
 	if err := hidden.Hide(now); err != nil {
 		t.Fatal(err)
 	}
-	if err := hidden.Hold(now); err != nil || hidden.Status() != domain.StatusHidden || hidden.HeldAt() == nil {
+	if err := hidden.Hold(now, domain.HoldOther, "Ảnh không phải của người bán"); err != nil || hidden.Status() != domain.StatusHidden || hidden.HeldAt() == nil {
 		t.Fatalf("hold hidden: %v %+v", err, hidden.State())
 	}
 	if err := hidden.MarkSold(now); err != nil {

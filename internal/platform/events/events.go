@@ -27,13 +27,16 @@ const (
 	ListingPublished Kind = "listing.published"
 	ListingUpdated   Kind = "listing.updated"
 	ListingHidden    Kind = "listing.hidden"
-	ListingUnhidden  Kind = "listing.unhidden"
-	ListingSold      Kind = "listing.sold"
-	ListingUnsold    Kind = "listing.unsold"
-	ListingDeleted   Kind = "listing.deleted"
-	ListingReserved  Kind = "listing.reserved"
-	ListingReleased  Kind = "listing.released"
-	DealMoved        Kind = "deal.moved"
+	// ListingHeld is a listing a console member hid, after its
+	// listing.hidden, for the notice to its seller.
+	ListingHeld     Kind = "listing.held"
+	ListingUnhidden Kind = "listing.unhidden"
+	ListingSold     Kind = "listing.sold"
+	ListingUnsold   Kind = "listing.unsold"
+	ListingDeleted  Kind = "listing.deleted"
+	ListingReserved Kind = "listing.reserved"
+	ListingReleased Kind = "listing.released"
+	DealMoved       Kind = "deal.moved"
 	// MessageSent is a chat message its recipient can now read.
 	MessageSent Kind = "message.sent"
 	// ListingRejected is a listing processing refused a photo of.

@@ -535,11 +535,17 @@ func TestHoldAndLift(t *testing.T) {
 	id := e.active(t, seller).ID
 	by := audit.ByCLI("test")
 
-	got, err := e.catalog.Hold(ctx, id, by)
+	got, err := e.catalog.Hold(ctx, id, by, domain.HoldScam, "")
 	if err != nil || got.ID != id || got.Status != domain.StatusHidden || got.PhotoURL == "" || got.CreatedAt.IsZero() {
 		t.Fatalf("hold: %+v %v", got, err)
 	}
-	if _, err = e.catalog.Hold(ctx, id, by); !errors.Is(err, domain.ErrStateConflict) {
+	if v, getErr := e.catalog.Get(ctx, &seller, id, locale.Vietnamese); getErr != nil || !v.Held || v.HeldReason != domain.HoldScam {
+		t.Fatalf("the seller's view: %+v %v", v, getErr)
+	}
+	if sum, _, sumErr := e.catalog.Summary(ctx, id); sumErr != nil || sum.HeldReason != domain.HoldScam {
+		t.Fatalf("summary: %+v %v", sum, sumErr)
+	}
+	if _, err = e.catalog.Hold(ctx, id, by, domain.HoldScam, ""); !errors.Is(err, domain.ErrStateConflict) {
 		t.Fatalf("hold twice: %v", err)
 	}
 	if _, err = e.catalog.Unhide(ctx, seller, id, locale.Vietnamese); !errors.Is(err, domain.ErrHeld) {
@@ -561,14 +567,14 @@ func TestHoldAndLift(t *testing.T) {
 		t.Fatalf("audit: %v %v", actions, err)
 	}
 
-	if _, err = e.catalog.Hold(ctx, uuid.NewV7(), by); !errors.Is(err, domain.ErrNotFound) {
+	if _, err = e.catalog.Hold(ctx, uuid.NewV7(), by, domain.HoldScam, ""); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("unknown: %v", err)
 	}
 	gone := e.active(t, seller).ID
 	if err = e.catalog.Delete(ctx, seller, gone); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = e.catalog.Hold(ctx, gone, by); !errors.Is(err, domain.ErrNotFound) {
+	if _, err = e.catalog.Hold(ctx, gone, by, domain.HoldScam, ""); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("deleted: %v", err)
 	}
 	reported, err := e.catalog.ReportedListings(ctx, []uuid.UUID{id, gone, uuid.NewV7()})

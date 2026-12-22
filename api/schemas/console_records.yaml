@@ -243,6 +243,11 @@ ConsoleListing:
         at:
           type: string
           format: date-time
+        reason:
+          $ref: "./catalog.yaml#/HoldReason"
+        note:
+          type: string
+          description: The note the seller sees, absent without one.
     report_case_id:
       type: string
       format: uuid

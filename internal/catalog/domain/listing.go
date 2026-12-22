@@ -284,6 +284,11 @@ func (l *Listing) BumpedAt() *time.Time            { return l.s.BumpedAt }
 func (l *Listing) SoldOrder() *uuid.UUID           { return l.s.SoldOrder }
 func (l *Listing) HeldAt() *time.Time              { return l.s.HeldAt }
 
+// HeldReason and HeldNote are why a member holds the listing, empty when
+// none does or the hold is older than reasons.
+func (l *Listing) HeldReason() HoldReason { return l.s.HeldReason }
+func (l *Listing) HeldNote() string       { return l.s.HeldNote }
+
 // Held is a hidden listing a console member holds; the seller cannot unhide it.
 func (l *Listing) Held() bool { return l.s.HeldAt != nil && l.s.Status == StatusHidden }
 
@@ -406,13 +411,47 @@ func (l *Listing) Unhide(now time.Time) error {
 	return l.move(StatusHidden, StatusActive, now)
 }
 
-// Hold is a console member hiding an active or hidden listing until Lift;
-// the seller cannot unhide it meanwhile. A held listing is ErrStateConflict.
-func (l *Listing) Hold(now time.Time) error {
+// HoldReason is why a console member holds a listing, which its seller
+// sees: the report reasons and spam, a duplicate or junk listing.
+type HoldReason string
+
+const (
+	HoldBanned HoldReason = "banned"
+	HoldFake   HoldReason = "fake"
+	HoldScam   HoldReason = "scam"
+	HoldSpam   HoldReason = "spam"
+	HoldOther  HoldReason = "other"
+)
+
+var holdReasons = []HoldReason{HoldBanned, HoldFake, HoldScam, HoldSpam, HoldOther}
+
+// MaxHoldNote caps the note a seller sees with a hold, counted after trimming.
+const MaxHoldNote = 500
+
+// Hold is a console member hiding an active or hidden listing until Lift,
+// with a reason and a note its seller sees; the seller cannot unhide it
+// meanwhile. Other needs a note. A held listing is ErrStateConflict.
+func (l *Listing) Hold(now time.Time, reason HoldReason, note string) error {
+	note = strings.TrimSpace(note)
+	e := ErrInvalidHold
+	if !slices.Contains(holdReasons, reason) {
+		e = e.WithField("reason", apperr.NotAllowed, "banned, fake, scam, spam or other")
+	}
+	switch {
+	case utf8.RuneCountInString(note) > MaxHoldNote:
+		e = e.WithField("note", apperr.TooLong, "at most 500 characters")
+	case reason == HoldOther && note == "":
+		e = e.WithField("note", apperr.Required, "other needs a note")
+	default:
+	}
+	if len(e.Fields) > 0 {
+		return e
+	}
 	if l.s.HeldAt != nil || (l.s.Status != StatusActive && l.s.Status != StatusHidden) {
 		return ErrStateConflict
 	}
 	l.s.Status, l.s.HeldAt, l.s.UpdatedAt = StatusHidden, &now, now
+	l.s.HeldReason, l.s.HeldNote = reason, note
 	return nil
 }
 
@@ -425,7 +464,7 @@ func (l *Listing) Lift(now time.Time) error {
 	if l.s.Status == StatusHidden {
 		l.s.Status = StatusActive
 	}
-	l.s.HeldAt, l.s.UpdatedAt = nil, now
+	l.s.HeldAt, l.s.HeldReason, l.s.HeldNote, l.s.UpdatedAt = nil, "", "", now
 	return nil
 }
 
@@ -548,9 +587,12 @@ type ListingState struct {
 	SoldAt    *time.Time `json:"sold_at,omitempty"`
 	DeletedAt *time.Time `json:"deleted_at,omitempty"`
 	HeldAt    *time.Time `json:"held_at,omitempty"`
-	Lat       float64    `json:"lat"`
-	Lng       float64    `json:"lng"`
-	Code      string     `json:"code,omitempty"`
+	// HeldReason and HeldNote are set while HeldAt is.
+	HeldReason HoldReason `json:"held_reason,omitempty"`
+	HeldNote   string     `json:"held_note,omitempty"`
+	Lat        float64    `json:"lat"`
+	Lng        float64    `json:"lng"`
+	Code       string     `json:"code,omitempty"`
 	// PreviousPrice is 0 when PriceChangedAt is nil.
 	PreviousPrice  int64      `json:"previous_price,omitempty"`
 	PriceChangedAt *time.Time `json:"price_changed_at,omitempty"`

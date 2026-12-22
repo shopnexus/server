@@ -120,6 +120,9 @@ func (c *Catalog) Summaries(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID
 			Status: l.PublicStatus(), ReservedFor: l.ReservedFor(), CategoryCode: l.CategoryCode(), Condition: l.Condition(),
 			CommuneCode: l.CommuneCode(),
 		}
+		if l.Held() {
+			s.HeldReason = l.HeldReason()
+		}
 		if p := l.Photos(); len(p) > 0 && p[0].Keys.Thumb != "" {
 			s.CoverThumbURL = c.d.Media.URL(p[0].Keys.Thumb)
 		}

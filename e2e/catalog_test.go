@@ -27,8 +27,11 @@ type listing struct {
 	Slug   string `json:"slug"`
 	Status string `json:"status"`
 	Held   bool   `json:"held"`
-	Price  int64  `json:"price"`
-	Photos []struct {
+	// HeldReason and HeldNote say why ShopNexus holds it.
+	HeldReason string `json:"held_reason"`
+	HeldNote   string `json:"held_note"`
+	Price      int64  `json:"price"`
+	Photos     []struct {
 		UploadID string `json:"upload_id"`
 		URL      string `json:"url"`
 		ThumbURL string `json:"thumb_url"`

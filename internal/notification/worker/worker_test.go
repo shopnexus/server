@@ -345,6 +345,24 @@ func TestListingPublishedTellsFollowers(t *testing.T) {
 	})
 }
 
+// A hold tells the seller why, unless it was lifted before the worker ran.
+func TestListingHeldTellsTheSeller(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, nil, nil)
+	seller, held := accounttest.New(t, e.db), uuid.NewV7()
+	lifted := uuid.NewV7()
+	e.worker.Catalog = catalog{listings: map[uuid.UUID]catalogsvc.Summary{
+		held:   {ID: held, SellerID: seller, Title: "Đèn ngủ", Status: catalogdomain.StatusHidden, HeldReason: catalogdomain.HoldFake},
+		lifted: {ID: lifted, SellerID: seller, Title: "Quạt", Status: catalogdomain.StatusActive},
+	}}
+	e.start(t)
+	e.deliver(t, "ListingHeld", events.Event{ID: uuid.NewV7(), Kind: events.ListingHeld, SubjectID: lifted, OccurredAt: time.Now()})
+	e.deliver(t, "ListingHeld", events.Event{ID: uuid.NewV7(), Kind: events.ListingHeld, SubjectID: held, OccurredAt: time.Now()})
+	if items := e.noticesOf(t, seller, 1); items[0].Type != domain.TypeListingHeld || items[0].Text != "ShopNexus đã ẩn Đèn ngủ vì nghi là hàng giả" {
+		t.Fatalf("seller: %+v", items[0])
+	}
+}
+
 // A publication that is not the first tells the seller only.
 func TestRepublishTellsNoFollower(t *testing.T) {
 	t.Parallel()

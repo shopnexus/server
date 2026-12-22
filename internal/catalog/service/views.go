@@ -43,6 +43,10 @@ type ListingView struct {
 	SoldAt       *time.Time        `json:"sold_at,omitempty"`
 	PriceDrop    *domain.PriceDrop `json:"price_drop,omitempty"`
 	Held         bool              `json:"held"`
+	// HeldReason and HeldNote are why ShopNexus holds a held listing; a
+	// hold from before reasons has none.
+	HeldReason domain.HoldReason `json:"held_reason,omitempty"`
+	HeldNote   string            `json:"held_note,omitempty"`
 }
 
 // ReportedListing is the ReportedListing schema in api/schemas/console.yaml:
@@ -78,6 +82,8 @@ type Summary struct {
 	Condition    domain.Condition `json:"condition"`
 	// CommuneCode is the listing's commune; Places names it.
 	CommuneCode string `json:"commune_code"`
+	// HeldReason is why a member holds the listing, empty when none does.
+	HeldReason domain.HoldReason `json:"held_reason,omitempty"`
 }
 
 // Location is the listing's commune and province, with a point inside the
@@ -168,6 +174,9 @@ func (c *Catalog) views(ctx context.Context, ls []domain.Listing, t locale.Tag) 
 			Photos:   photos, Specs: specs, Status: l.Status(), Held: l.Held(),
 			CreatedAt: l.CreatedAt(), UpdatedAt: l.UpdatedAt(), PublishedAt: l.PublishedAt(), BumpedAt: l.BumpedAt(), SoldAt: l.SoldAt(),
 		})
+		if l.Held() {
+			out[len(out)-1].HeldReason, out[len(out)-1].HeldNote = l.HeldReason(), l.HeldNote()
+		}
 		if d, ok := l.PriceDrop(now); ok {
 			out[len(out)-1].PriceDrop = &d
 		}

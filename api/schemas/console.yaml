@@ -278,6 +278,17 @@ SuspendRequest:
       type: string
       format: date-time
       description: Absent for a suspension without an end.
+HoldRequest:
+  type: object
+  additionalProperties: false
+  required: [reason]
+  properties:
+    reason:
+      $ref: "./catalog.yaml#/HoldReason"
+    note:
+      type: string
+      maxLength: 500
+      description: What the seller sees beside the reason; other needs one (invalid_hold).
 Action:
   type: object
   additionalProperties: false

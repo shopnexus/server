@@ -148,10 +148,13 @@ type ListingSeller struct {
 	Sold        int       `json:"sold"`
 }
 
-// ListingHold is the member who hid a listing, and when.
+// ListingHold is the member who hid a listing, when, and the reason and
+// note its seller sees; a hold from before reasons has none.
 type ListingHold struct {
-	ByMemberName string    `json:"by_member_name"`
-	At           time.Time `json:"at"`
+	ByMemberName string                   `json:"by_member_name"`
+	At           time.Time                `json:"at"`
+	Reason       catalogdomain.HoldReason `json:"reason,omitempty"`
+	Note         string                   `json:"note,omitempty"`
 }
 
 // ListingReport is a report about a listing.
@@ -318,6 +321,7 @@ func (s *Agent) Listing(ctx context.Context, caller authn.ConsoleMember, id uuid
 			return ConsoleListing{}, holdErr
 		}
 		if held {
+			hold.Reason, hold.Note = l.HeldReason, l.HeldNote
 			out.Hidden = &hold
 		}
 	}

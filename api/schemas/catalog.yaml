@@ -182,6 +182,18 @@ Listing:
       description: |
         A hidden listing ShopNexus hid: the seller cannot show it again
         (listing_held) and may ask support to.
+    held_reason:
+      $ref: "#/HoldReason"
+    held_note:
+      type: string
+      description: The note a member wrote with held_reason, absent without one.
+HoldReason:
+  type: string
+  enum: [banned, fake, scam, spam, other]
+  description: |
+    Why ShopNexus holds a listing: a banned item, a fake, a scam, a
+    duplicate or spam listing, or other, which its note explains. Only on a
+    held listing, and absent on a hold from before reasons.
 BumpedAt:
   type: string
   format: date-time

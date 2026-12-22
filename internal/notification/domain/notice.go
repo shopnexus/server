@@ -42,13 +42,15 @@ const (
 	TypeOrderCancelled     Type = "order_cancelled"
 	TypeListingLive        Type = "listing_live"
 	TypeListingRejected    Type = "listing_rejected"
-	TypeFollowedListing    Type = "followed_listing"
-	TypeReview             Type = "review"
-	TypeReviewReply        Type = "review_reply"
-	TypeSuspended          Type = "suspended"
-	TypeUnsuspended        Type = "unsuspended"
-	TypeWatchMatched       Type = "watch_matched"
-	TypePriceDropped       Type = "price_dropped"
+	// TypeListingHeld tells a seller ShopNexus hid their listing, and why.
+	TypeListingHeld     Type = "listing_held"
+	TypeFollowedListing Type = "followed_listing"
+	TypeReview          Type = "review"
+	TypeReviewReply     Type = "review_reply"
+	TypeSuspended       Type = "suspended"
+	TypeUnsuspended     Type = "unsuspended"
+	TypeWatchMatched    Type = "watch_matched"
+	TypePriceDropped    Type = "price_dropped"
 	// TypeFeedbackMoved tells of a feedback moved to in_progress or
 	// shipped, TypeFeedbackReplied of ShopNexus's first reply to one.
 	TypeFeedbackMoved   Type = "feedback_moved"
@@ -261,6 +263,15 @@ func ListingNotice(seller, listing uuid.UUID, title string, live bool, at time.T
 	}
 }
 
+// ListingHeld tells a seller a console member hid their listing for
+// reason, a catalog HoldReason.
+func ListingHeld(seller, listing uuid.UUID, title, reason string, at time.Time) Notice {
+	return Notice{
+		Recipient: seller, Type: TypeListingHeld, CollapseKey: "listing:" + listing.String(), At: at,
+		Params: Params{ListingID: listing, Title: title, Reason: reason},
+	}
+}
+
 // FollowedListing tells a follower that a seller they follow put a new
 // listing on sale. It collapses per seller, so a run of listings leaves one
 // unread notice, of the newest.
@@ -396,6 +407,8 @@ var (
 	haggling = group{"title.offers", opens("deal", dealID), SwitchOffers, mailNever}
 	orders   = group{"title.orders", orderTarget, SwitchOrders, mailOrders}
 	listings = group{titleListings, opens("listing", listingID), SwitchNone, mailNever}
+	// held opens the seller's listings, where a held one says why.
+	held     = group{titleListings, func(Params) Target { return Target{Kind: "my_listings"} }, SwitchNone, mailNever}
 	followed = group{titleListings, opens("listing", listingID), SwitchFollowed, mailNever}
 	reviews  = group{"title.reviews", reviewTarget, SwitchReviews, mailNever}
 	accounts = group{"title.account", opens("account", func(Params) uuid.UUID { return uuid.UUID{} }), SwitchNone, mailAlways}
@@ -502,6 +515,20 @@ var types = map[Type]struct {
 	}},
 	TypeListingLive:     {listings, func(p Params, w writer) string { return w.say("notice.listing_live", p.Title) }},
 	TypeListingRejected: {listings, func(p Params, w writer) string { return w.say("notice.listing_rejected", p.Title) }},
+	TypeListingHeld: {held, func(p Params, w writer) string {
+		switch p.Reason {
+		case "banned":
+			return w.say("notice.listing_held.banned", p.Title)
+		case "fake":
+			return w.say("notice.listing_held.fake", p.Title)
+		case "scam":
+			return w.say("notice.listing_held.scam", p.Title)
+		case "spam":
+			return w.say("notice.listing_held.spam", p.Title)
+		default:
+			return w.say("notice.listing_held", p.Title)
+		}
+	}},
 	TypeFollowedListing: {followed, func(p Params, w writer) string { return w.say("notice.followed_listing", p.Seller, p.Title) }},
 	TypeReview:          {reviews, func(p Params, w writer) string { return w.say("notice.review", p.Actor, p.Stars, p.Title) }},
 	TypeReviewReply:     {reviews, func(p Params, w writer) string { return w.say("notice.review_reply", p.Actor, p.Title) }},

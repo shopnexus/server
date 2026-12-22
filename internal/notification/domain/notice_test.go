@@ -150,6 +150,34 @@ func TestFollowedListing(t *testing.T) {
 	}
 }
 
+// A held listing's notice says why and opens the seller's listings; a
+// reason without its own text reads as the plain one.
+func TestListingHeld(t *testing.T) {
+	t.Parallel()
+	listing := uuid.NewV7()
+	n := domain.ListingHeld(seller, listing, "Đèn ngủ", "spam", at)
+	if n.Recipient != seller || n.Type != domain.TypeListingHeld || n.CollapseKey != "listing:"+listing.String() {
+		t.Fatalf("%+v", n)
+	}
+	if got := domain.TargetOf(n.Type, n.Params); got.Kind != "my_listings" || got.ID != "" {
+		t.Fatalf("target %+v", got)
+	}
+	if domain.Mailed(n.Type) || domain.SwitchOf(n.Type) != domain.SwitchNone {
+		t.Fatal("a held listing's notice is pushed whatever the switches say and never mailed")
+	}
+	for reason, want := range map[string]string{
+		"spam":  "ShopNexus đã ẩn Đèn ngủ vì là tin trùng hoặc spam",
+		"fake":  "ShopNexus đã ẩn Đèn ngủ vì nghi là hàng giả",
+		"other": "ShopNexus đã ẩn Đèn ngủ, xem lý do trong Tin của bạn",
+	} {
+		p := n.Params
+		p.Reason = reason
+		if got := domain.Text(n.Type, p, locale.Vietnamese); got != want {
+			t.Errorf("%s: %q, want %q", reason, got, want)
+		}
+	}
+}
+
 func TestText(t *testing.T) {
 	t.Parallel()
 	offer := domain.FromMoves(facts(domain.Move{Kind: "offer", By: "buyer", Amount: 1_200_000}), at)[0]

@@ -199,6 +199,18 @@ func (w Worker) ListingRejected(ctx restate.Context, e events.Event) error {
 	return err
 }
 
+// ListingHeld tells the seller a console member hid the listing, and why,
+// unless the hold was lifted before this runs.
+func (w Worker) ListingHeld(ctx restate.Context, e events.Event) error {
+	f, err := read(ctx, "listing", func(rc restate.RunContext) (catalogsvc.Summary, bool, error) {
+		return w.Catalog.Summary(rc, e.SubjectID)
+	})
+	if err != nil || f.HeldReason == "" {
+		return err
+	}
+	return w.tell(ctx, e.ID, []domain.Notice{domain.ListingHeld(f.SellerID, f.ID, f.Title, string(f.HeldReason), e.OccurredAt)})
+}
+
 // listing tells the seller of the event's listing and returns the listing
 // it read, zero for an unknown one; ListingPublished and ListingRejected
 // call it.

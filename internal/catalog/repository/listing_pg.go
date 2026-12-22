@@ -26,17 +26,19 @@ func NewListings(db *pgxpool.Pool) Listings { return pgListings{db} }
 
 const listingColumns = `id, seller_id, title, price, description, category_code, condition, allow_offers, commune_code,
        photos, specs, status, rejection, reserved_for, write_id, created_at, updated_at, published_at, sold_at,
-       deleted_at, lat, lng, held_at, previous_price, price_changed_at, sold_order_id, code`
+       deleted_at, lat, lng, held_at, held_reason, held_note, previous_price, price_changed_at, sold_order_id, code`
 
 func scanListing(row pgx.CollectableRow) (domain.Listing, error) {
 	var (
 		st            domain.ListingState
 		reservedFor   *uuid.UUID
 		previousPrice *int64
+		heldReason    *string
+		heldNote      *string
 	)
 	if err := row.Scan(&st.ID, &st.SellerID, &st.Title, &st.Price, &st.Description, &st.CategoryCode, &st.Condition,
 		&st.AllowOffers, &st.CommuneCode, &st.Photos, &st.Specs, &st.Status, &st.Rejection, &reservedFor, &st.WriteID, &st.CreatedAt,
-		&st.UpdatedAt, &st.PublishedAt, &st.SoldAt, &st.DeletedAt, &st.Lat, &st.Lng, &st.HeldAt, &previousPrice, &st.PriceChangedAt,
+		&st.UpdatedAt, &st.PublishedAt, &st.SoldAt, &st.DeletedAt, &st.Lat, &st.Lng, &st.HeldAt, &heldReason, &heldNote, &previousPrice, &st.PriceChangedAt,
 		&st.SoldOrder, &st.Code, &st.BumpedAt, &st.SellerSuspended); err != nil {
 		return domain.Listing{}, fmt.Errorf("scan listing: %w", err)
 	}
@@ -45,6 +47,12 @@ func scanListing(row pgx.CollectableRow) (domain.Listing, error) {
 	}
 	if previousPrice != nil {
 		st.PreviousPrice = *previousPrice
+	}
+	if heldReason != nil {
+		st.HeldReason = domain.HoldReason(*heldReason)
+	}
+	if heldNote != nil {
+		st.HeldNote = *heldNote
 	}
 	return domain.RestoreListing(st), nil
 }
@@ -63,6 +71,13 @@ func args(st domain.ListingState) pgx.StrictNamedArgs {
 	if st.PriceChangedAt != nil {
 		previousPrice = st.PreviousPrice
 	}
+	var heldReason, heldNote any
+	if st.HeldReason != "" {
+		heldReason = string(st.HeldReason)
+	}
+	if st.HeldNote != "" {
+		heldNote = st.HeldNote
+	}
 	specs := st.Specs
 	if specs == nil {
 		specs = []domain.Spec{}
@@ -73,7 +88,7 @@ func args(st domain.ListingState) pgx.StrictNamedArgs {
 		"commune_code": st.CommuneCode, "photos": st.Photos, "specs": specs, "status": st.Status,
 		"rejection": rejection, "reserved_for": reservedFor, "write_id": st.WriteID, "created_at": st.CreatedAt, "updated_at": st.UpdatedAt,
 		"published_at": st.PublishedAt, "sold_at": st.SoldAt, "deleted_at": st.DeletedAt, "lat": st.Lat, "lng": st.Lng,
-		"held_at": st.HeldAt, "previous_price": previousPrice, "price_changed_at": st.PriceChangedAt,
+		"held_at": st.HeldAt, "held_reason": heldReason, "held_note": heldNote, "previous_price": previousPrice, "price_changed_at": st.PriceChangedAt,
 		"sold_order_id": st.SoldOrder,
 	}
 }
@@ -102,7 +117,7 @@ const insertListing = `
 INSERT INTO catalog.listings (` + listingColumns + `, request_key)
 SELECT @id, @seller_id, @title, @price, @description, @category_code, @condition, @allow_offers, @commune_code,
        @photos, @specs, @status, @rejection, @reserved_for, @write_id, @created_at, @updated_at, @published_at, @sold_at,
-       @deleted_at, @lat, @lng, @held_at, @previous_price, @price_changed_at, @sold_order_id,
+       @deleted_at, @lat, @lng, @held_at, @held_reason, @held_note, @previous_price, @price_changed_at, @sold_order_id,
        (SELECT c FROM generate_series(0, 15) a, catalog.listing_code(@id, a) c
         WHERE NOT EXISTS (SELECT 1 FROM catalog.listings WHERE code = c) ORDER BY a LIMIT 1),
        @request_key
@@ -242,7 +257,7 @@ SET title = @title, price = @price, description = @description, category_code = 
     condition = @condition, allow_offers = @allow_offers, commune_code = @commune_code, photos = @photos,
     specs = @specs, status = @status, rejection = @rejection, reserved_for = @reserved_for,
     updated_at = @updated_at, lat = @lat, lng = @lng,
-    published_at = @published_at, sold_at = @sold_at, deleted_at = @deleted_at, held_at = @held_at, write_id = @write_id,
+    published_at = @published_at, sold_at = @sold_at, deleted_at = @deleted_at, held_at = @held_at, held_reason = @held_reason, held_note = @held_note, write_id = @write_id,
     previous_price = @previous_price, price_changed_at = @price_changed_at, sold_order_id = @sold_order_id
 WHERE id = @id AND (write_id = @read_write_id OR write_id = @write_id)`
 

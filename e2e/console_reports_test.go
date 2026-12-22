@@ -1,13 +1,17 @@
 package e2e
 
 import (
+	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
+	"time"
 	"uuid"
 
 	accountdomain "github.com/shopnexus/server/internal/account/domain"
 	consoledomain "github.com/shopnexus/server/internal/console/domain"
+	"github.com/shopnexus/server/internal/platform/testenv"
 )
 
 type reportedListing struct {
@@ -221,20 +225,33 @@ func TestConsoleHidesAListing(t *testing.T) {
 	l := activeListing(t, seller.AccessToken, nil)
 	path := "/v1/console/listings/" + l.ID
 
-	got := expect[reportedListing](t, consoleCall(t, mod, "POST", path+"/hide", nil), http.StatusOK)
+	scam := map[string]any{"reason": "scam", "note": "Đòi chuyển cọc trước"}
+	check(t, "hide without a reason", consoleCall(t, mod, "POST", path+"/hide", map[string]any{}), http.StatusBadRequest, "invalid_request")
+	check(t, "other without a note", consoleCall(t, mod, "POST", path+"/hide", map[string]any{"reason": "other"}), http.StatusUnprocessableEntity,
+		"invalid_hold")
+	got := expect[reportedListing](t, consoleCall(t, mod, "POST", path+"/hide", scam), http.StatusOK)
 	if got.ID != l.ID || got.Status != "hidden" || got.Price != l.Price || got.Title == "" {
 		t.Fatalf("hide: %+v", got)
 	}
-	check(t, "hide twice", consoleCall(t, mod, "POST", path+"/hide", nil), http.StatusConflict, "listing_state_conflict")
+	check(t, "hide twice", consoleCall(t, mod, "POST", path+"/hide", scam), http.StatusConflict, "listing_state_conflict")
 	check(t, "the seller unhides", call(t, "POST", "/v1/listings/"+l.ID+"/unhide", nil, bearer(seller.AccessToken)), http.StatusConflict,
 		"listing_held")
-	if mine := expect[listing](t, call(t, "GET", "/v1/listings/"+l.ID, nil, bearer(seller.AccessToken)), http.StatusOK); mine.Status != "hidden" || !mine.Held {
-		t.Fatalf("the seller sees %s, held %v", mine.Status, mine.Held)
+	if mine := expect[listing](t, call(t, "GET", "/v1/listings/"+l.ID, nil, bearer(seller.AccessToken)), http.StatusOK); mine.Status != "hidden" || !mine.Held ||
+		mine.HeldReason != "scam" || mine.HeldNote != "Đòi chuyển cọc trước" {
+		t.Fatalf("the seller sees %+v", mine)
 	}
+	// The notice replaces the unread one of the listing going live.
+	testenv.Eventually(t, 30*time.Second, func() error {
+		n := notices(t, seller.AccessToken, 1).Items[0]
+		if n.Type != "listing_held" || n.Target.Kind != "my_listings" || !strings.HasSuffix(n.Text, " vì có dấu hiệu lừa đảo") {
+			return fmt.Errorf("the seller's notice: %+v", n)
+		}
+		return nil
+	})
 	if got = expect[reportedListing](t, consoleCall(t, mod, "POST", path+"/unhide", nil), http.StatusOK); got.Status != "active" {
 		t.Fatalf("unhide: %+v", got)
 	}
-	if mine := expect[listing](t, call(t, "GET", "/v1/listings/"+l.ID, nil, bearer(seller.AccessToken)), http.StatusOK); mine.Held {
+	if mine := expect[listing](t, call(t, "GET", "/v1/listings/"+l.ID, nil, bearer(seller.AccessToken)), http.StatusOK); mine.Held || mine.HeldReason != "" {
 		t.Fatal("still held after the member's unhide")
 	}
 	check(t, "unhide twice", consoleCall(t, mod, "POST", path+"/unhide", nil), http.StatusConflict, "listing_state_conflict")
@@ -242,7 +259,7 @@ func TestConsoleHidesAListing(t *testing.T) {
 	// The seller's own hide stays theirs: a member hides it on top, and
 	// the seller still cannot unhide.
 	expectStatus(t, call(t, "POST", "/v1/listings/"+l.ID+"/hide", nil, bearer(seller.AccessToken)), http.StatusOK)
-	expectStatus(t, consoleCall(t, mod, "POST", path+"/hide", nil), http.StatusOK)
+	expectStatus(t, consoleCall(t, mod, "POST", path+"/hide", map[string]any{"reason": "spam"}), http.StatusOK)
 	check(t, "the seller unhides a held listing", call(t, "POST", "/v1/listings/"+l.ID+"/unhide", nil, bearer(seller.AccessToken)),
 		http.StatusConflict, "listing_held")
 
@@ -256,13 +273,14 @@ func TestConsoleHidesAListing(t *testing.T) {
 	q := url.Values{"target_id": {l.ID}}
 	acts := expect[page[action]](t, consoleCall(t, admin, "GET", "/v1/console/actions?"+q.Encode(), nil), http.StatusOK).Items
 	if len(acts) != 3 || acts[0].Action != "listing.hide" || acts[1].Action != "listing.unhide" || acts[2].Action != "listing.hide" ||
-		acts[0].Target.Kind != "listing" || acts[0].Details["account_id"] != seller.Account.ID {
+		acts[0].Target.Kind != "listing" || acts[0].Details["account_id"] != seller.Account.ID ||
+		acts[2].Details["reason"] != "scam" || acts[2].Details["note"] != "Đòi chuyển cọc trước" || acts[0].Details["reason"] != "spam" {
 		t.Fatalf("audit: %+v", acts)
 	}
 
 	unknown := "/v1/console/listings/" + uuid.NewV7().String()
-	check(t, "hide an unknown listing", consoleCall(t, mod, "POST", unknown+"/hide", nil), http.StatusNotFound, "listing_not_found")
+	check(t, "hide an unknown listing", consoleCall(t, mod, "POST", unknown+"/hide", scam), http.StatusNotFound, "listing_not_found")
 	check(t, "unhide an unknown listing", consoleCall(t, mod, "POST", unknown+"/unhide", nil), http.StatusNotFound, "listing_not_found")
-	check(t, "hide signed out", consoleCall(t, consoleSession{}, "POST", path+"/hide", nil), http.StatusUnauthorized, "")
+	check(t, "hide signed out", consoleCall(t, consoleSession{}, "POST", path+"/hide", scam), http.StatusUnauthorized, "")
 	check(t, "unhide signed out", consoleCall(t, consoleSession{}, "POST", path+"/unhide", nil), http.StatusUnauthorized, "")
 }

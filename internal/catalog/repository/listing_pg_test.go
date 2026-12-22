@@ -52,7 +52,7 @@ func TestSaveHoldWithItsAuditRow(t *testing.T) {
 		t.Fatal(err)
 	}
 	stale := l
-	if err := l.Hold(now); err != nil {
+	if err := l.Hold(now, domain.HoldFake, "Hàng nhái"); err != nil {
 		t.Fatal(err)
 	}
 	entry := audit.Entry{Actor: audit.ByCLI("test"), Action: audit.ListingHide, Target: audit.Listing(l.ID()), At: now}
@@ -63,7 +63,8 @@ func TestSaveHoldWithItsAuditRow(t *testing.T) {
 		t.Fatalf("stale: %v", err)
 	}
 	got, err := s.Get(ctx, l.ID())
-	if err != nil || got.Status() != domain.StatusHidden || got.HeldAt() == nil || !got.HeldAt().Equal(now) {
+	if err != nil || got.Status() != domain.StatusHidden || got.HeldAt() == nil || !got.HeldAt().Equal(now) ||
+		got.HeldReason() != domain.HoldFake || got.HeldNote() != "Hàng nhái" {
 		t.Fatalf("held: %+v %v", got.State(), err)
 	}
 	var n int

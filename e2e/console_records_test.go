@@ -53,13 +53,14 @@ func TestConsoleRecordPages(t *testing.T) {
 	expectStatus(t, consoleCall(t, consoleSession{}, "GET", "/v1/console/orders/"+order.ID, nil), 401)
 
 	minh := signInMember(t, consoledomain.RoleAdmin)
-	expectStatus(t, consoleCall(t, minh, "POST", "/v1/console/listings/"+other.ID+"/hide", nil), 200)
+	expectStatus(t, consoleCall(t, minh, "POST", "/v1/console/listings/"+other.ID+"/hide", map[string]any{"reason": "fake"}), 200)
 	got := expect[struct {
 		ID     string              `json:"id"`
 		Status string              `json:"status"`
 		Seller struct{ ID string } `json:"seller"`
 		Hidden *struct {
 			ByMemberName string `json:"by_member_name"`
+			Reason       string `json:"reason"`
 		} `json:"hidden"`
 		ReportCaseID *string `json:"report_case_id"`
 		Reports      []struct {
@@ -68,7 +69,7 @@ func TestConsoleRecordPages(t *testing.T) {
 		} `json:"reports"`
 	}](t, consoleCall(t, lan, "GET", "/v1/console/listings/"+other.ID, nil), 200)
 	if got.ID != other.ID || got.Status != "hidden" || got.Seller.ID != seller.Account.ID || got.Hidden == nil ||
-		got.Hidden.ByMemberName == "" || got.ReportCaseID == nil || *got.ReportCaseID != seller.Account.ID || len(got.Reports) != 1 ||
+		got.Hidden.ByMemberName == "" || got.Hidden.Reason != "fake" || got.ReportCaseID == nil || *got.ReportCaseID != seller.Account.ID || len(got.Reports) != 1 ||
 		got.Reports[0].Note != "Đòi cọc" {
 		t.Fatalf("listing %+v", got)
 	}

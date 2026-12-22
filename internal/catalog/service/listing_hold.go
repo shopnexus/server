@@ -26,11 +26,12 @@ func (c *Catalog) ReportedListings(ctx context.Context, ids []uuid.UUID) (map[uu
 	return out, nil
 }
 
-// Hold hides an active or hidden listing for a console member, with
-// listing.hidden and the audit row in the listing's transaction. A deleted
-// listing is domain.ErrNotFound, one of the ShopNexus account's
+// Hold hides an active or hidden listing for a console member, with the
+// reason and note its seller sees, listing.hidden, listing.held and the
+// audit row in the listing's transaction. A deleted listing is
+// domain.ErrNotFound, one of the ShopNexus account's
 // accountdomain.ErrSystemAccount.
-func (c *Catalog) Hold(ctx context.Context, id uuid.UUID, by audit.Actor) (ReportedListing, error) {
+func (c *Catalog) Hold(ctx context.Context, id uuid.UUID, by audit.Actor, reason domain.HoldReason, note string) (ReportedListing, error) {
 	l, err := c.listing(ctx, id)
 	if err != nil {
 		return ReportedListing{}, err
@@ -42,12 +43,17 @@ func (c *Catalog) Hold(ctx context.Context, id uuid.UUID, by audit.Actor) (Repor
 		return ReportedListing{}, accountdomain.ErrSystemAccount
 	}
 	now := c.d.Now()
-	if err = l.Hold(now); err != nil {
+	if err = l.Hold(now, reason, note); err != nil {
 		return ReportedListing{}, err
 	}
+	details := map[string]any{"account_id": l.SellerID(), "reason": l.HeldReason()}
+	if l.HeldNote() != "" {
+		details["note"] = l.HeldNote()
+	}
 	err = c.d.Listings.Save(ctx, &l, uuid.NewV7(), &audit.Entry{
-		Actor: by, Action: audit.ListingHide, Target: audit.Listing(id), Details: map[string]any{"account_id": l.SellerID()}, At: now,
-	}, events.Event{ID: uuid.NewV7(), Kind: events.ListingHidden, SubjectID: id, OccurredAt: now})
+		Actor: by, Action: audit.ListingHide, Target: audit.Listing(id), Details: details, At: now,
+	}, events.Event{ID: uuid.NewV7(), Kind: events.ListingHidden, SubjectID: id, OccurredAt: now},
+		events.Event{ID: uuid.NewV7(), Kind: events.ListingHeld, SubjectID: id, OccurredAt: now})
 	if err != nil {
 		return ReportedListing{}, saveErr(err)
 	}

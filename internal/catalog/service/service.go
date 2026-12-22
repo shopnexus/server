@@ -152,7 +152,7 @@ type Service interface {
 	ReportedListings(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]ReportedListing, error)
 	// Hold is a console member hiding an active or hidden listing; the
 	// seller cannot unhide it until Lift. It records listing.hide for by.
-	Hold(ctx context.Context, id uuid.UUID, by audit.Actor) (ReportedListing, error)
+	Hold(ctx context.Context, id uuid.UUID, by audit.Actor, reason domain.HoldReason, note string) (ReportedListing, error)
 	// Lift ends a member's hold and puts the listing back on sale when it is
 	// still hidden. It records listing.unhide for by.
 	Lift(ctx context.Context, id uuid.UUID, by audit.Actor) (ReportedListing, error)

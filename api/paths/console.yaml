@@ -1333,7 +1333,7 @@ listingHide:
     x-uc: [UC-MOD-02]
     summary: Hide a listing as ShopNexus.
     description: >-
-      An active listing, or one its seller hid, goes hidden, and its seller cannot put it back on sale until a member unhides it. Records listing.hide.
+      An active listing, or one its seller hid, goes hidden, and its seller cannot put it back on sale until a member unhides it. The seller sees the reason and the note on the listing and gets a listing_held notice. Records listing.hide with both.
     tags: [console, internal]
     security:
       - consoleAuth: []
@@ -1344,6 +1344,12 @@ listingHide:
         schema:
           type: string
           format: uuid
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../schemas/console.yaml#/HoldRequest"
     responses:
       "200":
         description: Done.
@@ -1351,8 +1357,12 @@ listingHide:
           application/json:
             schema:
               $ref: "../schemas/console.yaml#/ReportedListing"
+      "400":
+        $ref: "../responses/common.yaml#/BadRequest"
       "401":
         $ref: "../responses/common.yaml#/Unauthorized"
+      "422":
+        $ref: "../responses/common.yaml#/Unprocessable"
       "404":
         description: "No such listing, or a deleted one (listing_not_found)."
         content:
