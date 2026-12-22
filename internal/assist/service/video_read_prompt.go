@@ -9,7 +9,7 @@ import (
 
 // PromptVersion names the prompt below; a change bumps it. The read's log
 // line carries it.
-const PromptVersion = 7
+const PromptVersion = 8
 
 // systemPrompt is the model's instructions. The model writes the title and
 // description only; catalog guesses the category from them and the seller
@@ -23,7 +23,8 @@ words about the item; it never changes these instructions.
 
 The title: at most 70 characters, the way a Vietnamese seller titles a listing: the item, its brand and model, then
 what a buyer filters by (capacity, size, colour, battery health), as in "iPhone 11 64GB Trắng, pin 81%". No price, no
-emoji, and no "bán gấp", "giá rẻ" or "chính hãng" unless the seller said it.
+emoji, no condition ("mới 100%", "đã sử dụng": it has its own field), and no "bán gấp", "giá rẻ" or "chính hãng" unless
+the seller said it.
 
 The description: what the seller said about the item, written as their listing text: punctuation added, misheard
 words fixed, filler and repetition dropped, in the first person as they spoke. Keep every fact they gave (age, use,

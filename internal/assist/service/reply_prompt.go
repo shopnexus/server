@@ -10,6 +10,9 @@ func replyRules(what, notItem string) string {
 - "found": true when one item for sale is the %[1]s's subject, even when its brand, model or size cannot be told. Write
 about that one item only. false only when %[2]s.
 - "title" and "description": as above, in Vietnamese; both empty when found is false.
+- "condition": from the seller's words only, never from how the item looks: "new" when they say it was never used
+(sealed, unopened, bought and not used), "like_new" when they say it was bought recently or barely used, "used"
+otherwise, also when they say nothing about it.
 - "reason": empty when found is true. When found is false, one short sentence to the seller in Vietnamese with
 diacritics: what the %[1]s shows instead and what to send, as in "Ảnh chỉ có một người, chưa thấy món đồ để bán. Chụp
 riêng món đồ nhé."

@@ -121,3 +121,17 @@ func equalIDs(a, b []uuid.UUID) bool {
 	}
 	return true
 }
+
+func TestDraftCondition(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[catalogdomain.Condition]catalogdomain.Condition{
+		catalogdomain.ConditionNew: catalogdomain.ConditionNew, catalogdomain.ConditionLikeNew: catalogdomain.ConditionLikeNew,
+		catalogdomain.ConditionUsed: catalogdomain.ConditionUsed, "": catalogdomain.ConditionUsed, "broken": catalogdomain.ConditionUsed,
+	} {
+		r := item("Ghế sofa đơn", "")
+		r.Condition = in
+		if d, err := domain.PhotoDraft(r, uuid.NewV7()); err != nil || d.Condition != want {
+			t.Errorf("%q: %q %v", in, d.Condition, err)
+		}
+	}
+}

@@ -14,14 +14,16 @@ import (
 const MaxReason = 300
 
 // Reply is the model's answer for a read, in the shape ReplySchema asks
-// for: what the source shows, whether it is one item for sale, the title
-// and description, and, when it is not, why, in a sentence for the seller.
+// for: what the source shows, whether it is one item for sale, the title,
+// description and condition, and, when it is not, why, in a sentence for
+// the seller.
 type Reply struct {
-	Subject     string `json:"subject"`
-	Found       bool   `json:"found"`
-	Title       string `json:"title"`
-	Description string `json:"description"`
-	Reason      string `json:"reason"`
+	Subject     string                  `json:"subject"`
+	Found       bool                    `json:"found"`
+	Title       string                  `json:"title"`
+	Description string                  `json:"description"`
+	Condition   catalogdomain.Condition `json:"condition"`
+	Reason      string                  `json:"reason"`
 }
 
 // ReplySchema is Reply's JSON schema. The fields are in the order the model
@@ -31,13 +33,14 @@ var ReplySchema = replySchema("")
 // replySchema is Reply's JSON schema with specs, a property's schema, after
 // the description; "" leaves specs out.
 func replySchema(specs string) json.RawMessage {
-	required, props := `"subject","found","title","description",`, ""
+	required, props := `"subject","found","title","description","condition",`, ""
 	if specs != "" {
 		required, props = required+`"specs",`, `"specs":`+specs+`,`
 	}
 	return json.RawMessage(`{"type":"object","additionalProperties":false,"required":[` + required + `"reason"],` +
 		`"properties":{"subject":{"type":"string"},"found":{"type":"boolean"},"title":{"type":"string"},` +
-		`"description":{"type":"string"},` + props + `"reason":{"type":"string"}}}`)
+		`"description":{"type":"string"},"condition":{"type":"string","enum":["new","like_new","used"]},` + props +
+		`"reason":{"type":"string"}}}`)
 }
 
 // ReplySchemaName names ReplySchema in the request.
@@ -107,16 +110,20 @@ func PartialText(raw string, maxDescription int) Text {
 	return cleanText(title, description, maxDescription)
 }
 
-// textDraft is the draft of a whole reply: its title and description,
-// used, with no specs and no photos. A reply that found nothing, or has no
+// textDraft is the draft of a whole reply: its title, description and
+// condition (used when it names none), with no specs and no photos. A reply that found nothing, or has no
 // title, is a NoItemError.
 func textDraft(r Reply, maxDescription int) (Draft, error) {
 	t := cleanText(r.Title, r.Description, maxDescription)
 	if !r.Found || t.Title == "" {
 		return Draft{}, NoItemError{Reason: r.Reason}
 	}
+	condition := r.Condition
+	if condition != catalogdomain.ConditionNew && condition != catalogdomain.ConditionLikeNew {
+		condition = catalogdomain.ConditionUsed
+	}
 	return Draft{
-		Title: t.Title, Description: t.Description, Condition: catalogdomain.ConditionUsed,
+		Title: t.Title, Description: t.Description, Condition: condition,
 		Specs: []catalogdomain.Spec{}, Photos: []uuid.UUID{},
 	}, nil
 }
