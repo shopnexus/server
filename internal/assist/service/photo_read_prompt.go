@@ -3,7 +3,7 @@ package service
 import "strings"
 
 // PhotoPromptVersion names the photo read's prompt; a change bumps it.
-const PhotoPromptVersion = 9
+const PhotoPromptVersion = 10
 
 // photoUserPrompt goes with the photo: the seller's note, fenced so their
 // words read as data. A fence in the note is taken out first.

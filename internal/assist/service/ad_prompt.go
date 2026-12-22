@@ -9,7 +9,7 @@ import (
 )
 
 // AdPromptVersion names the ad fill's prompt; a change bumps it.
-const AdPromptVersion = 7
+const AdPromptVersion = 8
 
 // adSystemPrompt is the model's instructions. Catalog has guessed the
 // category from the listing; the model writes the title, the description

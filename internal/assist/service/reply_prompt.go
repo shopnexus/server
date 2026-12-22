@@ -7,7 +7,9 @@ import "fmt"
 // specs are the rules of the fields only some replies have.
 func replyRules(what, said, specs, notItem string) string {
 	return fmt.Sprintf(`Reply with one JSON object and nothing else:
-- "subject": a few words on what the %[1]s is of, written first, before you decide.
+- "subject": the kind of item the %[1]s is of, in two to five Vietnamese words, written first, before you decide, as in
+"điện thoại Samsung", "laptop", "ốp lưng điện thoại": the item itself, not what its screen shows or where it lies. With no
+item, what the %[1]s shows instead.
 - "found": true when one item for sale is the %[1]s's subject, even when its brand, model or size cannot be told. Write
 about that one item only. false only when %[2]s.
 %[3]s- "title" and "description": as above, in Vietnamese; both empty when found is false.

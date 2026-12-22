@@ -9,7 +9,7 @@ import (
 
 // PromptVersion names the prompt below; a change bumps it. The read's log
 // line carries it.
-const PromptVersion = 11
+const PromptVersion = 12
 
 // systemPrompt is the model's instructions. The model writes the title,
 // description and specs; catalog guesses the category and the seller fills
