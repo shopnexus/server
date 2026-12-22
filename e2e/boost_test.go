@@ -68,18 +68,25 @@ func devPath(t *testing.T, b boostView) string {
 // back to the return page, which opens the app at the boost.
 func pay(t *testing.T, b boostView, result string) {
 	t.Helper()
-	checkout := call(t, "GET", "/v1/payments/"+paymentOf(t, b)+"/checkout", nil)
+	payFrom(t, b, result, "", "shopnexus://boost/"+b.ID)
+}
+
+// payFrom pays as pay does, with the pages opened with query, and checks
+// the return page leads to want.
+func payFrom(t *testing.T, b boostView, result, query, want string) {
+	t.Helper()
+	checkout := call(t, "GET", "/v1/payments/"+paymentOf(t, b)+"/checkout"+query, nil)
 	if checkout.Status != http.StatusOK || !strings.Contains(string(checkout.Body), devPath(t, b)) {
 		t.Fatalf("checkout page: %d %s", checkout.Status, checkout.Body)
 	}
-	res := call(t, "POST", devPath(t, b), form{"result": {result}})
+	res := call(t, "POST", devPath(t, b)+query, form{"result": {result}})
 	expectStatus(t, res, http.StatusSeeOther)
 	back := res.Header.Get("Location")
-	if back != "/v1/payments/"+paymentOf(t, b)+"/return" {
+	if back != "/v1/payments/"+paymentOf(t, b)+"/return"+query {
 		t.Fatalf("Location %q", back)
 	}
 	page := call(t, "GET", back, nil)
-	if page.Status != http.StatusOK || !strings.Contains(string(page.Body), "shopnexus://boost/"+b.ID) {
+	if page.Status != http.StatusOK || !strings.Contains(string(page.Body), want) {
 		t.Fatalf("return page: %d %s", page.Status, page.Body)
 	}
 }
@@ -261,6 +268,13 @@ func TestPaymentNotify(t *testing.T) {
 	if page.Status != http.StatusOK || strings.Contains(string(page.Body), "shopnexus://boost/") {
 		t.Fatalf("return of no payment: %d %s", page.Status, page.Body)
 	}
+	// Opened from the website, the gateway leads back to its page.
+	other := activeListing(t, seller.AccessToken, nil)
+	web := buy(t, seller.AccessToken, other.ID, "3d", newKey(), http.StatusCreated)
+	if form := call(t, "GET", "/v1/payments/"+paymentOf(t, web)+"/checkout?to=web", nil); !strings.Contains(string(form.Body), `name="to" value="web"`) {
+		t.Fatalf("the website's checkout page: %s", form.Body)
+	}
+	payFrom(t, web, "pay", "?to=web", websiteOrigin+"/boost/"+web.ID)
 }
 
 // A seller who cancels at the gateway leaves the boost failed and hears of

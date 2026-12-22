@@ -208,14 +208,18 @@ func TestPaymentPagesExpire(t *testing.T) {
 		})
 	}
 	early := at(p.ExpiresAt.Add(-time.Second))
-	if f, err := early.Checkout(ctx, p.ID, false); err != nil || f.Action != "http://api.test/v1/dev/payments/"+p.ID.String() {
+	if f, err := early.Checkout(ctx, p.ID, false, false); err != nil || f.Action != "http://api.test/v1/dev/payments/"+p.ID.String() || len(f.Fields) != 0 {
 		t.Fatalf("the checkout in time: %+v %v", f, err)
+	}
+	// From the website the page goes back with to=web.
+	if f, err := early.Checkout(ctx, p.ID, false, true); err != nil || len(f.Fields) != 1 || f.Fields[0] != (payment.Field{Name: "to", Value: "web"}) {
+		t.Fatalf("the website's checkout: %+v %v", f, err)
 	}
 	if _, err := early.DevPayment(ctx, p.ID); err != nil {
 		t.Fatalf("the page in time: %v", err)
 	}
 	late := at(p.ExpiresAt)
-	if _, err := late.Checkout(ctx, p.ID, false); !errors.Is(err, domain.ErrNotFound) {
+	if _, err := late.Checkout(ctx, p.ID, false, false); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("the checkout at expiry: %v", err)
 	}
 	if _, err := late.DevPayment(ctx, p.ID); !errors.Is(err, domain.ErrNotFound) {

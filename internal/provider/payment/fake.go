@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 	"uuid"
@@ -27,9 +28,18 @@ var _ Client = Fake{}
 
 func (Fake) Gateway() Gateway { return FakeSePay }
 
-// Form opens the dev page.
+// Form opens the fake's page, carrying the return URL's query, so the page
+// sends the payer back as the gateway would.
 func (f Fake) Form(o Order) Form {
-	return Form{Method: http.MethodGet, Action: f.PagesURL + "/" + o.ID.String()}
+	form := Form{Method: http.MethodGet, Action: f.PagesURL + "/" + o.ID.String()}
+	if u, err := url.Parse(o.ReturnURL); err == nil {
+		for name, values := range u.Query() {
+			for _, v := range values {
+				form.Fields = append(form.Fields, Field{Name: name, Value: v})
+			}
+		}
+	}
+	return form
 }
 
 func (Fake) Verify(key string, body []byte) (Result, error) {

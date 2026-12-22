@@ -56,8 +56,9 @@ type Service interface {
 	// Many reads the payments among ids, keyed by ID.
 	Many(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]View, error)
 	// Checkout is the form that opens a pending payment's page at the
-	// gateway; domain.ErrNotFound for none, or one past its expiry.
-	Checkout(ctx context.Context, id uuid.UUID, english bool) (payment.Form, error)
+	// gateway; domain.ErrNotFound for none, or one past its expiry. With
+	// web the gateway sends the payer back with ?to=web.
+	Checkout(ctx context.Context, id uuid.UUID, english, web bool) (payment.Form, error)
 	// Notify records the gateway's server-to-server report (IPN): the
 	// X-Secret-Key header's value and the body.
 	Notify(ctx context.Context, key string, body []byte) NotifyAnswer

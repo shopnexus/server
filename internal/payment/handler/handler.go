@@ -20,9 +20,14 @@ import (
 type Handler struct {
 	svc service.Service
 	log *slog.Logger
+	// website is the website's origin, where ?to=web goes back; empty
+	// sends everyone to the app.
+	website string
 }
 
-func New(svc service.Service, log *slog.Logger) *Handler { return &Handler{svc: svc, log: log} }
+func New(svc service.Service, log *slog.Logger, website string) *Handler {
+	return &Handler{svc: svc, log: log, website: website}
+}
 
 // Register adds the payment pages and the gateway's IPN, open to anyone,
 // and with the fake the dev payment page.
@@ -79,22 +84,22 @@ type page struct {
 // pageText is each language's text of the pages.
 var pageText = map[locale.Tag]map[string]string{
 	locale.Vietnamese: {
-		"paid": "Đã thanh toán", "paid_text": "ShopNexus đã nhận tiền. Quay lại ứng dụng để xem gói của bạn.",
+		"paid": "Đã thanh toán", "paid_text": "ShopNexus đã nhận tiền. Gói của bạn bắt đầu ngay.",
 		"failed": "Chưa thanh toán", "failed_text": "Giao dịch chưa thành công nên bạn chưa bị trừ tiền.",
-		"pending": "Đang chờ xác nhận", "pending_text": "Cổng thanh toán chưa báo kết quả. Ứng dụng sẽ cập nhật sau ít phút.",
-		"unknown": "Không tìm thấy giao dịch", "unknown_text": "Liên kết này không còn đúng. Mở ứng dụng để xem lại.",
+		"pending": "Đang chờ xác nhận", "pending_text": "Cổng thanh toán chưa báo kết quả. ShopNexus sẽ cập nhật sau ít phút.",
+		"unknown": "Không tìm thấy giao dịch", "unknown_text": "Liên kết này không còn đúng. Mở ShopNexus để xem lại.",
 		"open": "Mở ShopNexus", "dev": "Cổng thanh toán thử", "pay": "Thanh toán", "cancel": "Hủy",
 		"checkout": "Đang mở trang thanh toán", "checkout_text": "Nếu trang không tự mở, bấm Tiếp tục.", "continue": "Tiếp tục",
-		"closed": "Lần thanh toán đã đóng", "closed_text": "Lần thanh toán này đã hết hạn hoặc đã xong. Mở ứng dụng để xem lại.",
+		"closed": "Lần thanh toán đã đóng", "closed_text": "Lần thanh toán này đã hết hạn hoặc đã xong. Mở ShopNexus để xem lại.",
 	},
 	locale.English: {
-		"paid": "Paid", "paid_text": "ShopNexus received the money. Go back to the app to see your package.",
+		"paid": "Paid", "paid_text": "ShopNexus received the money. Your package starts now.",
 		"failed": "Not paid", "failed_text": "The payment did not go through, so nothing was charged.",
-		"pending": "Waiting for confirmation", "pending_text": "The gateway has not reported the result yet. The app updates in a few minutes.",
-		"unknown": "Payment not found", "unknown_text": "This link is no longer valid. Open the app to check.",
+		"pending": "Waiting for confirmation", "pending_text": "The gateway has not reported the result yet. ShopNexus updates in a few minutes.",
+		"unknown": "Payment not found", "unknown_text": "This link is no longer valid. Open ShopNexus to check.",
 		"open": "Open ShopNexus", "dev": "Test payment gateway", "pay": "Pay", "cancel": "Cancel",
 		"checkout": "Opening the payment page", "checkout_text": "If the page does not open, tap Continue.", "continue": "Continue",
-		"closed": "Payment closed", "closed_text": "This payment has expired or is already done. Open the app to check.",
+		"closed": "Payment closed", "closed_text": "This payment has expired or is already done. Open ShopNexus to check.",
 	},
 }
 
@@ -125,19 +130,39 @@ type paymentPath struct {
 	ID uuid.UUID `json:"-" path:"id"`
 }
 
+// pagePath is a page's payment and where it was opened: to=web for the
+// website, anything else for the app.
+type pagePath struct {
+	ID uuid.UUID `json:"-" path:"id"`
+	To string    `json:"-" query:"to"`
+}
+
+// back is where a page sends the payer: shopnexus://{path} for the app,
+// or the website's /{path}, under /en for English.
+func (h *Handler) back(in pagePath, lang locale.Tag, path string) template.URL {
+	if in.To != "web" || h.website == "" {
+		return template.URL("shopnexus://" + path) //nolint:gosec // built from stored IDs
+	}
+	prefix := "/"
+	if lang == locale.English {
+		prefix = "/en/"
+	}
+	return template.URL(h.website + prefix + path) //nolint:gosec // the configured origin and stored IDs
+}
+
 // Checkout serves the page the app opens: it posts the gateway's checkout
 // form at once, or says the payment is closed.
 func (h *Handler) Checkout(w http.ResponseWriter, r *http.Request) {
-	var in paymentPath
+	var in pagePath
 	if err := httpx.Bind(r, &in); err != nil {
 		httpx.WriteError(w, r, h.log, err)
 		return
 	}
 	lang := locale.Negotiate(w, r)
 	t := pageText[lang]
-	form, err := h.svc.Checkout(r.Context(), in.ID, lang == locale.English)
+	form, err := h.svc.Checkout(r.Context(), in.ID, lang == locale.English, in.To == "web")
 	if errors.Is(err, domain.ErrNotFound) {
-		h.render(w, r, page{Lang: string(lang), Title: t["closed"], Text: t["closed_text"], Button: t["open"], Link: "shopnexus://"})
+		h.render(w, r, page{Lang: string(lang), Title: t["closed"], Text: t["closed_text"], Button: t["open"], Link: h.back(in, lang, "")})
 		return
 	}
 	if err != nil {
@@ -148,9 +173,10 @@ func (h *Handler) Checkout(w http.ResponseWriter, r *http.Request) {
 }
 
 // Return serves the page the gateway sends the payer back to. It opens the
-// app at the product the payment was for: shopnexus://{product}/{id}.
+// app at the product the payment was for, shopnexus://{product}/{id}, or
+// with to=web the website's /{product}/{id}.
 func (h *Handler) Return(w http.ResponseWriter, r *http.Request) {
-	var in paymentPath
+	var in pagePath
 	if err := httpx.Bind(r, &in); err != nil {
 		httpx.WriteError(w, r, h.log, err)
 		return
@@ -162,7 +188,7 @@ func (h *Handler) Return(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, h.log, err)
 		return
 	}
-	p := page{Lang: string(lang), Title: t["unknown"], Text: t["unknown_text"], Button: t["open"], Link: "shopnexus://"}
+	p := page{Lang: string(lang), Title: t["unknown"], Text: t["unknown_text"], Button: t["open"], Link: h.back(in, lang, "")}
 	if ret.Found {
 		key := "pending"
 		switch ret.Payment.Status {
@@ -174,7 +200,7 @@ func (h *Handler) Return(w http.ResponseWriter, r *http.Request) {
 		default:
 		}
 		p.Title, p.Text = t[key], t[key+"_text"]
-		p.Link = template.URL("shopnexus://" + string(ret.Payment.Product) + "/" + ret.Payment.ProductID.String()) //nolint:gosec // built from stored IDs
+		p.Link = h.back(in, lang, string(ret.Payment.Product)+"/"+ret.Payment.ProductID.String())
 	}
 	h.render(w, r, p)
 }
@@ -199,7 +225,7 @@ func (h *Handler) DevPage(w http.ResponseWriter, r *http.Request) {
 // DevPay pays or cancels at the fake, then sends the browser to the return
 // page as SePay does.
 func (h *Handler) DevPay(w http.ResponseWriter, r *http.Request) {
-	var in paymentPath
+	var in pagePath
 	if err := httpx.Bind(r, &in); err != nil {
 		httpx.WriteError(w, r, h.log, err)
 		return
@@ -208,6 +234,10 @@ func (h *Handler) DevPay(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, h.log, err)
 		return
 	}
-	w.Header().Set("Location", "/v1/payments/"+in.ID.String()+"/return")
+	back := "/v1/payments/" + in.ID.String() + "/return"
+	if in.To == "web" {
+		back += "?to=web"
+	}
+	w.Header().Set("Location", back)
 	w.WriteHeader(http.StatusSeeOther)
 }

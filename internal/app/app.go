@@ -502,7 +502,7 @@ func mountModules(router *httpx.Router, doc *openapi3.T, pool *pgxpool.Pool, in 
 	}, accounts, catalogm.Service, dealm.Service, chatm.Service, mediam.Service)
 	consolem := console.Mount(d, console.Settings{Keys: consoleKeys, Config: cfg.Console}, accounts, supportm.Service, feedbackm.Service, trustm.Service,
 		catalogm.Service)
-	paymentm := paymentmodule.Mount(d, payments, cfg.Payment.PublicURL)
+	paymentm := paymentmodule.Mount(d, payments, cfg.Payment.PublicURL, website)
 	packages := make([]boostdomain.Package, len(cfg.Boost.Packages))
 	for i, p := range cfg.Boost.Packages {
 		packages[i] = boostdomain.PackageOf(p.Days, p.Price)

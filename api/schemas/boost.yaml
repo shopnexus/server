@@ -82,7 +82,8 @@ Boost:
         gateway's payment page; present while awaiting_payment. Open it in
         a browser tab. Once paid or cancelled the gateway sends the
         browser to the server's return page, which opens
-        shopnexus://boost/{id}; the app then reads this boost again. Only
+        shopnexus://boost/{id}; the app then reads this boost again. The
+        website opens it with ?to=web and gets its /boost/{id} back. Only
         the server's own check with the gateway moves the status, never the
         redirect.
     payment_expires_at:

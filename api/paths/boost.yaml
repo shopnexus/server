@@ -168,6 +168,13 @@ paymentCheckout:
       schema:
         type: string
         format: uuid
+    - name: to
+      in: query
+      description: Where the payment was opened; web sends the payer back to the website instead of the app.
+      schema:
+        type: string
+        enum: [app, web]
+        default: app
   get:
     operationId: getPaymentCheckout
     x-uc: [UC-LST-03]
@@ -179,7 +186,8 @@ paymentCheckout:
       not run the script; the gateway's page is in the request's language.
       A payment that is no longer pending, or past its expires_at, gets a
       page in the request's language that says it is closed and opens the
-      app, so no money is taken for it.
+      app, so no money is taken for it. With to=web the gateway sends the
+      payer back with to=web too.
     tags: [payment, internal]
     security: []
     responses:
@@ -199,6 +207,13 @@ paymentReturn:
       schema:
         type: string
         format: uuid
+    - name: to
+      in: query
+      description: Where the payment was opened; web sends the payer back to the website instead of the app.
+      schema:
+        type: string
+        enum: [app, web]
+        default: app
   get:
     operationId: getPaymentReturn
     x-uc: [UC-LST-03]
@@ -210,8 +225,9 @@ paymentReturn:
       when it says CANCELLED, and otherwise leaves it to the IPN or the
       expiry. The answer is a small page in the request's language that
       tells the result and opens the app at shopnexus://boost/{boost_id},
-      with a button for a browser that does not follow it. An unknown
-      payment gets a page that says so.
+      or with to=web the website at /boost/{boost_id} (/en/boost/{boost_id}
+      in English), with a button for a browser that does not follow it. An
+      unknown payment gets a page that says so.
     tags: [payment, internal]
     security: []
     responses:
