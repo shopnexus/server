@@ -374,7 +374,7 @@ func TestBoostRefusals(t *testing.T) {
 // A stack that takes no payments lists the packages unavailable and
 // refuses a purchase of a package or a plan.
 //
-// UC-LST-03 E1, UC-LST-05.
+// UC-LST-03 E1, UC-LST-05 E1.
 func TestBoostWithoutPayments(t *testing.T) {
 	t.Parallel()
 	cfg := serverConfig

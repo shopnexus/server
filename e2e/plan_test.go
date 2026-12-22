@@ -69,7 +69,7 @@ func boostWithCredit(t *testing.T, token, listing string) Response {
 // from the website, and spends one of its boosts on a listing, which moves
 // up at once. Another plan is refused while one is paid or awaits payment.
 //
-// UC-LST-05.
+// UC-LST-05 A1, A2, A3, E5, E6, E8, E9; UC-LST-03 A8.
 func TestSellerPlan(t *testing.T) {
 	t.Parallel()
 	seller, _ := newAccount(t)
@@ -158,7 +158,7 @@ func TestSellerPlan(t *testing.T) {
 
 // The checks before a plan purchase, and a payment cancelled at the gateway.
 //
-// UC-LST-05.
+// UC-LST-05 E2, E3, E4, E7.
 func TestPlanRefusals(t *testing.T) {
 	t.Parallel()
 	seller, _ := newAccount(t)
@@ -172,6 +172,10 @@ func TestPlanRefusals(t *testing.T) {
 	emailOnly, _ := newEmailAccount(t)
 	check(t, "no phone", call(t, "POST", "/v1/plan-terms", body, bearer(emailOnly.AccessToken), newKey()),
 		http.StatusForbidden, "phone_required")
+	suspended, _ := newAccount(t)
+	suspend(t, suspended.Account.ID)
+	check(t, "suspended", call(t, "POST", "/v1/plan-terms", body, bearer(suspended.AccessToken), newKey()),
+		http.StatusForbidden, "account_suspended")
 	check(t, "mine signed out", call(t, "GET", "/v1/plans/mine", nil), http.StatusUnauthorized, "")
 	check(t, "malformed", call(t, "POST", "/v1/plan-terms", raw{"application/json", "{"}, bearer(token), newKey()),
 		http.StatusBadRequest, "")
