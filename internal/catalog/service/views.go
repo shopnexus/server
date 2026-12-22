@@ -57,7 +57,8 @@ type ReportedListing struct {
 }
 
 // Summary is what another module reads of a listing, in any status.
-// CoverThumbURL is empty until the cover is processed.
+// Status is the one others see: an active listing of a suspended seller
+// reads as hidden, so no one opens a deal or a chat on it. CoverThumbURL is empty until the cover is processed.
 // ReservedFor is the order a reserved listing is held for. A flow of
 // module deal journals a Summary, hence the JSON tags.
 type Summary struct {

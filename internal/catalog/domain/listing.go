@@ -284,6 +284,16 @@ func (l *Listing) BumpedAt() *time.Time            { return l.s.BumpedAt }
 func (l *Listing) SoldOrder() *uuid.UUID           { return l.s.SoldOrder }
 func (l *Listing) HeldAt() *time.Time              { return l.s.HeldAt }
 
+// PublicStatus is the status everyone but the seller sees: an active
+// listing shows as hidden while its seller's suspension is in force, and
+// shows again once it ends (BR-MOD-02).
+func (l *Listing) PublicStatus() Status {
+	if l.s.Status == StatusActive && l.s.SellerSuspended {
+		return StatusHidden
+	}
+	return l.s.Status
+}
+
 // Uploads returns the upload IDs of the listing's photos.
 func (l *Listing) Uploads() []uuid.UUID {
 	out := make([]uuid.UUID, len(l.s.Photos))
@@ -541,6 +551,9 @@ type ListingState struct {
 	// PreviousPrice is 0 when PriceChangedAt is nil.
 	PreviousPrice  int64      `json:"previous_price,omitempty"`
 	PriceChangedAt *time.Time `json:"price_changed_at,omitempty"`
+	// SellerSuspended is read with the listing, never written: the
+	// seller's suspension is in force.
+	SellerSuspended bool `json:"seller_suspended,omitempty"`
 }
 
 // RestoreListing rebuilds a stored listing. Stores only.

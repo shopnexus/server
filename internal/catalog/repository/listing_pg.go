@@ -37,7 +37,7 @@ func scanListing(row pgx.CollectableRow) (domain.Listing, error) {
 	if err := row.Scan(&st.ID, &st.SellerID, &st.Title, &st.Price, &st.Description, &st.CategoryCode, &st.Condition,
 		&st.AllowOffers, &st.CommuneCode, &st.Photos, &st.Specs, &st.Status, &st.Rejection, &reservedFor, &st.WriteID, &st.CreatedAt,
 		&st.UpdatedAt, &st.PublishedAt, &st.SoldAt, &st.DeletedAt, &st.Lat, &st.Lng, &st.HeldAt, &previousPrice, &st.PriceChangedAt,
-		&st.SoldOrder, &st.Code, &st.BumpedAt); err != nil {
+		&st.SoldOrder, &st.Code, &st.BumpedAt, &st.SellerSuspended); err != nil {
 		return domain.Listing{}, fmt.Errorf("scan listing: %w", err)
 	}
 	if reservedFor != nil {
@@ -78,9 +78,15 @@ func args(st domain.ListingState) pgx.StrictNamedArgs {
 	}
 }
 
-// listingSelect is listingColumns and the columns only their own writes
-// set.
-const listingSelect = listingColumns + `, bumped_at`
+// listingSelect is listingColumns, the columns only their own writes set
+// and whether the seller's suspension is in force.
+const listingSelect = listingColumns + `, bumped_at, seller_id IN (SELECT id FROM account.suspended_accounts)`
+
+// shownToOthers keeps out the active listings of sellers whose suspension
+// is in force, on the listings alias given.
+func shownToOthers(alias string) string {
+	return `NOT (` + alias + `status = 'active' AND ` + alias + `seller_id IN (SELECT id FROM account.suspended_accounts))`
+}
 
 // lockSeller makes the inserts and saves that may add to a seller's
 // listings on sale wait for each other, so a count they read stays true
@@ -316,7 +322,7 @@ func (s pgListings) ListFresh(ctx context.Context, seller uuid.UUID, statuses []
 		cursor = p.Cursor
 	}
 	rows, err := s.db.Query(ctx, `SELECT `+listingSelect+` FROM catalog.listings
-WHERE seller_id = @seller AND status = ANY(@statuses) AND id <> ALL(@except)
+WHERE seller_id = @seller AND status = ANY(@statuses) AND id <> ALL(@except) AND `+shownToOthers("")+`
   AND (@cursor::uuid IS NULL OR (fresh_at, id) < (SELECT fresh_at, id FROM catalog.listings WHERE id = @cursor))
 ORDER BY fresh_at DESC, id DESC LIMIT @limit`,
 		pgx.StrictNamedArgs{"seller": seller, "statuses": statuses, "except": except, "cursor": cursor, "limit": p.Fetch()})

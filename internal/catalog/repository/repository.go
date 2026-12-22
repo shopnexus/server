@@ -69,6 +69,7 @@ type Listings interface {
 	// p.Before() and not in except, newest first, at most p.Fetch().
 	ListBySeller(ctx context.Context, seller uuid.UUID, statuses []domain.Status, except []uuid.UUID, p page.Request) ([]domain.Listing, error)
 	// ListFresh is a query: seller's listings in statuses not in except,
+	// as others see them (none active while the seller is suspended),
 	// newest first as domain.SortNewest orders them, after the listing
 	// p.Cursor names, at most p.Fetch().
 	ListFresh(ctx context.Context, seller uuid.UUID, statuses []domain.Status, except []uuid.UUID, p page.Request) ([]domain.Listing, error)

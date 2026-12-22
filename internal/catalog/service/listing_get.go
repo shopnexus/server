@@ -12,7 +12,8 @@ import (
 )
 
 // Get reads a listing, its specs named in t. Anyone sees an active or
-// reserved listing; its seller also sees it in any other state but deleted.
+// reserved listing, as Listing.PublicStatus tells it; its seller also sees
+// it in any other state but deleted.
 func (c *Catalog) Get(ctx context.Context, viewer *uuid.UUID, id uuid.UUID, t locale.Tag) (ListingView, error) {
 	v, _, err := c.GetNear(ctx, viewer, id, domain.Near{}, t)
 	return v, err
@@ -28,7 +29,7 @@ func (c *Catalog) GetNear(ctx context.Context, viewer *uuid.UUID, id uuid.UUID, 
 		return ListingView{}, nil, err
 	}
 	owner := viewer != nil && *viewer == l.SellerID()
-	public := slices.Contains(domain.Public, l.Status())
+	public := slices.Contains(domain.Public, l.PublicStatus())
 	if l.Status() == domain.StatusDeleted || (!public && !owner) {
 		return ListingView{}, nil, domain.ErrNotFound
 	}
@@ -105,7 +106,7 @@ func (c *Catalog) IDsBySlug(ctx context.Context, slugs []string) (map[string]uui
 }
 
 // Summaries reads listings in any status, deleted included, for other
-// modules.
+// modules. Status is the one others see (Listing.PublicStatus).
 func (c *Catalog) Summaries(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]Summary, error) {
 	rows, err := c.d.Listings.GetMany(ctx, ids)
 	if err != nil {
@@ -116,7 +117,7 @@ func (c *Catalog) Summaries(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID
 		l := &rows[i]
 		s := Summary{
 			ID: l.ID(), Slug: l.Slug(), SellerID: l.SellerID(), Title: l.Title(), Price: l.Price(), AllowOffers: l.AllowOffers(),
-			Status: l.Status(), ReservedFor: l.ReservedFor(), CategoryCode: l.CategoryCode(), Condition: l.Condition(),
+			Status: l.PublicStatus(), ReservedFor: l.ReservedFor(), CategoryCode: l.CategoryCode(), Condition: l.Condition(),
 			CommuneCode: l.CommuneCode(),
 		}
 		if p := l.Photos(); len(p) > 0 && p[0].Keys.Thumb != "" {

@@ -71,9 +71,9 @@ func (c *Catalog) Search(ctx context.Context, s domain.Search) ([]SearchCard, er
 		for _, id := range ids {
 			// Every search finds active listings only; one that left sale
 			// since, as in kept hits, or was deleted after the index scan is
-			// gone.
+			// gone, and so is one whose seller was suspended since.
 			l, ok := byID[id]
-			if !ok || l.Status() != domain.StatusActive {
+			if !ok || l.PublicStatus() != domain.StatusActive {
 				continue
 			}
 			if s.Keep > 0 {

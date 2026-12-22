@@ -28,7 +28,7 @@ func (c *Catalog) Similar(ctx context.Context, listing uuid.UUID) ([]uuid.UUID, 
 	if err != nil {
 		return nil, fmt.Errorf("read the listing: %w", err)
 	}
-	if !slices.Contains(domain.Public, l.Status()) {
+	if !slices.Contains(domain.Public, l.PublicStatus()) {
 		return nil, domain.ErrNotFound
 	}
 	state, err := c.d.Vectors.State(ctx, listing, c.d.TextVersion, c.d.ImageVersion)

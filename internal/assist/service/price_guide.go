@@ -116,7 +116,8 @@ func (a *Assist) PriceGuide(ctx context.Context, account uuid.UUID, in PriceGuid
 	}
 	for _, s := range first {
 		sum, ok := summaries[s.ListingID]
-		if !ok || slices.Contains(blocked, sum.SellerID) { // deleted since the sample, or blocked
+		// Deleted or hidden since the sample, or blocked.
+		if !ok || slices.Contains(blocked, sum.SellerID) || !s.Sold && sum.Status == catalogdomain.StatusHidden {
 			continue
 		}
 		sv := SimilarView{

@@ -285,8 +285,8 @@ func (q *query) filters(s domain.Search) string {
 }
 
 // plain is the conditions the index does not hold, as plain SQL on the
-// listings alias: the province off the BM25 scan, the seller, the IDs filter and the listings
-// and sellers left out.
+// listings alias: the province off the BM25 scan, the seller, the IDs filter, the listings
+// and sellers left out and the suspended sellers.
 func (q *query) plain(s domain.Search, alias string) []string {
 	var out []string
 	// The index holds the province for the BM25 scan, which passes no alias.
@@ -305,7 +305,9 @@ func (q *query) plain(s domain.Search, alias string) []string {
 	if len(s.ExcludeSellers) > 0 {
 		out = append(out, alias+`seller_id <> ALL(`+q.arg(s.ExcludeSellers, "uuid[]")+`)`)
 	}
-	return out
+	// Every search finds active listings only, so a suspended seller's
+	// listings are all out.
+	return append(out, alias+`seller_id NOT IN (SELECT id FROM account.suspended_accounts)`)
 }
 
 // points is a listing's boost points as plain SQL on l: each boost's
