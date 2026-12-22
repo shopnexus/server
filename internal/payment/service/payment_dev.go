@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"fmt"
-	"net/url"
 	"uuid"
 
 	"github.com/shopnexus/server/internal/payment/domain"
@@ -11,8 +10,7 @@ import (
 )
 
 // pending reads a payment the fake still waits on; domain.ErrNotFound for
-// another, one past its expiry as VNPay's page refuses it, or when the
-// gateway is not the fake.
+// another, one past its expiry, or when the gateway is not the fake.
 func (s *Payments) pending(ctx context.Context, id uuid.UUID) (payment.Fake, domain.Payment, error) {
 	fake, ok := s.d.Gateway.(payment.Fake)
 	if !ok {
@@ -36,16 +34,20 @@ func (s *Payments) DevPayment(ctx context.Context, id uuid.UUID) (View, error) {
 	return p.State(), nil
 }
 
-// DevPay makes the IPN call VNPay would, in process and through the same
-// signature check, then hands back the query for the return page.
-func (s *Payments) DevPay(ctx context.Context, id uuid.UUID, paid bool) (url.Values, error) {
+// DevPay does what SePay does once the payer acts. Pay sends the IPN SePay
+// would, in process and through the same key check. Cancel records what
+// the return page would once SePay answered CANCELLED.
+func (s *Payments) DevPay(ctx context.Context, id uuid.UUID, paid bool) error {
 	fake, p, err := s.pending(ctx, id)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	q := fake.Callback(id, p.Amount(), paid, s.d.Now())
-	if a := s.Notify(ctx, q); a != answerRecorded && a != answerDone {
-		return nil, fmt.Errorf("fake IPN of payment %s answered %s %s", id, a.RspCode, a.Message)
+	if !paid {
+		err = s.report(ctx, id, domain.Result{Amount: p.Amount(), ResultCode: "CANCELLED"}, s.d.Now(), uuid.NewV7(), uuid.NewV7())
+		return err
 	}
-	return q, nil
+	if a := s.Notify(ctx, payment.FakeKey, fake.IPN(id, p.Amount(), s.d.Now())); a != NotifyDone {
+		return fmt.Errorf("fake IPN of payment %s answered %d", id, a)
+	}
+	return nil
 }

@@ -37,7 +37,7 @@ func TestPaymentInsertOncePerProductAndSave(t *testing.T) {
 	}
 
 	stale := got
-	if _, err = got.Report(domain.Result{Amount: 15_000, Paid: true, ResultCode: "00", TransactionNo: "123", BankCode: "NCB"}, at); err != nil {
+	if _, err = got.Report(domain.Result{Amount: 15_000, Paid: true, ResultCode: "CAPTURED", GatewayRef: "SEPAY-123", Method: "BANK_TRANSFER"}, at); err != nil {
 		t.Fatal(err)
 	}
 	ev := events.Event{ID: uuid.NewV7(), Kind: events.PaymentSucceeded, SubjectID: got.ID(), OccurredAt: at}
@@ -54,7 +54,7 @@ func TestPaymentInsertOncePerProductAndSave(t *testing.T) {
 	}
 	saved := many[got.ID()]
 	st := saved.State()
-	if st.Status != domain.StatusPaid || st.GatewayRef != "123" || st.BankCode != "NCB" || st.PaidAt == nil || !st.PaidAt.Equal(at) {
+	if st.Status != domain.StatusPaid || st.GatewayRef != "SEPAY-123" || st.BankCode != "BANK_TRANSFER" || st.PaidAt == nil || !st.PaidAt.Equal(at) {
 		t.Fatalf("saved %+v", st)
 	}
 	var n int

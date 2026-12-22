@@ -38,13 +38,15 @@ type Product string
 
 const ProductBoost Product = "boost"
 
-// Result is what the gateway reported of a payment, signature checked.
+// Result is a final result the gateway reported of a payment: paid, or
+// closed without the money. GatewayRef is the gateway's own ID of it,
+// Method how the payer paid.
 type Result struct {
-	Amount        int64
-	Paid          bool
-	ResultCode    string
-	TransactionNo string
-	BankCode      string
+	Amount     int64
+	Paid       bool
+	ResultCode string
+	GatewayRef string
+	Method     string
 }
 
 // Outcome is what a result changed.
@@ -80,10 +82,10 @@ func (p *Payment) Report(r Result, now time.Time) (Outcome, error) {
 	switch {
 	case r.Paid && (p.s.Status == StatusPending || p.s.Status == StatusFailed || p.s.Status == StatusExpired):
 		p.s.Status, p.s.PaidAt, p.s.ClosedAt = StatusPaid, &now, nil
-		p.s.GatewayRef, p.s.BankCode, p.s.ResultCode = r.TransactionNo, r.BankCode, r.ResultCode
+		p.s.GatewayRef, p.s.BankCode, p.s.ResultCode = r.GatewayRef, r.Method, r.ResultCode
 		return Paid, nil
 	case !r.Paid && p.s.Status == StatusPending:
-		p.s.Status, p.s.ClosedAt, p.s.ResultCode, p.s.BankCode = StatusFailed, &now, r.ResultCode, r.BankCode
+		p.s.Status, p.s.ClosedAt, p.s.ResultCode, p.s.BankCode = StatusFailed, &now, r.ResultCode, r.Method
 		return Failed, nil
 	default:
 		return Unchanged, nil

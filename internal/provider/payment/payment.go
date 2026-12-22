@@ -1,58 +1,60 @@
 // Package payment takes a payer to a payment gateway's page and reads what
-// the gateway reports: VNPay, written from its public API docs, and Fake,
-// which signs as VNPay does and stands in for it in development and tests.
+// the gateway reports: SePay's payment gateway, written from its public API
+// docs and SDKs, and Fake, which reports as SePay does and stands in for it
+// in development and tests.
 package payment
 
 import (
 	"context"
 	"errors"
-	"net/url"
+	"strconv"
 	"strings"
-	"time"
 	"uuid"
 )
 
-// Gateway names the gateway a payment went through: vnpay, or fake.
+// Gateway names the gateway a payment went through: sepay, or fake.
 type Gateway string
 
 const (
-	VNPay      Gateway = "vnpay"
-	FakeVNPay  Gateway = "fake"
-	resultPaid         = "00"
-	// ResultCancelled is VNPay's response code for a payer who cancelled.
-	ResultCancelled = "24"
+	SePay     Gateway = "sepay"
+	FakeSePay Gateway = "fake"
 )
 
 var (
-	// ErrBadSignature is a callback whose vnp_SecureHash does not check.
-	ErrBadSignature = errors.New("payment: the signature does not check")
-	// ErrNotFound is a payment the gateway does not know.
+	// ErrBadKey is an IPN whose secret key does not check.
+	ErrBadKey = errors.New("payment: the IPN's secret key does not check")
+	// ErrNotFound is a payment the gateway does not know: the payer never
+	// opened its page.
 	ErrNotFound = errors.New("payment: the gateway does not know the payment")
-	// ErrRefused is a request the gateway refused; the error carries its code.
+	// ErrRefused is a request the gateway refused; the error carries its
+	// HTTP status and message.
 	ErrRefused = errors.New("payment: the gateway refused the request")
 )
 
-// RefusedError is ErrRefused with the gateway's response code and message.
-type RefusedError struct{ Code, Message string }
+// RefusedError is ErrRefused with the gateway's HTTP status and message.
+type RefusedError struct {
+	Status  int
+	Message string
+}
 
-func (e RefusedError) Error() string { return ErrRefused.Error() + ": " + e.Code + " " + e.Message }
+func (e RefusedError) Error() string {
+	return ErrRefused.Error() + ": HTTP " + strconv.Itoa(e.Status) + " " + e.Message
+}
 
 func (RefusedError) Is(target error) bool { return target == ErrRefused }
 
-// Order is what a payment page charges. Ref is the order reference the
-// gateway keeps (vnp_TxnRef); Info is a line of plain ASCII.
+// Order is what a payment page charges. ReturnURL is where the gateway
+// sends the payer back, whatever the result.
 type Order struct {
-	ID        uuid.UUID
-	Amount    int64 // in đồng
-	Info      string
-	IP        string
-	English   bool
-	CreatedAt time.Time
-	ExpiresAt time.Time
+	ID          uuid.UUID
+	Amount      int64 // in đồng
+	Description string
+	English     bool
+	ReturnURL   string
 }
 
-// Ref is the gateway's order reference of a payment: its ID without
-// hyphens, which VNPay takes as alphanumeric.
+// Ref is the gateway's order reference of a payment (SePay's
+// order_invoice_number): its ID without hyphens.
 func Ref(id uuid.UUID) string { return strings.ReplaceAll(id.String(), "-", "") }
 
 // IDOf reads a payment's ID back from its Ref; false for another string.
@@ -64,62 +66,54 @@ func IDOf(ref string) (uuid.UUID, bool) {
 	return id, err == nil
 }
 
-// Result is a payment's result as the gateway reports it, signature
-// checked. Paid is VNPay's response code and transaction status both 00.
-type Result struct {
-	Ref               string
-	Amount            int64 // in đồng
-	Paid              bool
-	ResponseCode      string
-	TransactionStatus string
-	TransactionNo     string
-	BankCode          string
+// Form is what the payer's browser sends to open a payment page: Fields,
+// in their order, to Action with Method.
+type Form struct {
+	Method string
+	Action string
+	Fields []Field
 }
 
-// Lookup names a payment to ask the gateway about.
-type Lookup struct {
-	ID            uuid.UUID
-	Amount        int64
-	Info          string
-	TransactionNo string
-	CreatedAt     time.Time
+// Field is one form field.
+type Field struct{ Name, Value string }
+
+// Status is where the gateway says a payment is.
+type Status string
+
+const (
+	// Pending is a payment the payer may still pay.
+	Pending Status = "pending"
+	// Paid is a payment whose money arrived.
+	Paid Status = "paid"
+	// Cancelled is a payment the gateway no longer takes money for.
+	Cancelled Status = "cancelled"
+)
+
+// Result is a payment as the gateway reports it. Code is the gateway's own
+// status (SePay's order_status), OrderID its own ID of the payment, Method
+// how the payer paid.
+type Result struct {
+	Ref     string
+	Amount  int64 // in đồng
+	Status  Status
+	Code    string
+	OrderID string
+	Method  string
 }
 
 // Client is one gateway.
 type Client interface {
 	// Gateway names the gateway the payments it makes are kept under.
 	Gateway() Gateway
-	// PayURL is the page the payer pays o on.
-	PayURL(o Order) (string, error)
-	// Verify checks the signature of a callback's query, the return page's
-	// or the IPN's, and reads it; ErrBadSignature when it does not check.
-	Verify(q url.Values) (Result, error)
-	// Query asks the gateway what became of a payment (querydr);
+	// Form opens o's payment page.
+	Form(o Order) Form
+	// Verify checks an IPN's secret key and reads its body; ErrBadKey when
+	// the key does not check.
+	Verify(key string, body []byte) (Result, error)
+	// Query asks the gateway what became of payment ref; ErrNotFound when
+	// it does not know it.
+	Query(ctx context.Context, ref string) (Result, error)
+	// Cancel closes payment ref at the gateway so it takes no money later;
 	// ErrNotFound when it does not know it.
-	Query(ctx context.Context, p Lookup, now time.Time) (Result, error)
+	Cancel(ctx context.Context, ref string) error
 }
-
-// The vnp_ parameters more than one request or answer carries.
-const (
-	keyAmount            = "vnp_Amount"
-	keyOrderInfo         = "vnp_OrderInfo"
-	keyTxnRef            = "vnp_TxnRef"
-	keyCommand           = "vnp_Command"
-	keyIPAddr            = "vnp_IpAddr"
-	keyCreateDate        = "vnp_CreateDate"
-	keyRequestID         = "vnp_RequestId"
-	keyTransactionDate   = "vnp_TransactionDate"
-	keyTmnCode           = "vnp_TmnCode"
-	keyTransactionNo     = "vnp_TransactionNo"
-	keySecureHash        = "vnp_SecureHash"
-	keyVersion           = "vnp_Version"
-	keyResponseCode      = "vnp_ResponseCode"
-	keyTransactionStatus = "vnp_TransactionStatus"
-	keyBankCode          = "vnp_BankCode"
-)
-
-// vietnam is the time zone of every date VNPay reads and writes.
-var vietnam = time.FixedZone("ICT", 7*60*60)
-
-// stamp is a time as VNPay writes dates: yyyyMMddHHmmss in GMT+7.
-func stamp(t time.Time) string { return t.In(vietnam).Format("20060102150405") }

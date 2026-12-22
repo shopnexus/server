@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/url"
 	"time"
 	"uuid"
 
@@ -23,27 +22,31 @@ import (
 type View = domain.State
 
 // OpenInput is a payment to open: amount for the product's row ProductID,
-// paid by Account from IP. Info is the line the gateway shows, in ASCII.
+// paid by Account.
 type OpenInput struct {
 	Account   uuid.UUID
 	Product   domain.Product
 	ProductID uuid.UUID
 	Amount    int64
-	Info      string
-	IP        string
-	English   bool
 }
 
 // NotifyAnswer is what the IPN answers the gateway.
-type NotifyAnswer struct {
-	RspCode string `json:"RspCode"` //nolint:tagliatelle // VNPay's field names.
-	Message string `json:"Message"` //nolint:tagliatelle // VNPay's field names.
-}
+type NotifyAnswer int
+
+const (
+	// NotifyDone is a report recorded, or one there is nothing to record
+	// from; the gateway need not send it again.
+	NotifyDone NotifyAnswer = iota
+	// NotifyBadKey is a report whose secret key does not check.
+	NotifyBadKey
+	// NotifyRetry is a fault here; the gateway sends the report again.
+	NotifyRetry
+)
 
 // Service is module payment, as the modules that sell call it.
 type Service interface {
 	// Available reports whether this server takes payments; with
-	// PAYMENT_VNPAY=off it takes none and Open is domain.ErrUnavailable.
+	// PAYMENT_SEPAY=off it takes none and Open is domain.ErrUnavailable.
 	Available() bool
 	// Open opens a payment and schedules its expiry ExpireAfter later. A
 	// payment for the same product row already open is returned as it is.
@@ -52,26 +55,32 @@ type Service interface {
 	Get(ctx context.Context, id uuid.UUID) (View, error)
 	// Many reads the payments among ids, keyed by ID.
 	Many(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]View, error)
-	// Notify records the gateway's server-to-server report (IPN).
-	Notify(ctx context.Context, q url.Values) NotifyAnswer
-	// Returned reads the payment the gateway sent the payer back from.
-	Returned(ctx context.Context, q url.Values) (Return, error)
+	// Checkout is the form that opens a pending payment's page at the
+	// gateway; domain.ErrNotFound for none, or one past its expiry.
+	Checkout(ctx context.Context, id uuid.UUID, english bool) (payment.Form, error)
+	// Notify records the gateway's server-to-server report (IPN): the
+	// X-Secret-Key header's value and the body.
+	Notify(ctx context.Context, key string, body []byte) NotifyAnswer
+	// Returned reads the payment the gateway sent the payer back from,
+	// after asking the gateway about it while it is pending.
+	Returned(ctx context.Context, id uuid.UUID) (Return, error)
 	// DevPayment reads a pending payment for the fake's page; Fake only.
 	DevPayment(ctx context.Context, id uuid.UUID) (View, error)
-	// DevPay pays or cancels a pending payment as the fake's payer would,
-	// and returns the query the gateway sends the payer back with.
-	DevPay(ctx context.Context, id uuid.UUID, paid bool) (url.Values, error)
+	// DevPay pays or cancels a pending payment as the fake's payer would.
+	DevPay(ctx context.Context, id uuid.UUID, paid bool) error
 }
 
 // Deps is what the service needs. Gateway is nil when the server takes no
-// payments.
+// payments. PublicURL is the server's public origin, which the checkout
+// and return pages are under.
 type Deps struct {
-	Store   repository.Store
-	Gateway payment.Client
-	Ingress *ingress.Client
-	Prefix  string
-	Now     func() time.Time
-	Log     *slog.Logger
+	Store     repository.Store
+	Gateway   payment.Client
+	PublicURL string
+	Ingress   *ingress.Client
+	Prefix    string
+	Now       func() time.Time
+	Log       *slog.Logger
 }
 
 // Payments implements Service.
@@ -136,11 +145,9 @@ func (s *Payments) change(ctx context.Context, id, writeID, eventID uuid.UUID, a
 
 // report records r on payment id: payment.succeeded or payment.failed when
 // it changed the payment.
-func (s *Payments) report(ctx context.Context, id uuid.UUID, r domain.Result, at time.Time, writeID, eventID uuid.UUID) (domain.Outcome, error) {
-	outcome := domain.Unchanged
-	err := s.change(ctx, id, writeID, eventID, at, func(p *domain.Payment) (events.Kind, error) {
-		var err error
-		outcome, err = p.Report(r, at)
+func (s *Payments) report(ctx context.Context, id uuid.UUID, r domain.Result, at time.Time, writeID, eventID uuid.UUID) error {
+	return s.change(ctx, id, writeID, eventID, at, func(p *domain.Payment) (events.Kind, error) {
+		outcome, err := p.Report(r, at)
 		switch {
 		case err != nil:
 			return "", err
@@ -152,21 +159,14 @@ func (s *Payments) report(ctx context.Context, id uuid.UUID, r domain.Result, at
 			return "", nil
 		}
 	})
-	return outcome, err
 }
 
-// result is a gateway's result as the domain reads it.
+// result is a gateway's final result as the domain reads it.
 func result(r payment.Result) domain.Result {
-	return domain.Result{
-		Amount: r.Amount, Paid: r.Paid, ResultCode: r.ResponseCode, TransactionNo: r.TransactionNo, BankCode: r.BankCode,
-	}
+	return domain.Result{Amount: r.Amount, Paid: r.Status == payment.Paid, ResultCode: r.Code, GatewayRef: r.OrderID, Method: r.Method}
 }
 
-// lookup names p to the gateway.
-func lookup(p domain.State) payment.Lookup {
-	return payment.Lookup{ID: p.ID, Amount: p.Amount, Info: info, TransactionNo: p.GatewayRef, CreatedAt: p.CreatedAt}
+// page is the address of one of a payment's pages: checkout or return.
+func (s *Payments) page(id uuid.UUID, name string) string {
+	return s.d.PublicURL + "/v1/payments/" + id.String() + "/" + name
 }
-
-// info is the line every payment shows at the gateway, ASCII as VNPay
-// requires; a request names the payment by its reference.
-const info = "ShopNexus"

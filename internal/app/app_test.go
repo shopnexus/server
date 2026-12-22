@@ -240,18 +240,18 @@ func TestNewRefusesTheFakeGatewayInProdAndUnknownModes(t *testing.T) {
 	cfg.Env, cfg.Email.Sender, cfg.Email.ResendAPIKey = "prod", "resend", "re_test"
 	cfg.Carrier.GHTKMode, cfg.Carrier.GHNMode, cfg.Payment.Mode = "off", "off", "fake"
 	if _, err := New(context.Background(), cfg, discard(), WithPushSender(quietPush{})); err == nil ||
-		!strings.Contains(err.Error(), "PAYMENT_VNPAY=fake") {
+		!strings.Contains(err.Error(), "PAYMENT_SEPAY=fake") {
 		t.Fatalf("fake in prod: %v", err)
 	}
 	cfg = testConfig(t)
 	cfg.Payment.Mode = "cash"
-	if _, err := New(context.Background(), cfg, discard()); err == nil || !strings.Contains(err.Error(), "PAYMENT_VNPAY") {
+	if _, err := New(context.Background(), cfg, discard()); err == nil || !strings.Contains(err.Error(), "PAYMENT_SEPAY") {
 		t.Fatalf("unknown mode: %v", err)
 	}
 }
 
-// The fake gateway's dev page is served with the fake only; VNPay's
-// return page and IPN always are.
+// The fake gateway's dev page is served with the fake only; the checkout
+// and return pages and SePay's IPN always are.
 func TestFakeGatewayServesTheDevPage(t *testing.T) {
 	t.Parallel()
 	for mode, dev := range map[string]bool{"off": false, "fake": true} {
@@ -264,8 +264,9 @@ func TestFakeGatewayServesTheDevPage(t *testing.T) {
 		t.Cleanup(func() { a.Close(context.Background()) })
 		routes := a.Routes()
 		if slices.Contains(routes, httpx.Route{Method: "POST", Path: "/v1/dev/payments/{id}"}) != dev ||
-			!slices.Contains(routes, httpx.Route{Method: "GET", Path: "/v1/payments/vnpay/ipn"}) ||
-			!slices.Contains(routes, httpx.Route{Method: "GET", Path: "/v1/payments/vnpay/return"}) {
+			!slices.Contains(routes, httpx.Route{Method: "POST", Path: "/v1/payments/sepay/ipn"}) ||
+			!slices.Contains(routes, httpx.Route{Method: "GET", Path: "/v1/payments/{id}/checkout"}) ||
+			!slices.Contains(routes, httpx.Route{Method: "GET", Path: "/v1/payments/{id}/return"}) {
 			t.Fatalf("%s: routes %v", mode, routes)
 		}
 	}

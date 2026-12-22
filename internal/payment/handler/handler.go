@@ -1,18 +1,20 @@
-// Package handler serves module payment's HTTP API: the gateway's IPN and
-// return page, and the fake gateway's payment page.
+// Package handler serves module payment's HTTP API: the checkout and
+// return pages, the gateway's IPN, and the fake gateway's payment page.
 package handler
 
 import (
+	"errors"
 	"html/template"
+	"io"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"uuid"
 
 	"github.com/shopnexus/server/internal/payment/domain"
 	"github.com/shopnexus/server/internal/payment/service"
 	"github.com/shopnexus/server/internal/platform/httpx"
 	"github.com/shopnexus/server/internal/platform/locale"
+	"github.com/shopnexus/server/internal/provider/payment"
 )
 
 type Handler struct {
@@ -22,20 +24,45 @@ type Handler struct {
 
 func New(svc service.Service, log *slog.Logger) *Handler { return &Handler{svc: svc, log: log} }
 
-// Register adds the gateway's routes, open to it, and with the fake the
-// dev payment page, open to anyone.
+// Register adds the payment pages and the gateway's IPN, open to anyone,
+// and with the fake the dev payment page.
 func (h *Handler) Register(r *httpx.Router, fake bool) {
-	r.Handle("GET /v1/payments/vnpay/ipn", http.HandlerFunc(h.Notify))
-	r.Handle("GET /v1/payments/vnpay/return", http.HandlerFunc(h.Return))
+	r.Handle("GET /v1/payments/{id}/checkout", http.HandlerFunc(h.Checkout))
+	r.Handle("GET /v1/payments/{id}/return", http.HandlerFunc(h.Return))
+	r.Handle("POST /v1/payments/sepay/ipn", http.HandlerFunc(h.Notify))
 	if fake {
 		r.Handle("GET /v1/dev/payments/{id}", http.HandlerFunc(h.DevPage))
 		r.Handle("POST /v1/dev/payments/{id}", http.HandlerFunc(h.DevPay))
 	}
 }
 
-// Notify serves VNPay's IPN; the answer is always 200 with its RspCode.
+// maxIPN caps an IPN's body; SePay's is about a kilobyte.
+const maxIPN = 64 << 10
+
+// notifyAnswer is the IPN's answer body.
+type notifyAnswer struct {
+	Success bool `json:"success"`
+}
+
+// Notify serves SePay's IPN: 200 once there is nothing to send again, 401
+// for a wrong X-Secret-Key, 500 for a fault here, which SePay retries.
 func (h *Handler) Notify(w http.ResponseWriter, r *http.Request) {
-	httpx.Respond(w, http.StatusOK, h.svc.Notify(r.Context(), r.URL.Query()))
+	body, err := io.ReadAll(http.MaxBytesReader(nil, r.Body, maxIPN))
+	if err != nil {
+		h.log.WarnContext(r.Context(), "read a payment report", "err", err)
+		httpx.Respond(w, http.StatusOK, notifyAnswer{Success: false})
+		return
+	}
+	status := http.StatusInternalServerError
+	switch h.svc.Notify(r.Context(), r.Header.Get("X-Secret-Key"), body) {
+	case service.NotifyDone:
+		status = http.StatusOK
+	case service.NotifyBadKey:
+		status = http.StatusUnauthorized
+	case service.NotifyRetry:
+	default:
+	}
+	httpx.Respond(w, status, notifyAnswer{Success: status == http.StatusOK})
 }
 
 // page is what the return and dev pages show.
@@ -45,6 +72,8 @@ type page struct {
 	Link        template.URL
 	Amount      string
 	Pay, Cancel string
+	// Form is the gateway's checkout form, which the page sends at once.
+	Form *payment.Form
 }
 
 // pageText is each language's text of the pages.
@@ -55,6 +84,8 @@ var pageText = map[locale.Tag]map[string]string{
 		"pending": "Đang chờ xác nhận", "pending_text": "Cổng thanh toán chưa báo kết quả. Ứng dụng sẽ cập nhật sau ít phút.",
 		"unknown": "Không tìm thấy giao dịch", "unknown_text": "Liên kết này không còn đúng. Mở ứng dụng để xem lại.",
 		"open": "Mở ShopNexus", "dev": "Cổng thanh toán thử", "pay": "Thanh toán", "cancel": "Hủy",
+		"checkout": "Đang mở trang thanh toán", "checkout_text": "Nếu trang không tự mở, bấm Tiếp tục.", "continue": "Tiếp tục",
+		"closed": "Lần thanh toán đã đóng", "closed_text": "Lần thanh toán này đã hết hạn hoặc đã xong. Mở ứng dụng để xem lại.",
 	},
 	locale.English: {
 		"paid": "Paid", "paid_text": "ShopNexus received the money. Go back to the app to see your package.",
@@ -62,6 +93,8 @@ var pageText = map[locale.Tag]map[string]string{
 		"pending": "Waiting for confirmation", "pending_text": "The gateway has not reported the result yet. The app updates in a few minutes.",
 		"unknown": "Payment not found", "unknown_text": "This link is no longer valid. Open the app to check.",
 		"open": "Open ShopNexus", "dev": "Test payment gateway", "pay": "Pay", "cancel": "Cancel",
+		"checkout": "Opening the payment page", "checkout_text": "If the page does not open, tap Continue.", "continue": "Continue",
+		"closed": "Payment closed", "closed_text": "This payment has expired or is already done. Open the app to check.",
 	},
 }
 
@@ -75,6 +108,8 @@ a,button.pay{background:#0f766e;color:#fff}button.cancel{background:#e6eeec;colo
 {{if .Link}}<a href="{{.Link}}">{{.Button}}</a><script>location.href={{.Link}}</script>{{end}}
 {{if .Pay}}<form method="post"><button class="pay" name="result" value="pay">{{.Pay}}</button>
 <button class="cancel" name="result" value="cancel">{{.Cancel}}</button></form>{{end}}
+{{with .Form}}<form id="checkout" method="{{.Method}}" action="{{.Action}}">{{range .Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+<button class="pay">{{$.Button}}</button></form><script>document.getElementById("checkout").submit()</script>{{end}}
 </body></html>`))
 
 func (h *Handler) render(w http.ResponseWriter, r *http.Request, p page) {
@@ -86,12 +121,43 @@ func (h *Handler) render(w http.ResponseWriter, r *http.Request, p page) {
 	}
 }
 
-// Return serves the page VNPay sends the payer back to. It opens the app
-// at the product the payment was for: shopnexus://{product}/{id}.
-func (h *Handler) Return(w http.ResponseWriter, r *http.Request) {
+type paymentPath struct {
+	ID uuid.UUID `json:"-" path:"id"`
+}
+
+// Checkout serves the page the app opens: it posts the gateway's checkout
+// form at once, or says the payment is closed.
+func (h *Handler) Checkout(w http.ResponseWriter, r *http.Request) {
+	var in paymentPath
+	if err := httpx.Bind(r, &in); err != nil {
+		httpx.WriteError(w, r, h.log, err)
+		return
+	}
 	lang := locale.Negotiate(w, r)
 	t := pageText[lang]
-	ret, err := h.svc.Returned(r.Context(), r.URL.Query())
+	form, err := h.svc.Checkout(r.Context(), in.ID, lang == locale.English)
+	if errors.Is(err, domain.ErrNotFound) {
+		h.render(w, r, page{Lang: string(lang), Title: t["closed"], Text: t["closed_text"], Button: t["open"], Link: "shopnexus://"})
+		return
+	}
+	if err != nil {
+		httpx.WriteError(w, r, h.log, err)
+		return
+	}
+	h.render(w, r, page{Lang: string(lang), Title: t["checkout"], Text: t["checkout_text"], Button: t["continue"], Form: &form})
+}
+
+// Return serves the page the gateway sends the payer back to. It opens the
+// app at the product the payment was for: shopnexus://{product}/{id}.
+func (h *Handler) Return(w http.ResponseWriter, r *http.Request) {
+	var in paymentPath
+	if err := httpx.Bind(r, &in); err != nil {
+		httpx.WriteError(w, r, h.log, err)
+		return
+	}
+	lang := locale.Negotiate(w, r)
+	t := pageText[lang]
+	ret, err := h.svc.Returned(r.Context(), in.ID)
 	if err != nil {
 		httpx.WriteError(w, r, h.log, err)
 		return
@@ -113,13 +179,9 @@ func (h *Handler) Return(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, p)
 }
 
-type devPath struct {
-	ID uuid.UUID `json:"-" path:"id"`
-}
-
 // DevPage serves the fake's payment page.
 func (h *Handler) DevPage(w http.ResponseWriter, r *http.Request) {
-	var in devPath
+	var in paymentPath
 	if err := httpx.Bind(r, &in); err != nil {
 		httpx.WriteError(w, r, h.log, err)
 		return
@@ -135,18 +197,17 @@ func (h *Handler) DevPage(w http.ResponseWriter, r *http.Request) {
 }
 
 // DevPay pays or cancels at the fake, then sends the browser to the return
-// page as VNPay does.
+// page as SePay does.
 func (h *Handler) DevPay(w http.ResponseWriter, r *http.Request) {
-	var in devPath
+	var in paymentPath
 	if err := httpx.Bind(r, &in); err != nil {
 		httpx.WriteError(w, r, h.log, err)
 		return
 	}
-	q, err := h.svc.DevPay(r.Context(), in.ID, r.PostFormValue("result") == "pay")
-	if err != nil {
+	if err := h.svc.DevPay(r.Context(), in.ID, r.PostFormValue("result") == "pay"); err != nil {
 		httpx.WriteError(w, r, h.log, err)
 		return
 	}
-	w.Header().Set("Location", (&url.URL{Path: "/v1/payments/vnpay/return", RawQuery: q.Encode()}).String())
+	w.Header().Set("Location", "/v1/payments/"+in.ID.String()+"/return")
 	w.WriteHeader(http.StatusSeeOther)
 }

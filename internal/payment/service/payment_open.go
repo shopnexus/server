@@ -9,26 +9,20 @@ import (
 	"github.com/restatedev/sdk-go/ingress"
 
 	"github.com/shopnexus/server/internal/payment/domain"
-	"github.com/shopnexus/server/internal/provider/payment"
 )
 
-// Open is UC-LST-03, step 6: the gateway's page for the price, and the
-// expiry scheduled before the row exists, so no payment goes unexpired.
-// An expiry that finds no row, after a lost race, does nothing.
+// Open is UC-LST-03, step 6: the payment and its page, the server's own
+// checkout page, which sends the payer on to the gateway's. The expiry is
+// scheduled before the row exists, so no payment goes unexpired; an expiry
+// that finds no row, after a lost race, does nothing.
 func (s *Payments) Open(ctx context.Context, in OpenInput) (View, error) {
 	if s.d.Gateway == nil {
 		return View{}, domain.ErrUnavailable
 	}
 	now := s.d.Now()
 	id := uuid.NewV7()
-	payURL, err := s.d.Gateway.PayURL(payment.Order{
-		ID: id, Amount: in.Amount, Info: info, IP: in.IP, English: in.English, CreatedAt: now, ExpiresAt: now.Add(domain.ExpireAfter),
-	})
-	if err != nil {
-		return View{}, fmt.Errorf("build the payment page: %w", err)
-	}
-	p := domain.NewPayment(id, in.Account, in.Product, in.ProductID, in.Amount, string(s.d.Gateway.Gateway()), payURL, now)
-	if _, err = ingress.ServiceSend[uuid.UUID](s.d.Ingress, s.d.Prefix+flows, "Expire").
+	p := domain.NewPayment(id, in.Account, in.Product, in.ProductID, in.Amount, string(s.d.Gateway.Gateway()), s.page(id, "checkout"), now)
+	if _, err := ingress.ServiceSend[uuid.UUID](s.d.Ingress, s.d.Prefix+flows, "Expire").
 		Send(ctx, id, restate.WithDelay(domain.ExpireAfter), restate.WithIdempotencyKey("expire-"+id.String())); err != nil {
 		return View{}, fmt.Errorf("schedule the payment's expiry: %w", err)
 	}

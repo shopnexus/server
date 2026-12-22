@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -39,25 +40,42 @@ func buy(t *testing.T, token, listing, pkg string, key [2]string, status int) bo
 	return expect[boostView](t, call(t, "POST", "/v1/boosts", map[string]any{"listing_id": listing, "package": pkg}, bearer(token), key), status)
 }
 
+// paymentOf is the ID of a boost's payment, read from its payment_url, the
+// server's checkout page.
+func paymentOf(t *testing.T, b boostView) string {
+	t.Helper()
+	u, err := url.Parse(b.PaymentURL)
+	if err != nil {
+		t.Fatalf("payment_url %q", b.PaymentURL)
+	}
+	id, inPayments := strings.CutPrefix(u.Path, "/v1/payments/")
+	id, isCheckout := strings.CutSuffix(id, "/checkout")
+	if _, err = uuid.Parse(id); !inPayments || !isCheckout || err != nil {
+		t.Fatalf("payment_url %q", b.PaymentURL)
+	}
+	return id
+}
+
 // devPath is the fake gateway's page of a boost's payment, as a path on
 // the shared server.
 func devPath(t *testing.T, b boostView) string {
 	t.Helper()
-	u, err := url.Parse(b.PaymentURL)
-	if err != nil || !strings.HasPrefix(u.Path, "/v1/dev/payments/") {
-		t.Fatalf("payment_url %q", b.PaymentURL)
-	}
-	return u.Path
+	return "/v1/dev/payments/" + paymentOf(t, b)
 }
 
-// pay presses Pay or Cancel on the fake gateway's page and follows the
-// browser back to the return page, which opens the app at the boost.
+// pay opens the checkout page, which sends the browser on to the fake
+// gateway's page, presses Pay or Cancel there and follows the browser
+// back to the return page, which opens the app at the boost.
 func pay(t *testing.T, b boostView, result string) {
 	t.Helper()
+	checkout := call(t, "GET", "/v1/payments/"+paymentOf(t, b)+"/checkout", nil)
+	if checkout.Status != http.StatusOK || !strings.Contains(string(checkout.Body), devPath(t, b)) {
+		t.Fatalf("checkout page: %d %s", checkout.Status, checkout.Body)
+	}
 	res := call(t, "POST", devPath(t, b), form{"result": {result}})
 	expectStatus(t, res, http.StatusSeeOther)
 	back := res.Header.Get("Location")
-	if !strings.HasPrefix(back, "/v1/payments/vnpay/return?") {
+	if back != "/v1/payments/"+paymentOf(t, b)+"/return" {
 		t.Fatalf("Location %q", back)
 	}
 	page := call(t, "GET", back, nil)
@@ -204,9 +222,9 @@ func TestBoostAListing(t *testing.T) {
 	check(t, "paying again", call(t, "POST", devPath(t, b), form{"result": {"pay"}}), http.StatusNotFound, "payment_not_found")
 }
 
-// The IPN answers VNPay's codes: a report it recorded already, a bad
-// signature, an unknown payment. A return page with a bad signature says
-// it found nothing.
+// The IPN takes only SePay's secret key and answers 200 to a report it
+// recorded already or of no payment; the checkout page of a paid payment
+// says it is closed, and a return of no payment says it found nothing.
 //
 // UC-LST-03 E9.
 func TestPaymentNotify(t *testing.T) {
@@ -214,26 +232,34 @@ func TestPaymentNotify(t *testing.T) {
 	seller, _ := newAccount(t)
 	l := activeListing(t, seller.AccessToken, nil)
 	b := buy(t, seller.AccessToken, l.ID, "3d", newKey(), http.StatusCreated)
-	res := call(t, "POST", devPath(t, b), form{"result": {"pay"}})
-	expectStatus(t, res, http.StatusSeeOther)
-	signed := strings.TrimPrefix(res.Header.Get("Location"), "/v1/payments/vnpay/return?")
-	answer := func(name, query, code string) {
+	pay(t, b, "pay")
+	id := paymentOf(t, b)
+	report := func(invoice string) []byte {
+		return []byte(`{"timestamp":1,"notification_type":"ORDER_PAID","order":{"order_id":"FAKE-1","order_status":"CAPTURED",` +
+			`"order_amount":"15000.00","order_invoice_number":"` + invoice + `"},"transaction":{"payment_method":"BANK_TRANSFER"}}`)
+	}
+	answer := func(name, key string, body []byte, status int) {
 		t.Helper()
 		got := expect[struct {
-			RspCode string `json:"RspCode"` //nolint:tagliatelle // VNPay's
-		}](t, call(t, "GET", "/v1/payments/vnpay/ipn?"+query, nil), http.StatusOK)
-		if got.RspCode != code {
-			t.Errorf("%s: %s, want %s", name, got.RspCode, code)
+			Success bool `json:"success"`
+		}](t, call(t, "POST", "/v1/payments/sepay/ipn", json.RawMessage(body), [2]string{"X-Secret-Key", key}), status)
+		if got.Success != (status == http.StatusOK) {
+			t.Errorf("%s: %+v", name, got)
 		}
 	}
-	answer("a report again", signed, "02")
-	q, _ := url.ParseQuery(signed)
-	q.Set("vnp_Amount", "100")
-	answer("another amount, unsigned", q.Encode(), "97")
-	answer("no signature", "vnp_TxnRef=abc", "97")
-	page := call(t, "GET", "/v1/payments/vnpay/return?"+q.Encode(), nil)
+	answer("a report again", "dev", report(strings.ReplaceAll(id, "-", "")), http.StatusOK)
+	answer("of no payment", "dev", report(strings.Repeat("0", 32)), http.StatusOK)
+	answer("a wrong key", "nope", report(strings.ReplaceAll(id, "-", "")), http.StatusUnauthorized)
+	answer("no key", "", report(strings.ReplaceAll(id, "-", "")), http.StatusUnauthorized)
+	closed := call(t, "GET", "/v1/payments/"+id+"/checkout", nil)
+	if closed.Status != http.StatusOK || strings.Contains(string(closed.Body), devPath(t, b)) {
+		t.Fatalf("checkout of a paid payment: %d %s", closed.Status, closed.Body)
+	}
+	check(t, "a checkout of no ID", call(t, "GET", "/v1/payments/nope/checkout", nil), http.StatusBadRequest, "")
+	check(t, "a return of no ID", call(t, "GET", "/v1/payments/nope/return", nil), http.StatusBadRequest, "")
+	page := call(t, "GET", "/v1/payments/"+uuid.NewV7().String()+"/return", nil)
 	if page.Status != http.StatusOK || strings.Contains(string(page.Body), "shopnexus://boost/") {
-		t.Fatalf("bad return page: %d %s", page.Status, page.Body)
+		t.Fatalf("return of no payment: %d %s", page.Status, page.Body)
 	}
 }
 

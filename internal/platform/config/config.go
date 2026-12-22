@@ -137,22 +137,22 @@ type CarrierConfig struct {
 }
 
 // PaymentConfig says where the platform's own sales are paid (module
-// payment). The hash secret is never logged.
+// payment). The secret keys are never logged.
 type PaymentConfig struct {
-	// Mode is PAYMENT_VNPAY: live, fake or off. fake (dev and test) serves
-	// the dev payment page, whose buttons pay or cancel as VNPay would;
+	// Mode is PAYMENT_SEPAY: live, fake or off. fake (dev and test) serves
+	// the dev payment page, whose buttons pay or cancel as SePay would;
 	// APP_ENV=prod refuses it. off takes no payment. live sends payers to
-	// VNPay with the settings below.
+	// SePay's payment gateway with the settings below.
 	Mode string
 	// PublicURL is API_PUBLIC_URL, the server's own public origin, which
-	// the payment pages and VNPay's return address point back to.
+	// the payment pages and SePay's return address point back to.
 	PublicURL string
-	// With PAYMENT_VNPAY=live only, empty otherwise.
-	TmnCode    string //exhaustruct:optional VNPAY_TMN_CODE: the terminal VNPay gave ShopNexus
-	HashSecret string //exhaustruct:optional VNPAY_HASH_SECRET: the terminal's checksum secret
-	PayURL     string //exhaustruct:optional VNPAY_PAY_URL: the payment page, ending in vpcpay.html
-	APIURL     string //exhaustruct:optional VNPAY_API_URL: the merchant API, ending in /merchant_webapi/api/transaction
-	ServerIP   string //exhaustruct:optional VNPAY_SERVER_IP: the address the server calls VNPay from
+	// With PAYMENT_SEPAY=live only, empty otherwise.
+	MerchantID string //exhaustruct:optional SEPAY_MERCHANT_ID: the merchant ID SePay gave ShopNexus
+	SecretKey  string //exhaustruct:optional SEPAY_SECRET_KEY: the merchant's secret key, which signs and authenticates
+	IPNKey     string //exhaustruct:optional SEPAY_IPN_SECRET: the key SePay sends with each IPN in X-Secret-Key
+	PayURL     string //exhaustruct:optional SEPAY_PAY_URL: the checkout's origin, such as https://pay.sepay.vn
+	APIURL     string //exhaustruct:optional SEPAY_API_URL: the order API's origin, such as https://pgapi.sepay.vn
 }
 
 // BoostConfig is what boosts are sold at (module boost).
@@ -691,9 +691,9 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 			GHTKWebhook: set("GHTK_WEBHOOK_SECRET"), GHNURL: set("GHN_API_URL"), GHNPartner: set("GHN_PARTNER_TOKEN"), GHNWebhook: set("GHN_WEBHOOK_SECRET"),
 		},
 		Payment: PaymentConfig{
-			Mode: oneOf("PAYMENT_VNPAY", "live", "fake", "off"), PublicURL: need("API_PUBLIC_URL"),
-			TmnCode: set("VNPAY_TMN_CODE"), HashSecret: set("VNPAY_HASH_SECRET"), PayURL: set("VNPAY_PAY_URL"),
-			APIURL: set("VNPAY_API_URL"), ServerIP: set("VNPAY_SERVER_IP"),
+			Mode: oneOf("PAYMENT_SEPAY", "live", "fake", "off"), PublicURL: need("API_PUBLIC_URL"),
+			MerchantID: set("SEPAY_MERCHANT_ID"), SecretKey: set("SEPAY_SECRET_KEY"), IPNKey: set("SEPAY_IPN_SECRET"),
+			PayURL: set("SEPAY_PAY_URL"), APIURL: set("SEPAY_API_URL"),
 		},
 		Boost: BoostConfig{Packages: packages},
 		Gateway: GatewayConfig{
@@ -777,18 +777,23 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		}
 	}
 
-	// VNPay live needs all its settings; fake and off take none.
+	// SePay live needs all its settings; fake and off take none.
 	p := cfg.Payment
 	for key, v := range map[string]string{
-		"VNPAY_TMN_CODE": p.TmnCode, "VNPAY_HASH_SECRET": p.HashSecret, "VNPAY_PAY_URL": p.PayURL, "VNPAY_API_URL": p.APIURL,
-		"VNPAY_SERVER_IP": p.ServerIP,
+		"SEPAY_MERCHANT_ID": p.MerchantID, "SEPAY_SECRET_KEY": p.SecretKey, "SEPAY_IPN_SECRET": p.IPNKey,
+		"SEPAY_PAY_URL": p.PayURL, "SEPAY_API_URL": p.APIURL,
 	} {
 		switch {
 		case p.Mode == "live" && v == "":
-			errs = append(errs, fmt.Errorf("%s is required with PAYMENT_VNPAY=live", key))
+			errs = append(errs, fmt.Errorf("%s is required with PAYMENT_SEPAY=live", key))
 		case p.Mode != "live" && v != "":
-			errs = append(errs, fmt.Errorf("%s is set only with PAYMENT_VNPAY=live", key))
+			errs = append(errs, fmt.Errorf("%s is set only with PAYMENT_SEPAY=live", key))
 		default:
+		}
+	}
+	for key, v := range map[string]string{"SEPAY_PAY_URL": p.PayURL, "SEPAY_API_URL": p.APIURL} {
+		if u, err := url.Parse(v); v != "" && (err != nil || u.Scheme != "https" || u.Host == "" || u.Path != "") {
+			errs = append(errs, fmt.Errorf("%s=%q: want an https origin such as https://pay.sepay.vn", key, v))
 		}
 	}
 	if u, err := url.Parse(p.PublicURL); p.PublicURL != "" && (err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.Path != "") {

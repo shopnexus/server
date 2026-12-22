@@ -54,14 +54,12 @@ type Packages struct {
 }
 
 // BuyInput is a purchase: the package for the seller's listing, under the
-// app's key, from IP, the payment page in English or not.
+// app's key.
 type BuyInput struct {
 	Seller    uuid.UUID
 	ListingID uuid.UUID
 	Package   string
 	Key       uuid.UUID
-	IP        string
-	English   bool
 }
 
 // Standing is one of a seller's listings as boosting sees it: its boost

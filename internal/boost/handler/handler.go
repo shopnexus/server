@@ -12,7 +12,6 @@ import (
 	paymentdomain "github.com/shopnexus/server/internal/payment/domain"
 	"github.com/shopnexus/server/internal/platform/authn"
 	"github.com/shopnexus/server/internal/platform/httpx"
-	"github.com/shopnexus/server/internal/platform/locale"
 	"github.com/shopnexus/server/internal/platform/page"
 )
 
@@ -73,7 +72,6 @@ func (h *Handler) Buy(w http.ResponseWriter, r *http.Request) {
 	}
 	v, created, err := h.svc.Buy(r.Context(), service.BuyInput{
 		Seller: p.AccountID, ListingID: in.ListingID, Package: in.Package, Key: in.Key,
-		IP: httpx.ClientIP(r).String(), English: locale.Of(string(locale.FromRequest(r))) == locale.English,
 	})
 	if err != nil {
 		httpx.WriteError(w, r, h.log, err)

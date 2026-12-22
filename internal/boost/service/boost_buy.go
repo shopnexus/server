@@ -74,7 +74,7 @@ func (s *Boosts) Buy(ctx context.Context, in BuyInput) (View, bool, error) {
 	// 6.
 	id := uuid.NewV7()
 	p, err := s.d.Payments.Open(ctx, paymentsvc.OpenInput{
-		Account: in.Seller, Product: paymentdomain.ProductBoost, ProductID: id, Amount: pkg.Price, IP: in.IP, English: in.English,
+		Account: in.Seller, Product: paymentdomain.ProductBoost, ProductID: id, Amount: pkg.Price,
 	})
 	if err != nil {
 		return View{}, false, fmt.Errorf("open the boost's payment: %w", err)

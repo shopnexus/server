@@ -229,10 +229,12 @@ paths:
     $ref: "paths/boost.yaml#/boosts"
   /v1/boosts/{id}:
     $ref: "paths/boost.yaml#/boost"
-  /v1/payments/vnpay/return:
-    $ref: "paths/boost.yaml#/vnpayReturn"
-  /v1/payments/vnpay/ipn:
-    $ref: "paths/boost.yaml#/vnpayNotify"
+  /v1/payments/{id}/checkout:
+    $ref: "paths/boost.yaml#/paymentCheckout"
+  /v1/payments/{id}/return:
+    $ref: "paths/boost.yaml#/paymentReturn"
+  /v1/payments/sepay/ipn:
+    $ref: "paths/boost.yaml#/sepayNotify"
   /v1/dev/payments/{id}:
     $ref: "paths/boost.yaml#/devPayment"
   /v1/listing-drafts/{id}:

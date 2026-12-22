@@ -3,52 +3,49 @@ package service
 import (
 	"context"
 	"errors"
-	"net/url"
 	"uuid"
 
 	"github.com/shopnexus/server/internal/payment/domain"
 	"github.com/shopnexus/server/internal/provider/payment"
 )
 
-// The IPN's answers, VNPay's RspCode.
-var (
-	answerRecorded  = NotifyAnswer{RspCode: "00", Message: "Confirm Success"}
-	answerNotFound  = NotifyAnswer{RspCode: "01", Message: "Order not found"}
-	answerDone      = NotifyAnswer{RspCode: "02", Message: "Order already confirmed"}
-	answerAmount    = NotifyAnswer{RspCode: "04", Message: "Invalid amount"}
-	answerSignature = NotifyAnswer{RspCode: "97", Message: "Invalid signature"}
-	answerRetry     = NotifyAnswer{RspCode: "99", Message: "Unknown error"}
-)
-
-// Notify is UC-LST-03, step 8: the gateway reports the payment. Only a
-// report whose signature checks, of a known payment and its amount, moves
-// it, and only once; a success after it failed or expired still marks it
-// paid (A3). E5 is an answer the gateway sends again: a fault here.
-func (s *Payments) Notify(ctx context.Context, q url.Values) NotifyAnswer {
+// Notify is UC-LST-03, step 8: the gateway reports a paid payment. Only a
+// report whose secret key checks, of a known payment and its amount,
+// moves it, and only once; a success after it failed or expired still
+// marks it paid (A4). A report that is not a payment moves nothing. A bad
+// key is E9's; a fault here the gateway sends again.
+func (s *Payments) Notify(ctx context.Context, key string, body []byte) NotifyAnswer {
 	if s.d.Gateway == nil {
-		return answerNotFound
+		return NotifyBadKey
 	}
-	r, err := s.d.Gateway.Verify(q)
-	if err != nil {
-		return answerSignature
+	r, err := s.d.Gateway.Verify(key, body)
+	switch {
+	case errors.Is(err, payment.ErrBadKey):
+		return NotifyBadKey
+	case err != nil:
+		s.d.Log.WarnContext(ctx, "read a payment report", "err", err)
+		return NotifyDone
+	case r.Status != payment.Paid:
+		s.d.Log.InfoContext(ctx, "payment report with nothing to record", "ref", r.Ref, "code", r.Code)
+		return NotifyDone
 	}
 	id, ok := payment.IDOf(r.Ref)
 	if !ok {
-		return answerNotFound
+		s.d.Log.WarnContext(ctx, "payment report of an unknown reference", "ref", r.Ref)
+		return NotifyDone
 	}
-	outcome, err := s.report(ctx, id, result(r), s.d.Now(), uuid.NewV7(), uuid.NewV7())
+	err = s.report(ctx, id, result(r), s.d.Now(), uuid.NewV7(), uuid.NewV7())
 	switch {
 	case errors.Is(err, domain.ErrNotFound):
-		return answerNotFound
+		s.d.Log.WarnContext(ctx, "payment report of an unknown payment", "payment", id)
+		return NotifyDone
 	case errors.Is(err, domain.ErrAmountMismatch):
-		s.d.Log.WarnContext(ctx, "payment report of another amount", "payment", id, "amount", r.Amount)
-		return answerAmount
+		s.d.Log.ErrorContext(ctx, "payment report of another amount", "payment", id, "amount", r.Amount)
+		return NotifyDone
 	case err != nil:
 		s.d.Log.ErrorContext(ctx, "record payment report", "payment", id, "err", err)
-		return answerRetry
-	case outcome == domain.Unchanged:
-		return answerDone
+		return NotifyRetry
 	default:
-		return answerRecorded
+		return NotifyDone
 	}
 }

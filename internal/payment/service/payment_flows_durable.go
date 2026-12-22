@@ -29,15 +29,17 @@ type pendingRead struct {
 	Payment domain.Payment `json:"payment"`
 }
 
-// queried is the gateway's answer to querydr as a step journals it.
+// queried is the gateway's answer about a payment as a step journals it;
+// Final is false while the gateway knows it as pending, or not at all.
 type queried struct {
-	Known  bool          `json:"known"`
+	Final  bool          `json:"final"`
 	Result domain.Result `json:"result"`
 }
 
 // Expire is UC-LST-03 A3: a payment still pending ExpireAfter after it
-// opened. The gateway is asked first (querydr), so a payment whose IPN was
-// lost is recorded paid; any other answer expires it with payment.expired.
+// opened. The gateway is told to cancel it first, so it takes no money
+// from then on, then asked about it, so a payment whose IPN was lost is
+// recorded paid; any other answer expires it with payment.expired.
 func (f Flows) Expire(ctx restate.Context, id uuid.UUID) error {
 	s := f.Payments
 	at, err := restatex.Now(ctx, s.d.Now)
@@ -60,15 +62,27 @@ func (f Flows) Expire(ctx restate.Context, id uuid.UUID) error {
 	if !read.Found || read.Payment.Status() != domain.StatusPending || s.d.Gateway == nil {
 		return nil
 	}
+	ref := payment.Ref(id)
+	// A payment never opened at the gateway, or one it will not cancel
+	// because it is paid, is what the question after finds out.
+	if err = restate.RunVoid(ctx, func(rc restate.RunContext) error {
+		cancelErr := s.d.Gateway.Cancel(rc, ref)
+		if cancelErr == nil || errors.Is(cancelErr, payment.ErrNotFound) || errors.Is(cancelErr, payment.ErrRefused) {
+			return nil
+		}
+		return fmt.Errorf("cancel: %w", cancelErr)
+	}); err != nil {
+		return fmt.Errorf("cancel at the gateway: %w", err)
+	}
 	q, err := restate.Run(ctx, func(rc restate.RunContext) (queried, error) {
-		r, queryErr := s.d.Gateway.Query(rc, lookup(read.Payment.State()), at)
+		r, queryErr := s.d.Gateway.Query(rc, ref)
 		switch {
 		case queryErr == nil:
-			return queried{Known: true, Result: result(r)}, nil
+			return queried{Final: r.Status != payment.Pending, Result: result(r)}, nil
 		case errors.Is(queryErr, payment.ErrNotFound) || errors.Is(queryErr, payment.ErrRefused):
 			return queried{}, nil
 		default:
-			return queried{}, fmt.Errorf("querydr: %w", queryErr)
+			return queried{}, fmt.Errorf("query: %w", queryErr)
 		}
 	})
 	if err != nil {
@@ -76,12 +90,12 @@ func (f Flows) Expire(ctx restate.Context, id uuid.UUID) error {
 	}
 	writeID, eventID := restatex.NewID(ctx, at), restatex.NewID(ctx, at)
 	if err = restate.RunVoid(ctx, func(rc restate.RunContext) error {
-		if q.Known && q.Result.Paid {
-			_, reportErr := s.report(rc, id, q.Result, at, writeID, eventID)
+		if q.Final && q.Result.Paid {
+			reportErr := s.report(rc, id, q.Result, at, writeID, eventID)
 			if !errors.Is(reportErr, domain.ErrAmountMismatch) {
 				return reportErr
 			}
-			s.d.Log.WarnContext(rc, "querydr of another amount", "payment", id, "amount", q.Result.Amount)
+			s.d.Log.WarnContext(rc, "gateway answer of another amount", "payment", id, "amount", q.Result.Amount)
 		}
 		changeErr := s.change(rc, id, writeID, eventID, at, func(p *domain.Payment) (events.Kind, error) {
 			if p.Expire(at) {

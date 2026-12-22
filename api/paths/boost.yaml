@@ -160,21 +160,58 @@ consoleListingBoosts:
               $ref: "../schemas/boost.yaml#/ConsoleBoostList"
       "401":
         $ref: "../responses/common.yaml#/Unauthorized"
-vnpayReturn:
+paymentCheckout:
+  parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
   get:
-    operationId: vnpayReturn
+    operationId: getPaymentCheckout
     x-uc: [UC-LST-03]
-    x-rate-limit: exempt
-    summary: Where VNPay sends the payer's browser back.
+    summary: The page payment_url opens, which goes on to the gateway's.
     description: |
-      VNPay's vnp_ReturnUrl, with the payment's vnp_ parameters and
-      vnp_SecureHash. A valid signature on a pending payment that VNPay
-      calls paid makes the server ask VNPay itself (querydr); the redirect
-      alone never marks a payment paid. The answer is a small page in the
-      request's language that tells the result and opens the app at
-      shopnexus://boost/{boost_id}, with a button for a browser that does
-      not follow it. A bad signature or an unknown payment gets a page that
-      says so.
+      SePay opens its payment page only from a form posted to it, which
+      the app's browser cannot send itself. This page carries that form,
+      signed, and posts it at once, with a button for a browser that does
+      not run the script; the gateway's page is in the request's language.
+      A payment that is no longer pending, or past its expires_at, gets a
+      page in the request's language that says it is closed and opens the
+      app, so no money is taken for it.
+    tags: [payment, internal]
+    security: []
+    responses:
+      "200":
+        description: The page.
+        content:
+          text/html:
+            schema:
+              type: string
+      "400":
+        $ref: "../responses/common.yaml#/BadRequest"
+paymentReturn:
+  parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  get:
+    operationId: getPaymentReturn
+    x-uc: [UC-LST-03]
+    summary: Where the gateway sends the payer's browser back.
+    description: |
+      SePay's success_url, error_url and cancel_url alike. The redirect
+      itself proves nothing: for a pending payment the server asks SePay
+      for the order, records it paid when SePay says CAPTURED and failed
+      when it says CANCELLED, and otherwise leaves it to the IPN or the
+      expiry. The answer is a small page in the request's language that
+      tells the result and opens the app at shopnexus://boost/{boost_id},
+      with a button for a browser that does not follow it. An unknown
+      payment gets a page that says so.
     tags: [payment, internal]
     security: []
     responses:
@@ -184,27 +221,47 @@ vnpayReturn:
           text/html:
             schema:
               type: string
-vnpayNotify:
-  get:
-    operationId: vnpayNotify
+      "400":
+        $ref: "../responses/common.yaml#/BadRequest"
+sepayNotify:
+  post:
+    operationId: sepayNotify
     x-uc: [UC-LST-03]
     x-rate-limit: exempt
-    summary: VNPay's payment notification (IPN).
+    summary: SePay's payment notification (IPN).
     description: |
-      VNPay calls it server to server with the payment's vnp_ parameters.
-      The server checks vnp_SecureHash, finds the payment by vnp_TxnRef,
-      checks vnp_Amount, then records the result once: vnp_ResponseCode and
-      vnp_TransactionStatus 00 mark it paid, anything else failed. A
-      success after the payment failed or expired still marks it paid and
-      starts the package; VNPay's page refuses payment after vnp_ExpireDate,
-      the payment's expires_at, so it should not happen. The answer is
-      always 200 with VNPay's RspCode; VNPay sends again on 99 and on any
-      answer it cannot read.
+      SePay calls it server to server with the IPN key in X-Secret-Key and
+      a JSON body. The operation declares no request body, so the request
+      validator leaves the body to the handler. Only ORDER_PAID with the
+      order CAPTURED moves a payment: the server finds it by
+      order_invoice_number, checks order_amount, then records it paid
+      once. A success after the payment failed or expired still marks it
+      paid and starts the package. Anything else, a report again, one of
+      no payment or of another amount, or a body it cannot read, is 200
+      too, so SePay does not send it again.
     tags: [payment, internal]
     security: []
+    parameters:
+      - name: X-Secret-Key
+        in: header
+        required: false
+        schema:
+          type: string
     responses:
       "200":
-        description: VNPay's answer.
+        description: Taken.
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/boost.yaml#/PaymentNotifyAnswer"
+      "401":
+        description: The X-Secret-Key is not the IPN key.
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/boost.yaml#/PaymentNotifyAnswer"
+      default:
+        description: A fault here; SePay sends the report again.
         content:
           application/json:
             schema:
@@ -245,9 +302,10 @@ devPayment:
     x-uc: [UC-LST-03]
     summary: Pay or cancel a payment at the fake gateway.
     description: |
-      Does what VNPay does once the payer acts: calls the server's IPN with
-      the result signed as VNPay signs it (00 for pay, 24 for cancel), then
-      sends the browser to the return page with the same parameters.
+      Does what SePay does once the payer acts. Pay calls the server's IPN
+      with the report SePay sends for a paid order; Cancel records what the
+      return page would once SePay answered CANCELLED. Either way the
+      browser goes on to the return page.
     tags: [payment, internal]
     security: []
     requestBody:
@@ -258,7 +316,7 @@ devPayment:
             $ref: "../schemas/boost.yaml#/DevPaymentInput"
     responses:
       "303":
-        description: To the return page. Location is /v1/payments/vnpay/return with the signed vnp_ parameters.
+        description: To the return page, /v1/payments/{id}/return.
         headers:
           Location:
             schema:

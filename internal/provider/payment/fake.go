@@ -2,20 +2,22 @@ package payment
 
 import (
 	"context"
-	"net/url"
+	"encoding/json"
+	"fmt"
+	"net/http"
 	"strconv"
 	"time"
 	"uuid"
 )
 
-// fakeSecret signs the fake's callbacks; anyone may know it, as anyone may
+// FakeKey is the fake's IPN secret key; anyone may know it, as anyone may
 // press its buttons.
-const fakeSecret = "dev"
+const FakeKey = "dev"
 
-// Fake is VNPay in development and tests. Its payment page is the server's
-// dev page at PagesURL/{id}, whose buttons make the callbacks VNPay would,
-// signed as VNPay signs them. It knows no payment when asked (querydr) and
-// With PAYMENT_VNPAY=fake the server serves the page.
+// Fake is SePay in development and tests. Its payment page is the server's
+// dev page at PagesURL/{id}, whose Pay button sends the IPN SePay would.
+// It knows no payment when asked and cancels none. With
+// PAYMENT_SEPAY=fake the server serves the page.
 type Fake struct {
 	// PagesURL is the dev page's address without the payment's ID.
 	PagesURL string
@@ -23,30 +25,41 @@ type Fake struct {
 
 var _ Client = Fake{}
 
-// signer is VNPay's signing under the fake's terminal and secret.
-func (Fake) signer() VNPayClient {
-	return VNPayClient{TmnCode: "SNFAKE01", HashSecret: fakeSecret, Name: FakeVNPay}
+func (Fake) Gateway() Gateway { return FakeSePay }
+
+// Form opens the dev page.
+func (f Fake) Form(o Order) Form {
+	return Form{Method: http.MethodGet, Action: f.PagesURL + "/" + o.ID.String()}
 }
 
-func (Fake) Gateway() Gateway { return FakeVNPay }
-
-func (f Fake) PayURL(o Order) (string, error) { return f.PagesURL + "/" + o.ID.String(), nil }
-
-func (f Fake) Verify(q url.Values) (Result, error) { return f.signer().Verify(q) }
-
-func (Fake) Query(context.Context, Lookup, time.Time) (Result, error) { return Result{}, ErrNotFound }
-
-// Callback is the query VNPay sends, to the IPN and the return page, once
-// the payer pays (paid) or cancels the payment id of amount at now.
-func (f Fake) Callback(id uuid.UUID, amount int64, paid bool, now time.Time) url.Values {
-	code, status, no := ResultCancelled, "02", "0"
-	if paid {
-		code, status, no = resultPaid, resultPaid, strconv.FormatInt(now.UnixMilli()%100_000_000, 10)
+func (Fake) Verify(key string, body []byte) (Result, error) {
+	if key != FakeKey {
+		return Result{}, ErrBadKey
 	}
-	return f.signer().Signed(map[string]string{
-		keyTmnCode: f.signer().TmnCode, keyAmount: strconv.FormatInt(amount*100, 10), keyBankCode: "NCB",
-		"vnp_BankTranNo": "FAKE" + no, "vnp_CardType": "ATM", "vnp_PayDate": stamp(now),
-		keyOrderInfo: "ShopNexus", keyTransactionNo: no, keyResponseCode: code,
-		keyTransactionStatus: status, keyTxnRef: Ref(id),
+	return readIPN(body)
+}
+
+func (Fake) Query(context.Context, string) (Result, error) { return Result{}, ErrNotFound }
+
+func (Fake) Cancel(context.Context, string) error { return ErrNotFound }
+
+// IPN is the body SePay sends once the payer pays the payment id of
+// amount at now, with the fields the server reads.
+func (Fake) IPN(id uuid.UUID, amount int64, now time.Time) []byte {
+	orderID := "FAKE-" + strconv.FormatInt(now.UnixMilli()%100_000_000, 10)
+	b, err := json.Marshal(map[string]any{
+		"timestamp": now.Unix(), "notification_type": "ORDER_PAID",
+		"order": map[string]string{
+			"order_id": orderID, "order_status": "CAPTURED", "order_currency": "VND",
+			"order_amount": strconv.FormatInt(amount, 10) + ".00", "order_invoice_number": Ref(id),
+		},
+		"transaction": map[string]string{
+			"payment_method": "BANK_TRANSFER", "transaction_id": orderID, "transaction_type": "PAYMENT",
+			"transaction_status": "APPROVED", "transaction_amount": strconv.FormatInt(amount, 10),
+		},
 	})
+	if err != nil {
+		panic(fmt.Sprintf("encode the fake IPN: %v", err))
+	}
+	return b
 }

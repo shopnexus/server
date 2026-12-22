@@ -141,7 +141,7 @@ func (a *App) Routes() []httpx.Route { return a.router.Routes() }
 // carrierTimeout bounds a call to GHTK or GHN.
 const carrierTimeout = 20 * time.Second
 
-// paymentTimeout bounds a call to VNPay's merchant API.
+// paymentTimeout bounds a call to SePay's order API.
 const paymentTimeout = 30 * time.Second
 
 // gatewayTimeout bounds one call to Bifrost's admin API.
@@ -502,7 +502,7 @@ func mountModules(router *httpx.Router, doc *openapi3.T, pool *pgxpool.Pool, in 
 	}, accounts, catalogm.Service, dealm.Service, chatm.Service, mediam.Service)
 	consolem := console.Mount(d, console.Settings{Keys: consoleKeys, Config: cfg.Console}, accounts, supportm.Service, feedbackm.Service, trustm.Service,
 		catalogm.Service)
-	paymentm := paymentmodule.Mount(d, payments)
+	paymentm := paymentmodule.Mount(d, payments, cfg.Payment.PublicURL)
 	packages := make([]boostdomain.Package, len(cfg.Boost.Packages))
 	for i, p := range cfg.Boost.Packages {
 		packages[i] = boostdomain.PackageOf(p.Days, p.Price)
@@ -573,26 +573,25 @@ func mountModules(router *httpx.Router, doc *openapi3.T, pool *pgxpool.Pool, in 
 		agentm.Services), agentm, nil
 }
 
-// paymentGateway is the gateway PAYMENT_VNPAY turns on; nil for off. The
-// fake's page and VNPay's return address are under API_PUBLIC_URL.
+// paymentGateway is the gateway PAYMENT_SEPAY turns on; nil for off. The
+// fake's page is under API_PUBLIC_URL.
 func paymentGateway(cfg config.Config) (payment.Client, error) {
 	p := cfg.Payment
 	switch p.Mode {
 	case "fake":
 		if cfg.Env == config.EnvProd {
-			return nil, errors.New("APP_ENV=prod with PAYMENT_VNPAY=fake; anyone could pay through the dev page")
+			return nil, errors.New("APP_ENV=prod with PAYMENT_SEPAY=fake; anyone could pay through the dev page")
 		}
 		return payment.Fake{PagesURL: p.PublicURL + "/v1/dev/payments"}, nil
 	case "live":
-		return payment.VNPayClient{
-			TmnCode: p.TmnCode, HashSecret: p.HashSecret, PayPage: p.PayURL, APIURL: p.APIURL,
-			ReturnURL: p.PublicURL + "/v1/payments/vnpay/return", ServerIP: p.ServerIP,
-			HTTP: httpx.NewClient(paymentTimeout), Name: payment.VNPay,
+		return payment.SePayClient{
+			MerchantID: p.MerchantID, SecretKey: p.SecretKey, IPNKey: p.IPNKey, PayURL: p.PayURL, APIURL: p.APIURL,
+			HTTP: httpx.NewClient(paymentTimeout),
 		}, nil
 	case "off":
 		return nil, nil //nolint:nilnil // off is no gateway, not a missing one
 	default:
-		return nil, fmt.Errorf("PAYMENT_VNPAY=%q: want live, fake or off", p.Mode)
+		return nil, fmt.Errorf("PAYMENT_SEPAY=%q: want live, fake or off", p.Mode)
 	}
 }
 

@@ -13,10 +13,10 @@ func TestPaymentMoves(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 11, 27, 9, 0, 0, 0, time.UTC)
 	fresh := func() domain.Payment {
-		return domain.NewPayment(uuid.NewV7(), uuid.NewV7(), domain.ProductBoost, uuid.NewV7(), 15_000, "fake", "https://pay.test", at)
+		return domain.NewPayment(uuid.NewV7(), uuid.NewV7(), domain.ProductBoost, uuid.NewV7(), 15_000, "fake", "https://api.test/v1/payments/x/checkout", at)
 	}
-	paid := domain.Result{Amount: 15_000, Paid: true, ResultCode: "00", TransactionNo: "9"}
-	failed := domain.Result{Amount: 15_000, ResultCode: "24"}
+	paid := domain.Result{Amount: 15_000, Paid: true, ResultCode: "CAPTURED", GatewayRef: "SEPAY-9"}
+	failed := domain.Result{Amount: 15_000, ResultCode: "CANCELLED"}
 
 	p := fresh()
 	if p.State().ExpiresAt != at.Add(domain.ExpireAfter) {
@@ -32,7 +32,7 @@ func TestPaymentMoves(t *testing.T) {
 		t.Fatalf("failed again %v", o)
 	}
 	// Money that lands after a failure is recorded all the same.
-	if o, _ := p.Report(paid, at); o != domain.Paid || p.State().ClosedAt != nil || p.State().GatewayRef != "9" {
+	if o, _ := p.Report(paid, at); o != domain.Paid || p.State().ClosedAt != nil || p.State().GatewayRef != "SEPAY-9" {
 		t.Fatalf("late success %v %+v", o, p.State())
 	}
 	if o, _ := p.Report(failed, at); o != domain.Unchanged || p.Expire(at) {
