@@ -284,6 +284,9 @@ func (l *Listing) BumpedAt() *time.Time            { return l.s.BumpedAt }
 func (l *Listing) SoldOrder() *uuid.UUID           { return l.s.SoldOrder }
 func (l *Listing) HeldAt() *time.Time              { return l.s.HeldAt }
 
+// Held is a hidden listing a console member holds; the seller cannot unhide it.
+func (l *Listing) Held() bool { return l.s.HeldAt != nil && l.s.Status == StatusHidden }
+
 // PublicStatus is the status everyone but the seller sees: an active
 // listing shows as hidden while its seller's suspension is in force, and
 // shows again once it ends (BR-MOD-02).

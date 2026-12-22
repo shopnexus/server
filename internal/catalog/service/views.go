@@ -42,6 +42,7 @@ type ListingView struct {
 	BumpedAt     *time.Time        `json:"bumped_at,omitempty"`
 	SoldAt       *time.Time        `json:"sold_at,omitempty"`
 	PriceDrop    *domain.PriceDrop `json:"price_drop,omitempty"`
+	Held         bool              `json:"held"`
 }
 
 // ReportedListing is the ReportedListing schema in api/schemas/console.yaml:
@@ -164,7 +165,7 @@ func (c *Catalog) views(ctx context.Context, ls []domain.Listing, t locale.Tag) 
 			ID: l.ID(), Slug: l.Slug(), SellerID: l.SellerID(), Title: l.Title(), Price: l.Price(), Description: l.Description(),
 			CategoryCode: l.CategoryCode(), Condition: l.Condition(), AllowOffers: l.AllowOffers(),
 			Location: places[l.CommuneCode()],
-			Photos:   photos, Specs: specs, Status: l.Status(),
+			Photos:   photos, Specs: specs, Status: l.Status(), Held: l.Held(),
 			CreatedAt: l.CreatedAt(), UpdatedAt: l.UpdatedAt(), PublishedAt: l.PublishedAt(), BumpedAt: l.BumpedAt(), SoldAt: l.SoldAt(),
 		})
 		if d, ok := l.PriceDrop(now); ok {

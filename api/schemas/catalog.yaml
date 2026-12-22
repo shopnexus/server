@@ -123,6 +123,7 @@ Listing:
     - photos
     - specs
     - status
+    - held
     - created_at
     - updated_at
   properties:
@@ -176,6 +177,11 @@ Listing:
       format: date-time
     price_drop:
       $ref: "#/PriceDrop"
+    held:
+      type: boolean
+      description: |
+        A hidden listing ShopNexus hid: the seller cannot show it again
+        (listing_held) and may ask support to.
 BumpedAt:
   type: string
   format: date-time

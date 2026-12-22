@@ -26,6 +26,7 @@ type listing struct {
 	ID     string `json:"id"`
 	Slug   string `json:"slug"`
 	Status string `json:"status"`
+	Held   bool   `json:"held"`
 	Price  int64  `json:"price"`
 	Photos []struct {
 		UploadID string `json:"upload_id"`

@@ -228,11 +228,14 @@ func TestConsoleHidesAListing(t *testing.T) {
 	check(t, "hide twice", consoleCall(t, mod, "POST", path+"/hide", nil), http.StatusConflict, "listing_state_conflict")
 	check(t, "the seller unhides", call(t, "POST", "/v1/listings/"+l.ID+"/unhide", nil, bearer(seller.AccessToken)), http.StatusConflict,
 		"listing_held")
-	if mine := expect[listing](t, call(t, "GET", "/v1/listings/"+l.ID, nil, bearer(seller.AccessToken)), http.StatusOK); mine.Status != "hidden" {
-		t.Fatalf("the seller sees %s", mine.Status)
+	if mine := expect[listing](t, call(t, "GET", "/v1/listings/"+l.ID, nil, bearer(seller.AccessToken)), http.StatusOK); mine.Status != "hidden" || !mine.Held {
+		t.Fatalf("the seller sees %s, held %v", mine.Status, mine.Held)
 	}
 	if got = expect[reportedListing](t, consoleCall(t, mod, "POST", path+"/unhide", nil), http.StatusOK); got.Status != "active" {
 		t.Fatalf("unhide: %+v", got)
+	}
+	if mine := expect[listing](t, call(t, "GET", "/v1/listings/"+l.ID, nil, bearer(seller.AccessToken)), http.StatusOK); mine.Held {
+		t.Fatal("still held after the member's unhide")
 	}
 	check(t, "unhide twice", consoleCall(t, mod, "POST", path+"/unhide", nil), http.StatusConflict, "listing_state_conflict")
 
