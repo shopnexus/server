@@ -11,10 +11,11 @@ import (
 	"github.com/restatedev/sdk-go/ingress"
 
 	"github.com/shopnexus/server/internal/boost/domain"
+	paymentdomain "github.com/shopnexus/server/internal/payment/domain"
 	"github.com/shopnexus/server/internal/platform/events"
 )
 
-// PaymentPaid is UC-LST-03, step 10: the payment landed, and paid money
+// PaymentPaid is UC-LST-03, step 10, or a plan's payment (UC-LST-05): the payment landed, and paid money
 // always starts its package, its days counted from the payment (BR-LST-07).
 // The listing moves up when on sale; A5: one not on sale starts unmoved,
 // and its ticks skip until it is. The first tick is sent before the save,
@@ -28,6 +29,9 @@ func (s *Boosts) PaymentPaid(ctx context.Context, payment uuid.UUID, at time.Tim
 	from := at
 	if p.PaidAt != nil {
 		from = *p.PaidAt
+	}
+	if p.Product == paymentdomain.ProductPlan {
+		return s.termPaid(ctx, payment, from, writeID)
 	}
 	err = s.change(ctx, payment, writeID, eventID, at, func(b *domain.Boost) (events.Kind, error) {
 		switch b.Status() {
@@ -75,11 +79,18 @@ func (s *Boosts) PaymentPaid(ctx context.Context, payment uuid.UUID, at time.Tim
 // PaymentClosed is UC-LST-03 A3 and E8: the payment expired or failed, so
 // the boost awaiting it closes with boost.expired or boost.failed.
 func (s *Boosts) PaymentClosed(ctx context.Context, payment uuid.UUID, status domain.Status, at time.Time, writeID, eventID uuid.UUID) error {
+	p, err := s.d.Payments.Get(ctx, payment)
+	if err != nil {
+		return fmt.Errorf("read the closed payment: %w", err)
+	}
+	if p.Product == paymentdomain.ProductPlan {
+		return s.termClosed(ctx, payment, status, at, writeID)
+	}
 	kind := events.BoostFailed
 	if status == domain.StatusExpired {
 		kind = events.BoostExpired
 	}
-	err := s.change(ctx, payment, writeID, eventID, at, func(b *domain.Boost) (events.Kind, error) {
+	err = s.change(ctx, payment, writeID, eventID, at, func(b *domain.Boost) (events.Kind, error) {
 		if b.Close(status, at) {
 			return kind, nil
 		}

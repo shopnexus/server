@@ -20,20 +20,39 @@ type pgStore struct{ db *pgxpool.Pool }
 
 func NewStore(db *pgxpool.Pool) Store { return pgStore{db} }
 
-const columns = `id, listing_id, seller_id, request_key, package_code, run_days, price, status, payment_id, bumps,
-       created_at, started_at, ends_at, next_tick_at, last_bump_at, ended_at, write_id`
+const columns = `id, listing_id, seller_id, request_key, package_code, run_days, price, status, payment_id, plan_term_id,
+       bumps, created_at, started_at, ends_at, next_tick_at, last_bump_at, ended_at, write_id`
 
 // live is the statuses the partial unique index boosts_live holds one of.
 const live = `status IN ('awaiting_payment', 'active')`
 
 func scan(row pgx.CollectableRow) (domain.Boost, error) {
-	var st domain.State
+	var (
+		st            domain.State
+		payment, term *uuid.UUID
+	)
 	if err := row.Scan(&st.ID, &st.ListingID, &st.SellerID, &st.RequestKey, &st.Package, &st.Days, &st.Price, &st.Status,
-		&st.PaymentID, &st.Bumps, &st.CreatedAt, &st.StartedAt, &st.EndsAt, &st.NextTickAt, &st.LastBumpAt, &st.EndedAt,
+		&payment, &term, &st.Bumps, &st.CreatedAt, &st.StartedAt, &st.EndsAt, &st.NextTickAt, &st.LastBumpAt, &st.EndedAt,
 		&st.WriteID); err != nil {
 		return domain.Boost{}, fmt.Errorf("scan boost: %w", err)
 	}
+	st.PaymentID, st.TermID = deref(payment), deref(term)
 	return domain.Restore(st), nil
+}
+
+func deref(id *uuid.UUID) uuid.UUID {
+	if id == nil {
+		return uuid.UUID{}
+	}
+	return *id
+}
+
+// orNull is id, or NULL for the zero ID.
+func orNull(id uuid.UUID) *uuid.UUID {
+	if id == (uuid.UUID{}) {
+		return nil
+	}
+	return &id
 }
 
 // querier is a pool or a transaction.
@@ -97,19 +116,26 @@ func (s pgStore) Insert(ctx context.Context, b domain.Boost) (domain.Boost, bool
 			switch {
 			case c.Status() == domain.StatusActive:
 				return domain.ErrActive.WithBoost(c.ID())
-			case c.Package() == st.Package:
+			case c.Package() == st.Package && st.TermID == (uuid.UUID{}):
 				out, existed = c, true
 				return nil
 			default:
 				return domain.ErrPending.WithBoost(c.ID())
 			}
 		}
+		if st.TermID != (uuid.UUID{}) {
+			if err = spend(ctx, tx, st.TermID, st.CreatedAt); err != nil {
+				return err
+			}
+		}
 		if _, err = tx.Exec(ctx, `INSERT INTO boost.boosts (id, listing_id, seller_id, request_key, package_code, run_days, price, status,
-    payment_id, bumps, created_at, write_id)
-VALUES (@id, @listing, @seller, @key, @package, @days, @price, @status, @payment, 0, @created_at, @write_id)`, pgx.StrictNamedArgs{
+    payment_id, plan_term_id, bumps, created_at, started_at, ends_at, next_tick_at, last_bump_at, write_id)
+VALUES (@id, @listing, @seller, @key, @package, @days, @price, @status, @payment, @term, @bumps, @created_at, @started_at,
+    @ends_at, @next_tick_at, @last_bump_at, @write_id)`, pgx.StrictNamedArgs{
 			"id": st.ID, "listing": st.ListingID, "seller": st.SellerID, "key": st.RequestKey, "package": st.Package,
-			"days": st.Days, "price": st.Price, "status": st.Status, "payment": st.PaymentID, "created_at": st.CreatedAt,
-			"write_id": st.WriteID,
+			"days": st.Days, "price": st.Price, "status": st.Status, "payment": orNull(st.PaymentID), "term": orNull(st.TermID),
+			"bumps": st.Bumps, "created_at": st.CreatedAt, "started_at": st.StartedAt, "ends_at": st.EndsAt,
+			"next_tick_at": st.NextTickAt, "last_bump_at": st.LastBumpAt, "write_id": st.WriteID,
 		}); err != nil {
 			return fmt.Errorf("insert boost: %w", err)
 		}

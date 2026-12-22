@@ -36,7 +36,10 @@ const (
 // Product is what a payment pays for: the module and its row.
 type Product string
 
-const ProductBoost Product = "boost"
+const (
+	ProductBoost Product = "boost"
+	ProductPlan  Product = "plan"
+)
 
 // Result is a final result the gateway reported of a payment: paid, or
 // closed without the money. GatewayRef is the gateway's own ID of it,

@@ -20,12 +20,15 @@ boosts:
   post:
     operationId: createBoost
     x-quick-account: refused
-    x-uc: [UC-LST-03]
+    x-uc: [UC-LST-03, UC-LST-05]
     summary: Buy a boost package for one of the caller's listings.
     description: |
       Opens a payment of the package's price and returns the boost,
       awaiting payment, with the gateway's payment_url; the package starts
       when the gateway confirms the payment, at most 15 minutes later.
+      With credit, one of the caller's plan boosts pays instead: the
+      credit package runs at once, active, with no payment_url (201), or
+      no_boost_credit (409) when no running plan term has one left.
       Checks, in order: payment_unavailable; unknown_boost_package;
       account_suspended; phone_required; listing_not_found (no such
       listing, another seller's, or deleted); listing_not_boostable (not on
@@ -79,7 +82,7 @@ boosts:
             schema:
               $ref: "../schemas/error.yaml#/Error"
       "409":
-        description: "The listing is not on sale (listing_not_boostable), a package runs on it (boost_active, with details.boost_id), or another package awaits payment on it (boost_pending, with details.boost_id)."
+        description: "The listing is not on sale (listing_not_boostable), a package runs on it (boost_active, with details.boost_id), or another package awaits payment on it (boost_pending, with details.boost_id), or no plan boost is left (no_boost_credit)."
         content:
           application/json:
             schema:
@@ -126,6 +129,140 @@ boost:
         $ref: "../responses/common.yaml#/Unauthorized"
       "404":
         description: "No such boost of the caller's (boost_not_found)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
+plans:
+  get:
+    operationId: listPlans
+    x-uc: [UC-LST-05]
+    summary: The seller plans and their prices.
+    description: |
+      A plan is a month of boosts paid at once, renewed by buying it
+      again; nothing renews on its own. Basic, the free plan, is not
+      listed. Each of a plan's boosts buys the credit package, run at once.
+    tags: [boost]
+    security: []
+    responses:
+      "200":
+        description: The plans, cheapest first.
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/boost.yaml#/PlanList"
+myPlan:
+  get:
+    operationId: getMyPlan
+    x-uc: [UC-LST-05]
+    summary: The caller's plan now.
+    tags: [boost]
+    security:
+      - bearerAuth: []
+    responses:
+      "200":
+        description: The plan, basic without a paid one.
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/boost.yaml#/MyPlan"
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+planTerms:
+  post:
+    operationId: createPlanTerm
+    x-quick-account: refused
+    x-uc: [UC-LST-05]
+    summary: Buy a month of a seller plan.
+    description: |
+      Opens a payment of the plan's price and returns the term, awaiting
+      payment, with the gateway's payment_url; the term starts when the
+      gateway confirms the payment. Bought while the same plan is paid,
+      it renews it: the new term starts when the paid one ends. Checks, in
+      order: payment_unavailable; unknown_plan; account_suspended;
+      phone_required; plan_active (another plan is paid and not over);
+      plan_pending (another plan awaits payment). A term of the same plan
+      awaiting payment is answered as it is (200). Nothing is refunded:
+      once paid, the term runs its days, and boosts left at its end lapse.
+    tags: [boost]
+    security:
+      - bearerAuth: []
+    parameters:
+      - $ref: "../parameters/common.yaml#/IdempotencyKey"
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../schemas/boost.yaml#/PlanTermInput"
+    responses:
+      "201":
+        description: A new term, awaiting payment.
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/boost.yaml#/PlanTerm"
+      "200":
+        description: The term a repeated key made, or the caller's term of the same plan still awaiting payment.
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/boost.yaml#/PlanTerm"
+      "400":
+        $ref: "../responses/common.yaml#/BadRequest"
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "403":
+        description: "The account is suspended (account_suspended), has no phone to sign in with (phone_required), or is a quick account (quick_account)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
+      "409":
+        description: "Another plan is paid and not over (plan_active), or awaits payment (plan_pending)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
+      "422":
+        description: "No plan has that id (unknown_plan)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
+      "503":
+        description: "This server takes no payments (payment_unavailable)."
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/error.yaml#/Error"
+planTerm:
+  get:
+    operationId: getPlanTerm
+    x-uc: [UC-LST-05]
+    summary: One of the caller's plan terms.
+    description: Read after the payment page closes, until the status leaves awaiting_payment.
+    tags: [boost]
+    security:
+      - bearerAuth: []
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    responses:
+      "200":
+        description: The term.
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/boost.yaml#/PlanTerm"
+      "401":
+        $ref: "../responses/common.yaml#/Unauthorized"
+      "404":
+        description: "No such term of the caller's (plan_term_not_found)."
         content:
           application/json:
             schema:
@@ -226,8 +363,9 @@ paymentReturn:
       expiry. The answer is a small page in the request's language that
       tells the result and opens the app at shopnexus://boost/{boost_id},
       or with to=web the website at /boost/{boost_id} (/en/boost/{boost_id}
-      in English), with a button for a browser that does not follow it. An
-      unknown payment gets a page that says so.
+      in English), with a button for a browser that does not follow it. A
+      plan's payment opens plan/{term_id} the same way. An unknown payment
+      gets a page that says so.
     tags: [payment, internal]
     security: []
     responses:

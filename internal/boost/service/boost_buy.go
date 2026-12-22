@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 	"uuid"
 
 	accountdomain "github.com/shopnexus/server/internal/account/domain"
@@ -23,6 +24,9 @@ func (s *Boosts) Buy(ctx context.Context, in BuyInput) (View, bool, error) {
 	}
 	// E2
 	pkg, ok := s.pkg(in.Package)
+	if in.Credit && len(s.d.Packages) > 0 {
+		pkg, ok = s.d.Packages[0], true
+	}
 	if !ok {
 		return View{}, false, domain.ErrUnknownPackage
 	}
@@ -64,12 +68,15 @@ func (s *Boosts) Buy(ctx context.Context, in BuyInput) (View, bool, error) {
 		switch {
 		case b.Status() == domain.StatusActive:
 			return View{}, false, domain.ErrActive.WithBoost(b.ID()) //nolint:wrapcheck // E7, a refusal as it is
-		case b.Package() == pkg.ID:
+		case b.Package() == pkg.ID && !in.Credit:
 			v, viewErr := s.one(ctx, b) // A2
 			return v, false, viewErr
 		default:
 			return View{}, false, domain.ErrPending.WithBoost(b.ID()) //nolint:wrapcheck // E10, a refusal as it is
 		}
+	}
+	if in.Credit {
+		return s.buyWithCredit(ctx, in, pkg)
 	}
 	// 6.
 	id := uuid.NewV7()
@@ -88,6 +95,38 @@ func (s *Boosts) Buy(ctx context.Context, in BuyInput) (View, bool, error) {
 		return v, false, viewErr
 	}
 	return view(b, &p), true, nil
+}
+
+// buyWithCredit is UC-LST-05's boost: one of the seller's plan boosts buys
+// pkg, which runs at once. The listing moves up and the first tick is sent
+// before the insert; a tick of a boost never stored does nothing.
+func (s *Boosts) buyWithCredit(ctx context.Context, in BuyInput, pkg domain.Package) (View, bool, error) {
+	now := s.d.Now()
+	term, err := s.credit(ctx, in.Seller, now)
+	if err != nil {
+		return View{}, false, err
+	}
+	var bumpedAt *time.Time
+	bumped, err := s.d.Catalog.Bump(ctx, in.Seller, in.ListingID, now)
+	if err != nil {
+		return View{}, false, fmt.Errorf("move the listing up: %w", err)
+	}
+	if bumped {
+		bumpedAt = &now
+	}
+	nb := domain.NewCreditBoost(uuid.NewV7(), in.ListingID, in.Seller, in.Key, pkg, term, now, bumpedAt)
+	if err = s.sendTick(ctx, nb.ID(), *nb.NextTick(), now); err != nil {
+		return View{}, false, err
+	}
+	b, existed, err := s.d.Store.Insert(ctx, nb)
+	if err != nil {
+		return View{}, false, fmt.Errorf("store the boost: %w", err)
+	}
+	if existed {
+		v, viewErr := s.one(ctx, b)
+		return v, false, viewErr
+	}
+	return view(b, nil), true, nil
 }
 
 // sellerRefusal is UC-LST-03, step 3: why the seller may buy no package,

@@ -32,7 +32,7 @@ BoostPackageList:
 BoostInput:
   type: object
   additionalProperties: false
-  required: [listing_id, package]
+  required: [listing_id]
   properties:
     listing_id:
       type: string
@@ -41,7 +41,11 @@ BoostInput:
       type: string
       minLength: 1
       maxLength: 16
-      description: The id of one of GET /v1/boost-packages's items.
+      description: The id of one of GET /v1/boost-packages's items; required unless credit.
+    credit:
+      type: boolean
+      default: false
+      description: Pay with one of the caller's plan boosts; the package is then GET /v1/plans's credit.
 BoostStatus:
   type: string
   enum: [awaiting_payment, active, ended, failed, expired]
@@ -54,7 +58,7 @@ BoostStatus:
 Boost:
   type: object
   additionalProperties: false
-  required: [id, listing_id, package, days, price, status, bumps, created_at]
+  required: [id, listing_id, package, days, price, status, credit, bumps, created_at]
   description: One purchase of a package for one listing.
   properties:
     id:
@@ -74,6 +78,9 @@ Boost:
       description: In đồng, as charged.
     status:
       $ref: "#/BoostStatus"
+    credit:
+      type: boolean
+      description: Paid with one of a plan's boosts; such a boost costs 0 and starts active.
     payment_url:
       type: string
       format: uri
@@ -120,8 +127,8 @@ Boost:
 ConsoleBoost:
   type: object
   additionalProperties: false
-  required: [boost, payment]
-  description: A boost of a listing with its payment, as staff read them.
+  required: [boost]
+  description: A boost of a listing with its payment, as staff read them; no payment when a plan's boost paid for it.
   properties:
     boost:
       $ref: "#/Boost"
@@ -197,3 +204,128 @@ DevPaymentInput:
     result:
       type: string
       enum: [pay, cancel]
+Plan:
+  type: object
+  additionalProperties: false
+  required: [id, days, price, boosts]
+  description: A seller plan, paid a term at a time.
+  properties:
+    id:
+      type: string
+      enum: [plus, shop]
+      description: POST /v1/plan-terms names it.
+    days:
+      type: integer
+      minimum: 1
+      description: How long one term runs.
+    price:
+      type: integer
+      format: int64
+      description: In đồng, for one term, paid through the payment gateway.
+    boosts:
+      type: integer
+      minimum: 0
+      description: Boosts one term gives; those left at its end lapse.
+PlanList:
+  type: object
+  additionalProperties: false
+  required: [items, credit, available]
+  properties:
+    items:
+      type: array
+      items:
+        $ref: "#/Plan"
+      description: Cheapest first.
+    credit:
+      $ref: "#/BoostPackage"
+    available:
+      type: boolean
+      description: False when this server takes no payments; POST /v1/plan-terms then answers payment_unavailable.
+PlanTermInput:
+  type: object
+  additionalProperties: false
+  required: [plan]
+  properties:
+    plan:
+      type: string
+      minLength: 1
+      maxLength: 16
+      description: The id of one of GET /v1/plans's items.
+PlanTermStatus:
+  type: string
+  enum: [awaiting_payment, active, failed, expired]
+  description: |
+    awaiting_payment: 15 minutes to pay at payment_url. active: paid; it
+    runs from starts_at, which is later for a renewal, to ends_at. failed:
+    the payment was refused or cancelled. expired: not paid in time.
+PlanTerm:
+  type: object
+  additionalProperties: false
+  required: [id, plan, days, price, boosts, boosts_left, status, created_at]
+  description: One paid term of a plan.
+  properties:
+    id:
+      type: string
+      format: uuid
+    plan:
+      type: string
+      enum: [plus, shop]
+    days:
+      type: integer
+      minimum: 1
+    price:
+      type: integer
+      format: int64
+      description: In đồng, as charged.
+    boosts:
+      type: integer
+      minimum: 0
+    boosts_left:
+      type: integer
+      minimum: 0
+    status:
+      $ref: "#/PlanTermStatus"
+    payment_url:
+      type: string
+      format: uri
+      description: |
+        As a boost's: present while awaiting_payment; the return page opens
+        shopnexus://plan/{id}, or the website's /plan/{id} with ?to=web.
+    payment_expires_at:
+      type: string
+      format: date-time
+    starts_at:
+      type: string
+      format: date-time
+    ends_at:
+      type: string
+      format: date-time
+    closed_at:
+      type: string
+      format: date-time
+      description: When it failed or expired.
+    created_at:
+      type: string
+      format: date-time
+MyPlan:
+  type: object
+  additionalProperties: false
+  required: [plan, boosts_left, terms]
+  properties:
+    plan:
+      type: string
+      enum: [basic, plus, shop]
+      description: The running term's plan; basic without one.
+    boosts_left:
+      type: integer
+      minimum: 0
+      description: Boosts the running term has left.
+    ends_at:
+      type: string
+      format: date-time
+      description: When the plan's last paid term ends, renewals included.
+    terms:
+      type: array
+      items:
+        $ref: "#/PlanTerm"
+      description: The running term, paid renewals and one awaiting payment, earliest first.

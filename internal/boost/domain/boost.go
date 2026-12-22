@@ -62,6 +62,18 @@ func NewBoost(id, listing, seller, key uuid.UUID, pkg Package, payment uuid.UUID
 	}}
 }
 
+// NewCreditBoost is pkg bought with one of term's boosts, so it costs
+// nothing and runs from now; bumped is the first move up, nil when the
+// listing was not on sale.
+func NewCreditBoost(id, listing, seller, key uuid.UUID, pkg Package, term uuid.UUID, now time.Time, bumped *time.Time) Boost {
+	b := Boost{s: State{
+		ID: id, ListingID: listing, SellerID: seller, RequestKey: key, Package: pkg.ID, Days: pkg.Days,
+		Status: StatusAwaiting, TermID: term, CreatedAt: now, WriteID: id,
+	}}
+	b.Start(now, bumped)
+	return b
+}
+
 // Start runs a paid boost from paid, when its payment landed, and reports
 // whether it did. bumped is the first move up, nil when the listing was
 // not on sale then. A boost whose payment failed or expired starts too:
@@ -131,7 +143,10 @@ func (b *Boost) Status() Status       { return b.s.Status }
 func (b *Boost) ListingID() uuid.UUID { return b.s.ListingID }
 func (b *Boost) SellerID() uuid.UUID  { return b.s.SellerID }
 func (b *Boost) PaymentID() uuid.UUID { return b.s.PaymentID }
-func (b *Boost) Package() string      { return b.s.Package }
+
+// TermID is the plan term whose boost paid for it; zero for a paid one.
+func (b *Boost) TermID() uuid.UUID { return b.s.TermID }
+func (b *Boost) Package() string   { return b.s.Package }
 
 // NextTick is the running boost's next tick; nil when it is not running.
 func (b *Boost) NextTick() *time.Time { return b.s.NextTickAt }
@@ -147,6 +162,7 @@ type State struct {
 	Price      int64      `json:"price"`
 	Status     Status     `json:"status"`
 	PaymentID  uuid.UUID  `json:"payment_id"`
+	TermID     uuid.UUID  `json:"term_id"`
 	Bumps      int        `json:"bumps"`
 	CreatedAt  time.Time  `json:"created_at"`
 	StartedAt  *time.Time `json:"started_at,omitempty"`

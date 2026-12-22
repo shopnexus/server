@@ -36,6 +36,7 @@ type View struct {
 	Days             int           `json:"days"`
 	Price            int64         `json:"price"`
 	Status           domain.Status `json:"status"`
+	Credit           bool          `json:"credit"`
 	PaymentURL       string        `json:"payment_url,omitempty"`
 	PaymentExpiresAt *time.Time    `json:"payment_expires_at,omitempty"`
 	StartedAt        *time.Time    `json:"started_at,omitempty"`
@@ -60,6 +61,9 @@ type BuyInput struct {
 	ListingID uuid.UUID
 	Package   string
 	Key       uuid.UUID
+	// Credit pays with one of the seller's plan boosts: the shortest
+	// package, run at once, and Package is not read.
+	Credit bool
 }
 
 // Standing is one of a seller's listings as boosting sees it: its boost
@@ -69,10 +73,11 @@ type Standing struct {
 	Boostable bool
 }
 
-// ConsoleBoost is a boost with its payment, as staff read them.
+// ConsoleBoost is a boost with its payment, as staff read them; no
+// payment when a plan's boost paid for it.
 type ConsoleBoost struct {
 	Boost   View
-	Payment paymentsvc.View
+	Payment *paymentsvc.View
 }
 
 // Service is module boost.
@@ -95,6 +100,15 @@ type Service interface {
 	PaymentPaid(ctx context.Context, payment uuid.UUID, at time.Time, writeID, eventID uuid.UUID) error
 	// PaymentClosed closes the boost of a payment that failed or expired.
 	PaymentClosed(ctx context.Context, payment uuid.UUID, status domain.Status, at time.Time, writeID, eventID uuid.UUID) error
+
+	// Plans lists the plans, cheapest first.
+	Plans() Plans
+	// BuyPlan is UC-LST-05; created is false for a term it found instead.
+	BuyPlan(ctx context.Context, in BuyPlanInput) (v TermView, created bool, err error)
+	// Term reads one of the seller's plan terms.
+	Term(ctx context.Context, seller, id uuid.UUID) (TermView, error)
+	// MyPlan reads the seller's plan now.
+	MyPlan(ctx context.Context, seller uuid.UUID) (MyPlan, error)
 }
 
 // Catalog is what boost needs of module catalog.
@@ -141,7 +155,7 @@ func view(b domain.Boost, p *paymentsvc.View) View {
 	st := b.State()
 	v := View{
 		ID: st.ID, ListingID: st.ListingID, SellerID: st.SellerID, Package: st.Package, Days: st.Days, Price: st.Price,
-		Status: st.Status, StartedAt: st.StartedAt, EndsAt: st.EndsAt, LastBumpAt: st.LastBumpAt, Bumps: st.Bumps,
+		Status: st.Status, Credit: st.TermID != (uuid.UUID{}), StartedAt: st.StartedAt, EndsAt: st.EndsAt, LastBumpAt: st.LastBumpAt, Bumps: st.Bumps,
 		EndedAt: st.EndedAt, CreatedAt: st.CreatedAt,
 	}
 	if st.NextTickAt != nil && st.EndsAt != nil && st.NextTickAt.Before(*st.EndsAt) {
@@ -268,9 +282,11 @@ func (s *Boosts) ListingBoosts(ctx context.Context, listing uuid.UUID, p page.Re
 	if err != nil {
 		return page.Page[ConsoleBoost]{}, fmt.Errorf("read the listing's boosts: %w", err)
 	}
-	ids := make([]uuid.UUID, len(bs))
+	var ids []uuid.UUID
 	for i := range bs {
-		ids[i] = bs[i].PaymentID()
+		if id := bs[i].PaymentID(); id != (uuid.UUID{}) {
+			ids = append(ids, id)
+		}
 	}
 	ps, err := s.d.Payments.Many(ctx, ids)
 	if err != nil {
@@ -278,8 +294,10 @@ func (s *Boosts) ListingBoosts(ctx context.Context, listing uuid.UUID, p page.Re
 	}
 	rows := make([]ConsoleBoost, len(bs))
 	for i := range bs {
-		pay := ps[bs[i].PaymentID()]
-		rows[i] = ConsoleBoost{Boost: view(bs[i], &pay), Payment: pay}
+		rows[i] = ConsoleBoost{Boost: view(bs[i], nil)}
+		if pay, ok := ps[bs[i].PaymentID()]; ok {
+			rows[i] = ConsoleBoost{Boost: view(bs[i], &pay), Payment: &pay}
+		}
 	}
 	return page.Of(rows, p, func(c ConsoleBoost) uuid.UUID { return c.Boost.ID }), nil
 }

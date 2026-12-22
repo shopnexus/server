@@ -371,10 +371,10 @@ func TestBoostRefusals(t *testing.T) {
 		http.StatusUnauthorized, "")
 }
 
-// A stack that takes no payments, as production does until VNPay is
-// live, lists the packages unavailable and refuses a purchase.
+// A stack that takes no payments lists the packages unavailable and
+// refuses a purchase of a package or a plan.
 //
-// UC-LST-03 E1.
+// UC-LST-03 E1, UC-LST-05.
 func TestBoostWithoutPayments(t *testing.T) {
 	t.Parallel()
 	cfg := serverConfig
@@ -395,4 +395,6 @@ func TestBoostWithoutPayments(t *testing.T) {
 	}
 	check(t, "a purchase", callAt(t, srv.URL, "POST", "/v1/boosts", map[string]any{"listing_id": uuid.NewV7().String(), "package": "3d"},
 		bearer(me.AccessToken), newKey()), http.StatusServiceUnavailable, "payment_unavailable")
+	check(t, "a plan", callAt(t, srv.URL, "POST", "/v1/plan-terms", map[string]any{"plan": "plus"}, bearer(me.AccessToken), newKey()),
+		http.StatusServiceUnavailable, "payment_unavailable")
 }

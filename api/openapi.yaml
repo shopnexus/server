@@ -229,6 +229,14 @@ paths:
     $ref: "paths/boost.yaml#/boosts"
   /v1/boosts/{id}:
     $ref: "paths/boost.yaml#/boost"
+  /v1/plans:
+    $ref: "paths/boost.yaml#/plans"
+  /v1/plans/mine:
+    $ref: "paths/boost.yaml#/myPlan"
+  /v1/plan-terms:
+    $ref: "paths/boost.yaml#/planTerms"
+  /v1/plan-terms/{id}:
+    $ref: "paths/boost.yaml#/planTerm"
   /v1/payments/{id}/checkout:
     $ref: "paths/boost.yaml#/paymentCheckout"
   /v1/payments/{id}/return:

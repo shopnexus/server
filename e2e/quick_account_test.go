@@ -40,6 +40,7 @@ func TestQuickAccounts(t *testing.T) {
 		body         any
 	}{
 		{"POST", "/v1/boosts", map[string]any{"listing_id": uuid.NewV7(), "package": "3d"}},
+		{"POST", "/v1/plan-terms", map[string]any{"plan": "plus"}},
 		{"PUT", "/v1/me/chotot", map[string]any{"profile_url": "https://www.chotot.com/user/abc"}},
 		{"GET", "/v1/me/chotot/ads", nil},
 		{"POST", "/v1/me/chotot/imports", map[string]any{"list_ids": []int{1}}},
