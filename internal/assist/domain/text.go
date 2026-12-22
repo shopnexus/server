@@ -28,17 +28,25 @@ type Reply struct {
 
 // ReplySchema is Reply's JSON schema. The fields are in the order the model
 // writes them, so it names the subject before it decides.
-var ReplySchema = replySchema("")
+var ReplySchema = replySchema("", "")
 
-// replySchema is Reply's JSON schema with specs, a property's schema, after
-// the description; "" leaves specs out.
-func replySchema(specs string) json.RawMessage {
-	required, props := `"subject","found","title","description","condition",`, ""
+// VideoReplySchema is ReplySchema with "said" before the title: the facts
+// the seller spoke, which the description is written from. Reply drops it.
+var VideoReplySchema = replySchema(`"said":{"type":"string"},`, "")
+
+// replySchema is Reply's JSON schema with said, a property, before the title
+// and specs, a property's schema, after the description; "" leaves each out.
+func replySchema(said, specs string) json.RawMessage {
+	required, props := `"title","description","condition",`, ""
+	if said != "" {
+		required = `"said",` + required
+	}
+	required = `"subject","found",` + required
 	if specs != "" {
 		required, props = required+`"specs",`, `"specs":`+specs+`,`
 	}
 	return json.RawMessage(`{"type":"object","additionalProperties":false,"required":[` + required + `"reason"],` +
-		`"properties":{"subject":{"type":"string"},"found":{"type":"boolean"},"title":{"type":"string"},` +
+		`"properties":{"subject":{"type":"string"},"found":{"type":"boolean"},` + said + `"title":{"type":"string"},` +
 		`"description":{"type":"string"},"condition":{"type":"string","enum":["new","like_new","used"]},` + props +
 		`"reason":{"type":"string"}}}`)
 }

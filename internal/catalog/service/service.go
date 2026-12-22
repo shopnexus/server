@@ -188,6 +188,9 @@ type Service interface {
 	//
 	// UC-LST-01 A1
 	GuessCategory(ctx context.Context, title, description string) (string, error)
+	// PrepareGuesses embeds what GuessCategory compares with, until it has
+	// all of it or ctx ends; the server runs it at the start.
+	PrepareGuesses(ctx context.Context)
 	// Search runs s and returns its listings as cards, in order; see
 	// domain.Search.Keep for a page that folds repeats.
 	Search(ctx context.Context, s domain.Search) ([]SearchCard, error)
@@ -268,7 +271,10 @@ type Catalog struct {
 	photoCopy  restatex.Caller[PhotoCopyInput, PhotoCopyResult]
 	embedSlots chan struct{}
 	protoLock  chan struct{}
-	protos     []domain.CategoryPrototype
+	// protos are the category texts embedded so far, under protoLock;
+	// protosReady says they are all there.
+	protos      []domain.CategoryPrototype
+	protosReady bool
 	// similar runs one ranking per listing and basis at a time.
 	similar singleflight.Group
 }

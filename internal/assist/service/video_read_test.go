@@ -126,6 +126,10 @@ func TestReadWithoutSound(t *testing.T) {
 	if _, _, user := e.model.asked(); strings.Contains(user, transcript) {
 		t.Fatalf("the model heard %q", user)
 	}
+	// The description is the seller's words, and there are none.
+	if v.Draft.Title == "" || v.Draft.Description != "" {
+		t.Fatalf("%+v", v.Draft)
+	}
 }
 
 // A run that reaches a step after the deadline fails the read with

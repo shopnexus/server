@@ -269,8 +269,14 @@ func (s VideoRead) Run(ctx restate.Context, id uuid.UUID) error {
 			images[i] = img
 		}
 		rep, modelErr := s.writeReply(rc, id, llm.Request{
-			System: systemPrompt, User: userPrompt(transcript, len(images), from), Images: images,
-		}, mediaTries, func(so string) domain.Text { return domain.PartialText(so, catalogdomain.MaxDescription) })
+			System: systemPrompt, User: userPrompt(transcript, len(images), from), Images: images, Schema: domain.VideoReplySchema,
+		}, mediaTries, func(so string) domain.Text {
+			t := domain.PartialText(so, catalogdomain.MaxDescription)
+			if from == fromNone {
+				t.Description = ""
+			}
+			return t
+		})
 		if refusedModel(modelErr) {
 			s.Log.WarnContext(rc, "the model refused the video read", "read", id, "err", modelErr)
 			return filled{Failure: domain.FailUnavailable, Reason: modelReason(modelErr)}, nil
@@ -278,9 +284,16 @@ func (s VideoRead) Run(ctx restate.Context, id uuid.UUID) error {
 		if modelErr != nil {
 			return filled{}, modelErr
 		}
+		if from == fromNone {
+			// The description is the seller's words; the model sometimes
+			// describes the frames instead.
+			rep.Description = ""
+		}
 		d, cleanErr := domain.VideoDraft(rep, r.Photos(), cut.Sharpest)
 		if cleanErr == nil {
-			d.CategoryCode = s.guessCategory(rc, id, d.Title, d.Description)
+			guessCtx, cancelGuess := context.WithTimeout(rc, guessWait)
+			d.CategoryCode = s.guessCategory(guessCtx, id, d.Title, d.Description)
+			cancelGuess()
 		}
 		// One line per answer, with no word of the seller's: no transcript,
 		// title or description.

@@ -260,7 +260,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, opts ...Optio
 	a.health(log)
 	in := ingress.NewClient(cfg.Restate.IngressURL, ingress.WithHttpClient(httpx.NewClient(0)))
 	bus := events.NewBus(pool, in, cfg.Restate.ServicePrefix, time.Now, log)
-	defs, agentm, err := mountModules(a.router, doc, pool, in, bus, a.hub, a.relay, cfg, o.hasher, sender, mailer, carriers, payments, engines, o.connectors, o.github, log)
+	defs, agentm, prepare, err := mountModules(a.router, doc, pool, in, bus, a.hub, a.relay, cfg, o.hasher, sender, mailer, carriers, payments, engines, o.connectors, o.github, log)
 	if err != nil {
 		return nil, err
 	}
@@ -299,6 +299,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, opts ...Optio
 		}
 	})
 	a.bg.Go(func() { a.relay.Run(runCtx) })
+	a.bg.Go(func() { prepare(runCtx) })
 	contracts, err := postgres.NewContracts(pool, migrations.ContractFS, log)
 	if err != nil {
 		return nil, fmt.Errorf("contracts: %w", err)
@@ -399,26 +400,27 @@ func checkMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 	return fmt.Errorf("migrations pending: %s; run go run ./cmd/migrate or make run", strings.Join(names, ", "))
 }
 
-// mountModules mounts every module and returns their Restate services and
-// the agent module, whose turns and gate app runs. A module mounts after the
+// mountModules mounts every module and returns their Restate services, the
+// agent module, whose turns and gate app runs, and what app prepares in the
+// background. A module mounts after the
 // modules whose services it takes; account's guards come first because they
 // need only the auth keys. Module ai's service is among them when engines
 // is not nil; the other modules call ai through Restate either way.
 func mountModules(router *httpx.Router, doc *openapi3.T, pool *pgxpool.Pool, in *ingress.Client, bus *events.Bus, hub *stream.Hub, rel *relay.Relay,
 	cfg config.Config, hasher consoledomain.Hasher, sender push.Sender, mailer email.Sender, carriers shipping.Settings,
 	payments payment.Client, engines *ai.Engines, connectors *http.Client, github agent.GitHub, log *slog.Logger,
-) ([]restate.ServiceDefinition, *agent.Mounted, error) {
+) ([]restate.ServiceDefinition, *agent.Mounted, func(context.Context), error) {
 	d := module.Deps{
 		Router: router, Pool: pool, Ingress: in, ServicePrefix: cfg.Restate.ServicePrefix,
 		Events: bus, Now: time.Now, Log: log,
 	}
 	var err error
 	if d.Protect, d.Identify, err = account.Guards(d, cfg.Auth, doc); err != nil {
-		return nil, nil, fmt.Errorf("account guards: %w", err)
+		return nil, nil, nil, fmt.Errorf("account guards: %w", err)
 	}
 	store, err := objectstore.New(cfg.ObjectStore)
 	if err != nil {
-		return nil, nil, fmt.Errorf("object store: %w", err)
+		return nil, nil, nil, fmt.Errorf("object store: %w", err)
 	}
 	mediam := media.Mount(d, media.Settings{Store: store})
 	// The website's pages are under its first origin, which IndexNow is
@@ -438,7 +440,7 @@ func mountModules(router *httpx.Router, doc *openapi3.T, pool *pgxpool.Pool, in 
 	accounts := accountm.Service
 	consoleKeys, err := consolesvc.NewKeys(cfg.Console, hasher)
 	if err != nil {
-		return nil, nil, fmt.Errorf("console keys: %w", err)
+		return nil, nil, nil, fmt.Errorf("console keys: %w", err)
 	}
 	aiClient := ai.Client(d)
 	var aiServices []restate.ServiceDefinition
@@ -547,15 +549,15 @@ func mountModules(router *httpx.Router, doc *openapi3.T, pool *pgxpool.Pool, in 
 	// CARRIER_TOKEN_KEY, so neither box opens the other's values.
 	secretsKey, keyErr := secret.Derive(cfg.Carrier.TokenKey, "agent-secrets")
 	if keyErr != nil {
-		return nil, nil, fmt.Errorf("agent secrets key: %w", keyErr)
+		return nil, nil, nil, fmt.Errorf("agent secrets key: %w", keyErr)
 	}
 	secrets, keyErr := secret.New(secretsKey)
 	if keyErr != nil {
-		return nil, nil, fmt.Errorf("agent secrets key: %w", keyErr)
+		return nil, nil, nil, fmt.Errorf("agent secrets key: %w", keyErr)
 	}
 	guardKey, keyErr := secret.Derive(cfg.Carrier.TokenKey, "agent-guard")
 	if keyErr != nil {
-		return nil, nil, fmt.Errorf("agent guard key: %w", keyErr)
+		return nil, nil, nil, fmt.Errorf("agent guard key: %w", keyErr)
 	}
 	agentm, agentErr := agent.Mount(d, agent.Settings{
 		Config: cfg.Agent, TextMin: cfg.Embed.TextMinSimilarity, PhotoMin: cfg.Embed.PhotoMinSimilarity,
@@ -563,14 +565,14 @@ func mountModules(router *httpx.Router, doc *openapi3.T, pool *pgxpool.Pool, in 
 		GitHub: github,
 	}, consolem.Moderator, consolem.Admin, consolem.Service, supportm.Service, accounts, catalogm.Service, dealm.Service, shippingm.Service, trustm.Service)
 	if agentErr != nil {
-		return nil, nil, fmt.Errorf("agent: %w", agentErr)
+		return nil, nil, nil, fmt.Errorf("agent: %w", agentErr)
 	}
 	forget.PersonalForgetter = agentm.Service
 	monitoring.Mount(d, cfg.Monitoring, consolem.Admin)
 	return slices.Concat(accountm.Services, erasureServices, mediam.Services, catalogm.Services, shippingm.Services, dealm.Services, discoverym.Services,
 		chatm.Services, supportm.Services, feedbackm.Services, trustm.Services, notificationm.Services, assistm.Services, chototm.Services, aiServices,
 		paymentm.Services, boostm.Services,
-		agentm.Services), agentm, nil
+		agentm.Services), agentm, catalogm.Service.PrepareGuesses, nil
 }
 
 // paymentGateway is the gateway PAYMENT_SEPAY turns on; nil for off. The

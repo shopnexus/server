@@ -58,8 +58,8 @@ func AdReplySchema(specs []catalogdomain.CategorySpec) json.RawMessage {
 		keys[i] = jsonString(s.Key)
 		props[i] = keys[i] + `:{"type":"string","description":` + jsonString(s.Name) + `}`
 	}
-	return replySchema(`{"type":"object","additionalProperties":false,"required":[` + strings.Join(keys, ",") +
-		`],"properties":{` + strings.Join(props, ",") + `}}`)
+	return replySchema("", `{"type":"object","additionalProperties":false,"required":[`+strings.Join(keys, ",")+
+		`],"properties":{`+strings.Join(props, ",")+`}}`)
 }
 
 // AdSpecs are the values the model gave the category's specs, in the

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"time"
@@ -100,7 +101,7 @@ func (s PhotoRead) Run(ctx restate.Context, id uuid.UUID) error {
 		if noteErr != nil {
 			return filledPhoto{}, fmt.Errorf("read the note: %w", noteErr)
 		}
-		rep, modelErr := s.writeReply(rc, id, llm.Request{System: photoSystemPrompt, User: photoUserPrompt(note), Images: [][]byte{img}}, mediaTries,
+		rep, modelErr := s.writeReply(rc, id, llm.Request{System: photoSystemPrompt, User: photoUserPrompt(note), Images: [][]byte{img}, Schema: domain.ReplySchema}, mediaTries,
 			func(so string) domain.Text { return domain.PartialText(so, domain.MaxPhotoDescription) })
 		if refusedModel(modelErr) {
 			s.Log.WarnContext(rc, "the model refused the photo read", "read", id, "err", modelErr)
@@ -111,7 +112,9 @@ func (s PhotoRead) Run(ctx restate.Context, id uuid.UUID) error {
 		}
 		d, cleanErr := domain.PhotoDraft(rep, r.Media())
 		if cleanErr == nil {
-			d.CategoryCode = s.guessCategory(rc, id, d.Title, d.Description)
+			guessCtx, cancel := context.WithTimeout(rc, guessWait)
+			d.CategoryCode = s.guessCategory(guessCtx, id, d.Title, d.Description)
+			cancel()
 		}
 		// One line per answer, with no word of the seller's or the draft's:
 		// no note, title or description.

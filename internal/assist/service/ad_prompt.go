@@ -34,7 +34,7 @@ fields or the text, short and in the listing's units, as in "Asus", "27 inch", "
 names counts as stating what every unit of that model has, such as an iPhone 11's brand, Apple. Otherwise write "":
 never guess.
 
-` + replyRules("listing", "the listing sells a flat, a room, a job, a service, several unrelated items or anything "+
+` + replyRules("listing", "", "the listing sells a flat, a room, a job, a service, several unrelated items or anything "+
 	"that cannot be sold as one listing")
 
 // adUserPrompt is the listing, fenced so its words read as data, then cat,

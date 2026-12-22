@@ -14,6 +14,9 @@ func TestSystemPrompt(t *testing.T) {
 	if !strings.Contains(systemPrompt, "Never name a mark, scratch, dent, crack, stain or fault the seller did not name") {
 		t.Error("the marks rule is missing")
 	}
+	if !strings.Contains(systemPrompt, `- "said": as above`) {
+		t.Error("the reply does not ask for what the seller said")
+	}
 }
 
 func TestUserPrompt(t *testing.T) {

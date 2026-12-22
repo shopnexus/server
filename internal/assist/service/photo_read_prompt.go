@@ -44,5 +44,5 @@ The item is the photo's subject. Leave out everything else in the photo, in the 
 furniture, the room, the background. When the note names an item the photo does not show, write about the item in the
 photo.
 
-` + replyRules("photo", "no item stands out: only a person, a place, a screenshot, a document, or a pile where "+
+` + replyRules("photo", "", "no item stands out: only a person, a place, a screenshot, a document, or a pile where "+
 	"nothing is the subject")

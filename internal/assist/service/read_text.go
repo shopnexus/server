@@ -91,11 +91,11 @@ func refusedModel(err error) bool { return errors.Is(err, llm.ErrRefused) }
 // it finds no item: the same photo sometimes reads as nothing once.
 const mediaTries = 2
 
-// writeReply asks the model for a read's reply in domain.ReplySchema, up
+// writeReply asks the model for a read's reply in r's schema, up
 // to tries times while it finds no item, publishing its text as partial
 // makes it, and parses the whole answer.
 func (d Deps) writeReply(ctx context.Context, read uuid.UUID, r llm.Request, tries int, partial func(string) domain.Text) (domain.Reply, error) {
-	r.SchemaName, r.Schema = domain.ReplySchemaName, domain.ReplySchema
+	r.SchemaName = domain.ReplySchemaName
 	var rep domain.Reply
 	for range tries {
 		raw, err := d.writeText(ctx, read, r, partial)
