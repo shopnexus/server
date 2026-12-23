@@ -160,6 +160,13 @@ func (d *Discovery) Search(ctx context.Context, viewer *uuid.UUID, in SearchInpu
 	}
 	near := sort == catalogdomain.SortNearest || sort == SortNearby
 	radius := in.RadiusKm
+	// words are q without a distance such as "dưới 2km", which bounds the
+	// search instead of being looked for in titles.
+	words, asked := domain.CutDistance(q)
+	far := asked.Asked(origin, in.Off)
+	if far && asked.Within > 0 && (radius == 0 || asked.Within < radius) {
+		radius = asked.Within
+	}
 	// UC-DSC-02 E1 · UC-DSC-05 E1
 	if (near || radius > 0) && origin == nil {
 		return SearchView{}, domain.ErrPositionRequired
@@ -255,10 +262,10 @@ func (d *Discovery) Search(ctx context.Context, viewer *uuid.UUID, in SearchInpu
 		switch {
 		// 2.
 		case viewer != nil && !raw:
-			u, understood = d.understand(ctx, *viewer, q, categories, now)
+			u, understood = d.understand(ctx, *viewer, words, categories, now)
 		// A4
 		case viewer == nil && in.Cursor == "" && !like:
-			preview, previewed = d.cached(ctx, q, now)
+			preview, previewed = d.cached(ctx, words, now)
 		default:
 		}
 		// A1: no answer searches the raw words, on the next pages too.
@@ -285,9 +292,9 @@ func (d *Discovery) Search(ctx context.Context, viewer *uuid.UUID, in SearchInpu
 			}
 		}
 		// 5. Off turns chips off on the same reading.
-		c := domain.Compile(u, q, vocab, origin, now, in.Off)
+		c := domain.Compile(u, words, vocab, origin, now, in.Off)
 		if previewed {
-			view.PreviewChips = domain.Compile(preview, q, vocab, origin, now, nil).Chips
+			view.PreviewChips = domain.Compile(preview, words, vocab, origin, now, nil).Chips
 		}
 		// The raw words, a guest's or what the model did not read, are often
 		// typed without diacritics; the model's rewrite has them.
@@ -298,13 +305,23 @@ func (d *Discovery) Search(ctx context.Context, viewer *uuid.UUID, in SearchInpu
 		}
 		search.Phrases = append(search.Phrases, c.Phrases...)
 		search.Boosts = append(search.Boosts, c.Boosts...)
+		if far {
+			search.Boosts = append(search.Boosts, asked.Boosts(*origin)...)
+		}
+		if radius > 0 {
+			search.Boosts = append(search.Boosts, domain.RadiusBoosts(c, *origin)...)
+		}
 		// Raw words have no model to demote accessories, whose titles name
 		// every device they fit; the rule depends on q and the filters alone,
 		// so every page orders alike.
 		if !understood && !like {
-			search.Boosts = append(search.Boosts, domain.AccessoryDemotes(q, filters)...)
+			search.Boosts = append(search.Boosts, domain.AccessoryDemotes(words, filters)...)
 		}
 		view.Chips = c.Chips
+		if far {
+			chip := asked.Chip()
+			view.Chips = append(slices.DeleteFunc(view.Chips, func(o domain.Chip) bool { return o.ID == chip.ID }), chip)
+		}
 		// A guest's words search through BM25 alone: their vector, typed
 		// without diacritics, brought listings that share no word.
 		// 3.
@@ -312,7 +329,7 @@ func (d *Discovery) Search(ctx context.Context, viewer *uuid.UUID, in SearchInpu
 			// The text vector reads the rewrite, or the raw words when the
 			// model did not answer; the photo list needs the English
 			// description, which only the model gives.
-			text := q
+			text := words
 			if understood && strings.TrimSpace(u.Rewritten) != "" {
 				text = u.Rewritten
 			}

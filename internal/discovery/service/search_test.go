@@ -465,6 +465,46 @@ func TestSearchNearby(t *testing.T) {
 	}
 }
 
+func TestSearchRadiusPrefersCloser(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	closeBy := e.put(t, "Ghế gỗ", "furniture.table", baDinh)
+	e.put(t, "Ghế gỗ", "furniture.table", catalogdomain.Point{Lat: 21.20, Lng: 105.82})
+	near := catalogdomain.Near{Lat: baDinh.Lat, Lng: baDinh.Lng}
+	for _, in := range []service.SearchInput{{Query: "ghế gỗ", RadiusKm: 50, Near: near}, {Query: "ghế gỗ gần tôi", Near: near}} {
+		v, err := e.discovery.Search(context.Background(), nil, in)
+		if err != nil || len(v.Items) != 2 || v.Items[0].ID != closeBy {
+			t.Fatalf("%q: %+v %v", in.Query, v, err)
+		}
+	}
+}
+
+func TestSearchDistanceInWords(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	me := accounttest.New(t, e.db)
+	closeBy := e.put(t, "Máy tính bàn", "furniture.table", baDinh)
+	far := e.put(t, "Máy tính bàn", "furniture.table", catalogdomain.Point{Lat: 21.20, Lng: 105.82})
+	near := catalogdomain.Near{Lat: baDinh.Lat, Lng: baDinh.Lng}
+	for _, viewer := range []*uuid.UUID{nil, &me} {
+		v, err := e.discovery.Search(context.Background(), viewer, service.SearchInput{Query: "máy tính dưới 2km", Near: near})
+		if err != nil || len(v.Items) != 1 || v.Items[0].ID != closeBy || len(v.Chips) != 1 || v.Chips[0].Label != "≤ 2 km" {
+			t.Fatalf("within: %+v %v", v, err)
+		}
+		v, err = e.discovery.Search(context.Background(), viewer, service.SearchInput{Query: "máy tính dưới 2km", Near: near, Off: []string{"near_me-0"}})
+		if err != nil || len(v.Items) != 2 || len(v.Chips) != 0 {
+			t.Fatalf("chip off: %+v %v", v, err)
+		}
+		v, err = e.discovery.Search(context.Background(), viewer, service.SearchInput{Query: "máy tính trên 10km", Near: near})
+		if err != nil || len(v.Items) == 0 || v.Items[0].ID != far {
+			t.Fatalf("beyond: %+v %v", v, err)
+		}
+		if v, err = e.discovery.Search(context.Background(), viewer, service.SearchInput{Query: "máy tính dưới 2km"}); err != nil || len(v.Items) != 2 {
+			t.Fatalf("no position: %+v %v", v, err)
+		}
+	}
+}
+
 // vec gives listing a text vector and a photo vector, as ListingEmbed would.
 func (e env) vec(t *testing.T, id uuid.UUID, text, photo []float32) {
 	t.Helper()

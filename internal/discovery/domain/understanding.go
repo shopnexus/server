@@ -3,6 +3,7 @@ package domain
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -10,6 +11,8 @@ import (
 
 	catalogdomain "github.com/shopnexus/server/internal/catalog/domain"
 	"github.com/shopnexus/server/internal/platform/locale"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // PromptVersion names the prompt and schema below; a change to either bumps
@@ -184,6 +187,12 @@ func Compile(u Understanding, raw string, v Vocabulary, origin *catalogdomain.Po
 			}
 		}
 	}
+	// "gần tôi" is a wish, not words of a title: typed without diacritics it
+	// finds "gan". The rings stand for it when the model did not name it.
+	raw, near := cutNearMe(raw)
+	if near && origin != nil && !slices.ContainsFunc(slices.Concat(u.Boosts, u.Demotes), func(s Signal) bool { return s.Attr == AttrNearMe }) {
+		c.Boosts = append(c.Boosts, ringsAround(*origin, 1)...)
+	}
 	key := QueryKey(raw)
 	if key != "" && !slices.ContainsFunc(c.Phrases, func(p catalogdomain.Phrase) bool {
 		return p.Weight > 0 && QueryKey(p.Text) == key
@@ -191,6 +200,28 @@ func Compile(u Understanding, raw string, v Vocabulary, origin *catalogdomain.Po
 		c.Phrases = append(c.Phrases, catalogdomain.Phrase{Text: strings.TrimSpace(raw), Weight: RawWeight})
 	}
 	return c
+}
+
+// nearMe are the ways a query says "near me", with and without diacritics.
+var nearMe = regexp.MustCompile(`(?i)(^|\s)(gần|gan)\s+(chỗ\s+|cho\s+|nhà\s+|nha\s+)?(tôi|toi|mình|minh|đây|day)(\s|$)|(^|\s)near\s+me(\s|$)`)
+
+// cutNearMe is raw without its "near me" words, and whether it had any.
+func cutNearMe(raw string) (string, bool) {
+	raw = norm.NFC.String(raw)
+	if !nearMe.MatchString(raw) {
+		return raw, false
+	}
+	return strings.Join(strings.Fields(nearMe.ReplaceAllString(raw, " ")), " "), true
+}
+
+// RadiusBoosts lean a worded search with a radius towards the closer
+// listings, at half the rings so the words still lead. None when c already
+// scores a distance.
+func RadiusBoosts(c Compiled, origin catalogdomain.Point) []catalogdomain.Boost {
+	if slices.ContainsFunc(c.Boosts, func(b catalogdomain.Boost) bool { return b.Kind == catalogdomain.BoostNear }) {
+		return nil
+	}
+	return ringsAround(origin, 0.5)
 }
 
 // twins maps a boost's chip ID to an earlier boost chip with the same label,

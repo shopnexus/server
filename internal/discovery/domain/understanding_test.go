@@ -282,3 +282,24 @@ func TestSchemaAsksForRewriteAndVisual(t *testing.T) {
 		t.Fatal("the prompt does not explain the new fields")
 	}
 }
+
+func TestCompileNearMeWords(t *testing.T) {
+	t.Parallel()
+	origin := &catalogdomain.Point{Lat: 21.03, Lng: 105.85}
+	for raw, want := range map[string]string{
+		"iphone gần tôi": "iphone", "iphone gan toi": "iphone", "xe đạp gần đây giá rẻ": "xe đạp giá rẻ", "gần tôi": "",
+	} {
+		c := domain.Compile(domain.Understanding{}, raw, domain.Vocabulary{}, origin, time.Now(), nil)
+		got := ""
+		if len(c.Phrases) > 0 {
+			got = c.Phrases[0].Text
+		}
+		if got != want || len(boosts(c, catalogdomain.BoostNear)) != 3 || domain.RadiusBoosts(c, *origin) != nil {
+			t.Errorf("%q: %+v", raw, c)
+		}
+	}
+	c := domain.Compile(domain.Understanding{}, "thuốc bổ gan", domain.Vocabulary{}, origin, time.Now(), nil)
+	if c.Phrases[0].Text != "thuốc bổ gan" || len(c.Boosts) != 0 || len(domain.RadiusBoosts(c, *origin)) != 3 {
+		t.Errorf("no near words: %+v", c)
+	}
+}
