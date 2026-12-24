@@ -511,3 +511,44 @@ func TestSearchRadiusLeavesOutTheBoxCorners(t *testing.T) {
 		}
 	}
 }
+
+// A search in words leaves out a suspended seller's listings in every
+// order, also when the connection reuses a plan made before the suspension.
+//
+// BR-MOD-02.
+func TestSearchWordsLeaveOutSuspendedSellers(t *testing.T) {
+	t.Parallel()
+	db := pgtest.New(t)
+	ctx := context.Background()
+	kept := put(t, db, item{title: "Bàn phím cơ Keychron", cat: "laptop.other", price: 900_000})
+	gone := put(t, db, item{title: "Bàn phím cơ Akko", cat: "laptop.other", price: 800_000})
+	s := repository.NewSearches(db)
+	orders := []domain.SortOrder{domain.SortRelevance, domain.SortNewest, domain.SortPriceAsc, domain.SortPriceDesc, domain.SortNearest}
+	check := func(want ...uuid.UUID) {
+		t.Helper()
+		for _, sort := range orders {
+			hits, err := s.Search(ctx, domain.Search{
+				Phrases: []domain.Phrase{{Text: "bàn phím", Weight: 1}}, Sort: sort, Limit: 20,
+				Filters: domain.Filters{Origin: &domain.Point{}},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := make([]uuid.UUID, 0, len(hits))
+			for _, h := range hits {
+				got = append(got, h.ID)
+			}
+			slices.SortFunc(got, uuid.UUID.Compare)
+			slices.SortFunc(want, uuid.UUID.Compare)
+			if !slices.Equal(got, want) {
+				t.Errorf("%s: got %v, want %v", sort, got, want)
+			}
+		}
+	}
+	check(kept, gone)
+	if _, err := db.Exec(ctx, `UPDATE account.accounts SET status = 'suspended'
+WHERE id = (SELECT seller_id FROM catalog.listings WHERE id = $1)`, gone); err != nil {
+		t.Fatal(err)
+	}
+	check(kept)
+}

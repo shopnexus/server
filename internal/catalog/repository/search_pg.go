@@ -204,17 +204,23 @@ func (q *query) should(s domain.Search) []string {
 	return out
 }
 
-// where is the search's condition, the index's and the plain ones.
-func (q *query) where(s domain.Search) string {
+// Every search finds active listings only, so a suspended seller's listings
+// are all out. NOT IN keeps ParadeDB from its top-K scan; the array allows
+// it, but slows a scan of every match by a third (pg_search 0.26).
+const (
+	notSuspended     = `seller_id NOT IN (SELECT id FROM account.suspended_accounts)`
+	notSuspendedTopK = `seller_id <> ALL(ARRAY(SELECT id FROM account.suspended_accounts))`
+)
+
+// where is the search's condition, the index's and the plain ones, with
+// notSuspendedTopK for a top-K scan or notSuspended.
+func (q *query) where(s domain.Search, suspended string) string {
 	sql := `id @@@ paradedb.boolean(must => ` + array(q.must(s))
 	if should := q.should(s); len(should) > 0 {
 		sql += `, should => ` + array(should)
 	}
 	sql += `)`
-	if ex := q.plain(s, ""); len(ex) > 0 {
-		sql += ` AND ` + strings.Join(ex, " AND ")
-	}
-	return sql
+	return sql + ` AND ` + strings.Join(append(q.plain(s, ""), suspended), " AND ")
 }
 
 // distanceSQL is the great-circle distance in km from the origin parameters.
@@ -281,12 +287,12 @@ func (q *query) filters(s domain.Search) string {
 	if f.Origin != nil && f.RadiusKm > 0 {
 		out = append(out, distanceSQL+` <= @radius`)
 	}
-	return strings.Join(append(out, q.plain(s, "l.")...), " AND ")
+	return strings.Join(append(append(out, q.plain(s, "l.")...), `l.`+notSuspended), " AND ")
 }
 
 // plain is the conditions the index does not hold, as plain SQL on the
 // listings alias: the province off the BM25 scan, the seller, the IDs filter, the listings
-// and sellers left out and the suspended sellers.
+// and sellers left out.
 func (q *query) plain(s domain.Search, alias string) []string {
 	var out []string
 	// The index holds the province for the BM25 scan, which passes no alias.
@@ -305,9 +311,7 @@ func (q *query) plain(s domain.Search, alias string) []string {
 	if len(s.ExcludeSellers) > 0 {
 		out = append(out, alias+`seller_id <> ALL(`+q.arg(s.ExcludeSellers, "uuid[]")+`)`)
 	}
-	// Every search finds active listings only, so a suspended seller's
-	// listings are all out.
-	return append(out, alias+`seller_id NOT IN (SELECT id FROM account.suspended_accounts)`)
+	return out
 }
 
 // points is a listing's boost points as plain SQL on l: each boost's
@@ -373,7 +377,7 @@ func (q *query) hybrid(s domain.Search, depth int) string {
 			strconv.Itoa(domain.RRFK)+` + rank) AS share FROM `+name+`)`)
 	}
 	if s.Weights.BM25 > 0 && len(s.Phrases) > 0 {
-		where := q.where(s)
+		where := q.where(s, notSuspendedTopK)
 		if s.Filters.Origin != nil && s.Filters.RadiusKm > 0 {
 			where += ` AND ` + distanceSQL + ` <= @radius`
 		}
@@ -442,7 +446,6 @@ func (s pgSearches) Search(ctx context.Context, in domain.Search) ([]domain.Hit,
 		return s.direct(ctx, in)
 	}
 	q := query{args: pgx.StrictNamedArgs{"limit": in.Limit, "offset": in.Offset}}
-	where := q.where(in)
 	// near is the radius, which ParadeDB's index cannot hold. In the scan's
 	// WHERE it turned the scan into an index scan filtering each match: 117
 	// ms against 27 ms after the scan, for 7,700 matches (2026-12-15).
@@ -471,6 +474,7 @@ func (s pgSearches) Search(ctx context.Context, in domain.Search) ([]domain.Hit,
 	}
 	var from string
 	if top != "" {
+		where := q.where(in, notSuspendedTopK)
 		// The top-K keeps the radius inside, so the corners of the box do not
 		// take its places. The outer sort breaks its ties; it took half the
 		// time of sorting every match, with the same pages (2026-12-10).
@@ -484,16 +488,15 @@ func (s pgSearches) Search(ctx context.Context, in domain.Search) ([]domain.Hit,
 		if key != "" {
 			cols += `, ` + key
 		}
-		from = matches(cols, where)
+		from = matches(cols, q.where(in, notSuspended))
 		if near != "" {
 			from += ` WHERE ` + near
 		}
 	}
-	rows, err := s.db.Query(ctx, `SELECT id, lat, lng FROM `+from+` ORDER BY `+order+` LIMIT @limit OFFSET @offset`, q.args)
-	if err != nil {
-		return nil, fmt.Errorf("search: %w", err)
-	}
-	return collectHits(rows)
+	// Planning a ParadeDB query took 7 to 13 ms each time, and its plan does
+	// not depend on the words, so the connection keeps one per query text.
+	return s.hitsWith(ctx, "plan_cache_mode", "force_generic_plan",
+		`SELECT id, lat, lng FROM `+from+` ORDER BY `+order+` LIMIT @limit OFFSET @offset`, q.args)
 }
 
 // direct runs a search without words on the listings table, past ParadeDB:
@@ -606,11 +609,21 @@ func collectHits(rows pgx.Rows) ([]domain.Hit, error) {
 	return hits, nil
 }
 
-// iterativeScan queues the setting the hybrid lists need: they filter after
-// the vector index, so the scan keeps reading it until a list is full. The
-// local value lasts until the batch's implicit transaction ends.
-func iterativeScan(b *pgx.Batch) {
-	b.Queue(`SELECT set_config('hnsw.iterative_scan', 'relaxed_order', true)`)
+// hitsWith runs sql with a Postgres setting that lasts until the batch's
+// implicit transaction ends.
+func (s pgSearches) hitsWith(ctx context.Context, setting, value, sql string, args pgx.StrictNamedArgs) ([]domain.Hit, error) {
+	var hits []domain.Hit
+	b := &pgx.Batch{}
+	b.Queue(`SELECT set_config($1, $2, true)`, setting, value)
+	b.Queue(sql, args).Query(func(rows pgx.Rows) error {
+		var err error
+		hits, err = collectHits(rows)
+		return err
+	})
+	if err := s.db.SendBatch(ctx, b).Close(); err != nil {
+		return nil, fmt.Errorf("search: %w", err)
+	}
+	return hits, nil
 }
 
 func (s pgSearches) hybridSearch(ctx context.Context, in domain.Search) ([]domain.Hit, error) {
@@ -629,18 +642,9 @@ SELECT l.id, l.lat, l.lng FROM fused AS f JOIN catalog.listings AS l ON l.id = f
 	default:
 		sql += ` ORDER BY f.score DESC, l.id`
 	}
-	var hits []domain.Hit
-	b := &pgx.Batch{}
-	iterativeScan(b)
-	b.Queue(sql+` LIMIT @limit OFFSET @offset`, q.args).Query(func(rows pgx.Rows) error {
-		var err error
-		hits, err = collectHits(rows)
-		return err
-	})
-	if err := s.db.SendBatch(ctx, b).Close(); err != nil {
-		return nil, fmt.Errorf("search: %w", err)
-	}
-	return hits, nil
+	// The lists filter after the vector index, so its scan keeps reading
+	// until a list is full.
+	return s.hitsWith(ctx, "hnsw.iterative_scan", "relaxed_order", sql+` LIMIT @limit OFFSET @offset`, q.args)
 }
 
 // Words runs text through the tokenizer the listings index gives its text
