@@ -54,7 +54,7 @@ func newReq(t *testing.T, path, ua, remote string) *http.Request {
 
 func TestVisitorsGuest(t *testing.T) {
 	t.Parallel()
-	m := visitLog(t, newReq(t, "/v1/listings", "okhttp/5.5.1", "14.161.1.1:5000"), nil, nil)
+	m := visitLog(t, newReq(t, "/v1/listings", "ktor-client", "14.161.1.1:5000"), nil, nil)
 	if m["client"] != "android" {
 		t.Fatalf("client %v", m["client"])
 	}

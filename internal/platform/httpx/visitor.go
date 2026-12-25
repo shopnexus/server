@@ -85,13 +85,13 @@ func cut(s string, n int) string {
 }
 
 // clientOf names the app a request came from. The website's server calls
-// with Node's fetch, the Android app with OkHttp.
+// with Node's fetch, the Android app with Ktor on OkHttp.
 func clientOf(r *http.Request) string {
 	ua := r.UserAgent()
 	switch {
 	case strings.HasPrefix(r.URL.Path, "/v1/console/"):
 		return "console"
-	case strings.HasPrefix(ua, "okhttp/"), strings.HasPrefix(ua, "Dalvik/"), strings.HasPrefix(ua, "Ktor"):
+	case strings.HasPrefix(ua, "okhttp/"), strings.HasPrefix(ua, "Dalvik/"), strings.HasPrefix(ua, "ktor-client"):
 		return "android"
 	case ua == "node", strings.HasPrefix(ua, "undici"), strings.HasPrefix(ua, "Mozilla/"):
 		return "website"
