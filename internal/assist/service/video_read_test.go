@@ -115,13 +115,14 @@ func TestReadHearsWhileCutting(t *testing.T) {
 }
 
 // Speech to text that keeps failing fails the read, and the model is not
-// asked.
+// asked. Restate may run a try again when the frames step beside it ends
+// the attempt, so three tries is the least.
 func TestReadSpeechToTextDown(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, func(x *env) { x.stt.err = errors.New("speech to text is down") })
 	seller := accounttest.WithPhone(t, e.db)
 	v := e.end(t, seller, e.start(t, seller).ID)
-	if calls, _, _ := e.model.asked(); v.Status != domain.StatusFailed || v.Failure != domain.FailUnavailable || calls != 0 || e.stt.called() != 3 {
+	if calls, _, _ := e.model.asked(); v.Status != domain.StatusFailed || v.Failure != domain.FailUnavailable || calls != 0 || e.stt.called() < 3 {
 		t.Fatalf("%+v, model %d, stt %d", v, calls, e.stt.called())
 	}
 }
