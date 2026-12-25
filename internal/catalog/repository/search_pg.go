@@ -616,11 +616,13 @@ func collectHits(rows pgx.Rows) ([]domain.Hit, error) {
 }
 
 // hitsWith runs sql with a Postgres setting that lasts until the batch's
-// implicit transaction ends.
+// implicit transaction ends. It plans without parallel workers: two of them
+// made a search a third faster for almost twice the CPU (2026-12-26), and
+// many searches run at once.
 func (s pgSearches) hitsWith(ctx context.Context, setting, value, sql string, args pgx.StrictNamedArgs) ([]domain.Hit, error) {
 	var hits []domain.Hit
 	b := &pgx.Batch{}
-	b.Queue(`SELECT set_config($1, $2, true)`, setting, value)
+	b.Queue(`SELECT set_config($1, $2, true), set_config('max_parallel_workers_per_gather', '0', true)`, setting, value)
 	b.Queue(sql, args).Query(func(rows pgx.Rows) error {
 		var err error
 		hits, err = collectHits(rows)
