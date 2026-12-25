@@ -31,18 +31,15 @@ const docsWhen = "Use when a staff member asks how the system works: deals, COD,
 // docsDescription is the docs skill's description.
 const docsDescription = "The system's docs as Markdown pages, how it works flow by flow, with an index of every page and its link."
 
-// The language segments of a page's path on the docs site.
-const (
-	docsEnglish    = "/en/"
-	docsVietnamese = "/vi/"
-)
+// docsEnglish is the language segment of a page's path on the docs site.
+const docsEnglish = "/en/"
 
 // SyncDocs writes the docs skill from the docs site's English pages, with
-// an index that links each page, the Vietnamese one when there is one. A bundle of
-// the same digest as the skill's changes nothing; a site that does not
-// answer, or lists no page, leaves the skill as it was. The first one stays
-// off when the Console assistant's list is full, and a version past the
-// list of an agent with it on leaves the old one.
+// an index that links each page. A bundle of the same digest as the skill's
+// changes nothing; a site that does not answer, or lists no page, leaves the
+// skill as it was. The first one stays off when the Console assistant's list
+// is full, and a version past the list of an agent with it on leaves the old
+// one.
 func (s *Agent) SyncDocs(ctx context.Context) error {
 	index, err := s.d.Docs.Index(ctx)
 	if err != nil {
@@ -107,14 +104,6 @@ func (s *Agent) SyncDocs(ctx context.Context) error {
 // writeDocs writes the docs skill into dir: its SKILL.md and each English
 // page under pages/, and returns how many pages it wrote.
 func (s *Agent) writeDocs(ctx context.Context, index docsite.Index, dir string) (int, error) {
-	vietnamese := map[string]string{} // title by path
-	for _, sec := range index.Sections {
-		for _, p := range sec.Pages {
-			if strings.Contains(p.Path, docsVietnamese) {
-				vietnamese[p.Path] = p.Title
-			}
-		}
-	}
 	public := strings.TrimSuffix(s.d.DocsPublicURL, "/")
 	var list strings.Builder
 	pages, total := 0, 0
@@ -128,10 +117,7 @@ func (s *Agent) writeDocs(ctx context.Context, index docsite.Index, dir string) 
 			if file == "" {
 				continue
 			}
-			title, link := p.Title, public+p.Path
-			if vi := strings.Replace(p.Path, docsEnglish, docsVietnamese, 1); vietnamese[vi] != "" {
-				title, link = vietnamese[vi], public+vi
-			}
+			link := public + p.Path
 			body, err := s.d.Docs.Page(ctx, p.Path)
 			if err != nil {
 				return 0, fmt.Errorf("read the docs' page %s: %w", p.Path, err)
@@ -150,7 +136,7 @@ func (s *Agent) writeDocs(ctx context.Context, index docsite.Index, dir string) 
 				fmt.Fprintf(&list, "\n### %s\n\n", sec.Name)
 				head = true
 			}
-			fmt.Fprintf(&list, "- [%s](%s) `%s`", title, link, file)
+			fmt.Fprintf(&list, "- [%s](%s) `%s`", p.Title, link, file)
 			if p.Description != "" {
 				list.WriteString(": " + p.Description)
 			}

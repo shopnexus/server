@@ -21,9 +21,9 @@ const index = `# The Docs
 - [Glossary](/en/get-started/glossary/)
 not an entry
 
-## Vietnamese
+## Operations
 
-- [Giao dịch COD](/vi/marketplace/cod-deal/): Từ giá đến cửa.
+- [Monitoring](/en/operations/monitoring/): Logs and metrics.
 `
 
 func TestParseIndex(t *testing.T) {
@@ -37,8 +37,8 @@ func TestParseIndex(t *testing.T) {
 		pages[1].Description != "" {
 		t.Fatalf("pages: %+v", pages)
 	}
-	if got := x.Sections[1].Pages[0].Path; got != "/vi/marketplace/cod-deal/" {
-		t.Fatalf("vi: %s", got)
+	if got := x.Sections[1].Pages[0].Path; got != "/en/operations/monitoring/" {
+		t.Fatalf("second section: %s", got)
 	}
 }
 

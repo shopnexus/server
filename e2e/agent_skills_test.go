@@ -49,10 +49,6 @@ const docsIndex = `# Test Docs
 
 - [The COD deal](/en/marketplace/cod-deal/): From a price to the door.
 - [Glossary](/en/get-started/glossary/)
-
-## Vietnamese
-
-- [Giao dịch COD](/vi/marketplace/cod-deal/): Từ giá đến cửa.
 `
 
 func newDocs() *stubDocs {
@@ -554,7 +550,7 @@ func runJob(t *testing.T, job string) {
 }
 
 // The docs job writes the docs skill from the docs site's English pages,
-// linked in Vietnamese where a page has one, on for the Console assistant;
+// each with its link, on for the Console assistant;
 // unchanged docs and a site that is down leave it as it is. It cannot be
 // removed.
 func TestDocsSkill(t *testing.T) {
@@ -597,9 +593,9 @@ func TestDocsSkill(t *testing.T) {
 	bundle, _ := skillBundle(t, held.TurnID, refs[i])
 	files := untar(t, bundle)
 	md, cod := files["SKILL.md"], files["pages/marketplace/cod-deal.md"]
-	if !strings.Contains(md, "[Giao dịch COD]("+docsPublic+"/vi/marketplace/cod-deal/) `marketplace/cod-deal.md`: From a price to the door.") ||
+	if !strings.Contains(md, "[The COD deal]("+docsPublic+"/en/marketplace/cod-deal/) `marketplace/cod-deal.md`: From a price to the door.") ||
 		!strings.Contains(md, "[Glossary]("+docsPublic+"/en/get-started/glossary/) `get-started/glossary.md`") ||
-		!strings.HasPrefix(cod, "Link: "+docsPublic+"/vi/marketplace/cod-deal/\n\n# The COD deal") || !strings.Contains(cod, "Edition 2") {
+		!strings.HasPrefix(cod, "Link: "+docsPublic+"/en/marketplace/cod-deal/\n\n# The COD deal") || !strings.Contains(cod, "Edition 2") {
 		t.Fatalf("the docs bundle: SKILL.md %q, cod %q", md, cod)
 	}
 	expectStatus(t, control(t, lan, held.TurnID, "stop", nil), http.StatusAccepted)
