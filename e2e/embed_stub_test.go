@@ -37,12 +37,11 @@ func newEmbed() *stubEmbed {
 	// test sets.
 	bicycle, iphone := embedtest.Axis(catalogdomain.TextDims, 1000), embedtest.Axis(catalogdomain.TextDims, 1001)
 	for text, v := range map[string][]float32{
-		"Xe cộ › Xe đạp":      bicycle,
-		"Điện thoại › iPhone": iphone,
-		catalogdomain.GuessText("Xe đạp Asama xanh", "Xe đi ít, giá một triệu hai, có thương lượng."): bicycle,
-		catalogdomain.GuessText("Xe đạp Asama xanh", "Xe đi ít, có thương lượng."):                    bicycle,
-		catalogdomain.GuessText("Xe đạp Asama xanh", "Xe đạp Asama màu xanh, có giỏ trước."):          bicycle,
-		catalogdomain.GuessText("iPhone 11 64GB Trắng, pin 81%", "Máy dùng 3 năm, zin all. Liên hệ."): iphone,
+		"Xe cộ › Xe đạp":                                       bicycle,
+		"Điện thoại › iPhone":                                  iphone,
+		catalogdomain.GuessText("xe đạp", "Xe đạp Asama xanh"): bicycle,
+		catalogdomain.GuessText("Xe đạp Asama xanh", "Xe đi ít, giá một triệu hai, có thương lượng."): bicycle, // TestGuessCategory
+		catalogdomain.GuessText("điện thoại", "iPhone 11 64GB Trắng, pin 81%"):                        iphone,
 	} {
 		e.text.Set(text, v)
 	}
