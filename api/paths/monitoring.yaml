@@ -139,7 +139,12 @@ logs:
       status, duration_ms, client (android, website, console, bot or
       other), visitor (a:<account>, m:<member>, or g: and b: with a hash of
       the address and the day, never the address), country and trace_id;
-      filter on them with | route="/v1/listings" or | status >= 500. A log
+      filter on them with | route="/v1/listings" or | status >= 500. What
+      the website and the app report (client error, client request, search
+      impression, search click) is in {service_name=~"website|android"}. To
+      count visitors over hours, use {service_name="visits"}: the same
+      request lines without guests' searches, health probes and the website's
+      own calls. A log
       query returns at most limit lines, newest first; a metric query such
       as topk(5, sum by (visitor) (count_over_time({service_name="server"}
       | visitor != "" [5m]))) returns series. range is 1h when left out and

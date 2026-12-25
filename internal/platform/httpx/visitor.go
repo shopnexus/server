@@ -24,6 +24,12 @@ type visit struct {
 	ua      string // a bot's User-Agent, cut short
 }
 
+// counts reports whether a request on route goes to the visits stream. A
+// guest's search does not: crawlers posing as browsers send millions.
+func (v *visit) counts(route string) bool {
+	return v.visitor != "" && (route != "/v1/search" || !strings.HasPrefix(v.visitor, "g:"))
+}
+
 // maxBotUA is how much of a bot's User-Agent the access log keeps.
 const maxBotUA = 160
 

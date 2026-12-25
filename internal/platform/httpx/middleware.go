@@ -141,6 +141,9 @@ func Trace(log *slog.Logger) func(http.Handler) http.Handler {
 			if v.bot {
 				args = append(args, "ua", v.ua)
 			}
+			if v.counts(rt) {
+				ctx = telemetry.WithVisitLogs(ctx)
+			}
 			log.InfoContext(ctx, "request", args...)
 		})
 	}

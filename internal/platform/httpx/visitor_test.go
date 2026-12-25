@@ -107,3 +107,22 @@ func TestVisitorsSkipsProxiesAndProbes(t *testing.T) {
 		t.Fatal("forwarded buyer got no visitor")
 	}
 }
+
+func TestVisitCounts(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		visitor, route string
+		want           bool
+	}{
+		{"", "/v1/listings", false},
+		{"g:1", "/v1/listings", true},
+		{"g:1", "/v1/search", false},
+		{"a:1", "/v1/search", true},
+		{"m:1", "/v1/search", true},
+		{"b:1", "/v1/search", true},
+	} {
+		if got := (&visit{visitor: c.visitor}).counts(c.route); got != c.want {
+			t.Errorf("%q on %s: %v, want %v", c.visitor, c.route, got, c.want)
+		}
+	}
+}

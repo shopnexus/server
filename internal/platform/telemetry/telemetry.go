@@ -79,13 +79,11 @@ func Setup(ctx context.Context, cfg config.Config, version string) (stopMetrics,
 		return nil, nil, fmt.Errorf("start runtime metrics: %w", err)
 	}
 	registerProcessMetrics(mp)
-	lp := sdklog.NewLoggerProvider(
-		sdklog.WithResource(res),
-		sdklog.WithProcessor(sdklog.NewBatchProcessor(logExp)),
-	)
+	logs := sdklog.NewBatchProcessor(logExp)
+	lp := sdklog.NewLoggerProvider(sdklog.WithResource(res), sdklog.WithProcessor(logs))
 	otel.SetTracerProvider(tp)
 	otel.SetMeterProvider(mp)
-	otel.SetLoggerProvider(lp)
+	otel.SetLoggerProvider(newLogStreams(lp, logs, string(cfg.Env)))
 	clientTracers = newClientTracers(traceExp, string(cfg.Env))
 
 	var once sync.Once

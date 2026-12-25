@@ -111,6 +111,7 @@ func New(d Deps) *Beacon {
 }
 
 func (b *Beacon) Record(ctx context.Context, batch Batch) {
+	ctx = telemetry.WithClientLogs(ctx, batch.App)
 	app := attribute.String("app", batch.App)
 	for i := range batch.Events {
 		e := &batch.Events[i]
