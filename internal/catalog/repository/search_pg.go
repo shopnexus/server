@@ -111,8 +111,13 @@ func (q *query) must(s domain.Search) []string {
 	return out
 }
 
-// fuzzyRunes is the length from which a word may match with one edit.
-const fuzzyRunes = 5
+const (
+	// fuzzyRunes is the length from which a word may match with one edit.
+	fuzzyRunes = 5
+	// fuzzyWords is the longest phrase whose words may: a longer one has other
+	// words to match by, and the edits took two thirds of its time.
+	fuzzyWords = 3
+)
 
 // textFields are the index's title, description and specs fields for p:
 // as written, or with diacritics folded away (migration 0076).
@@ -124,8 +129,8 @@ func textFields(p domain.Phrase) (title, description, specs string) {
 }
 
 // phrase matches the title at twice its weight, description and specs at
-// its weight, and unless p is exact the title's long words with one edit at
-// half of it, in the fields textFields names.
+// its weight, and unless p is exact or over fuzzyWords the title's long words
+// with one edit at half of it, in the fields textFields names.
 func (q *query) phrase(p domain.Phrase) []string {
 	text := q.arg(p.Text, "text")
 	title, description, specs := textFields(p)
@@ -134,11 +139,12 @@ func (q *query) phrase(p domain.Phrase) []string {
 		`paradedb.boost(` + q.arg(p.Weight, "real") + `, paradedb.match(` + description + `, ` + text + `))`,
 		`paradedb.boost(` + q.arg(p.Weight, "real") + `, paradedb.match(` + specs + `, ` + text + `))`,
 	}
-	if p.Exact {
+	words := strings.Fields(p.Text)
+	if p.Exact || len(words) > fuzzyWords {
 		return out
 	}
 	var long []string
-	for w := range strings.FieldsSeq(p.Text) {
+	for _, w := range words {
 		if utf8.RuneCountInString(w) >= fuzzyRunes {
 			long = append(long, w)
 		}

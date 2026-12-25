@@ -131,6 +131,12 @@ func TestSearch(t *testing.T) {
 	if got = ids(domain.Search{Phrases: []domain.Phrase{{Text: "giabt", Weight: 1}}, Sort: domain.SortRelevance}); len(got) != 1 || got[0] != touring {
 		t.Fatalf("a typo in a long word matches through fuzzy: %v", got)
 	}
+	if got = ids(domain.Search{Phrases: []domain.Phrase{{Text: "giabt màu trắng", Weight: 1}}, Sort: domain.SortRelevance}); len(got) != 1 || got[0] != touring {
+		t.Fatalf("a typo among three words still matches: %v", got)
+	}
+	if got = ids(domain.Search{Phrases: []domain.Phrase{{Text: "giabt màu trắng mới", Weight: 1}}, Sort: domain.SortRelevance}); len(got) != 0 {
+		t.Fatalf("a phrase of four words matches as written: %v", got)
+	}
 }
 
 // A browse without words reads newest first with the person's filters, and
