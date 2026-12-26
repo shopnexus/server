@@ -18,4 +18,10 @@ func TestSearchIndex(t *testing.T) {
 JOIN pg_am am ON am.oid = c.relam WHERE c.relname = 'listings_bm25'`).Scan(&am); err != nil || (am != "paradedb" && am != "bm25") {
 		t.Fatalf("index: %q %v", am, err)
 	}
+	// Every search would index the buffered rows again.
+	var unbuffered bool
+	if err := db.QueryRow(ctx, `SELECT coalesce('mutable_segment_rows=0' = ANY(reloptions), false)
+FROM pg_class WHERE relname = 'listings_bm25'`).Scan(&unbuffered); err != nil || !unbuffered {
+		t.Fatalf("the index buffers new rows: %v", err)
+	}
 }
