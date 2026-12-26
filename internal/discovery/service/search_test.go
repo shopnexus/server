@@ -165,7 +165,7 @@ func TestSearchPagesAndSaves(t *testing.T) {
 	if err != nil || len(v.Items) != 2 || v.NextCursor != "2" {
 		t.Fatalf("first page: %+v %v", v, err)
 	}
-	if v, err = e.discovery.Search(ctx, nil, service.SearchInput{Category: "vehicles", Limit: 2, Cursor: "2"}); err != nil ||
+	if v, err = e.discovery.Search(ctx, nil, service.SearchInput{Category: "vehicles", Limit: 2, Cursor: "2r"}); err != nil ||
 		len(v.Items) != 1 || v.NextCursor != "" {
 		t.Fatalf("second page: %+v %v", v, err)
 	}

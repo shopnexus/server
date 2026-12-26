@@ -421,10 +421,11 @@ func (d *Discovery) SweepVectors(ctx context.Context) (int64, error) {
 }
 
 // window reads a cursor, the offset of the next page, and clips the limit so
-// a search stops at catalogdomain.MaxResults.
+// a search stops at catalogdomain.MaxResults. Links published before
+// 2026-12-26 end their cursor with an r, which says nothing now.
 func window(cursor string, limit int) (offset, size int, err error) {
 	if cursor != "" {
-		offset, err = strconv.Atoi(cursor)
+		offset, err = strconv.Atoi(strings.TrimSuffix(cursor, "r"))
 		if err != nil || offset < 0 || offset >= catalogdomain.MaxResults {
 			return 0, 0, domain.ErrInvalidCursor
 		}
