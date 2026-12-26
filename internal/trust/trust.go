@@ -20,6 +20,7 @@ import (
 	"github.com/shopnexus/server/internal/trust/domain"
 	"github.com/shopnexus/server/internal/trust/handler"
 	"github.com/shopnexus/server/internal/trust/repository"
+	"github.com/shopnexus/server/internal/trust/scamgate"
 	"github.com/shopnexus/server/internal/trust/service"
 	"github.com/shopnexus/server/internal/trust/worker"
 )
@@ -28,6 +29,8 @@ import (
 // classifier, what the scam rules need, and search's cosine floors for the
 // price signal.
 type Settings struct {
+	// Gate picks the messages the classifier reads.
+	Gate       *scamgate.Gate
 	Classifier service.Classifier
 	// ScamChecks off sends no message to the classifier; the rules still
 	// read each one.
@@ -54,7 +57,7 @@ func Mount(d module.Deps, s Settings, accounts accountsvc.Service, catalog catal
 ) module.Mounted[service.Service] {
 	svc := service.New(service.Deps{
 		Reviews: repository.NewReviews(d.Pool), Reports: repository.NewReports(d.Pool), Cases: repository.NewCases(d.Pool), Scams: repository.NewScamWarnings(d.Pool),
-		Accounts: accounts, Catalog: catalog, Deals: deals, Chats: chats, Media: media, Classifier: s.Classifier,
+		Accounts: accounts, Catalog: catalog, Deals: deals, Chats: chats, Media: media, Gate: s.Gate, Classifier: s.Classifier,
 		Facts: []service.FactSource{
 			service.AccountAge{Accounts: accounts},
 			service.MarketGap{Catalog: catalog, TextMin: s.TextMin, PhotoMin: s.PhotoMin},
@@ -64,7 +67,7 @@ func Mount(d module.Deps, s Settings, accounts accountsvc.Service, catalog catal
 	})
 	handler.New(svc, d.Log).Register(d.Router, d.Protect, d.Identify)
 	registerGauges(d)
-	w := worker.ScamWorker{Prefix: d.ServicePrefix, Chats: chats, Trust: svc, Model: s.ScamChecks}
+	w := worker.ScamWorker{Prefix: d.ServicePrefix, Trust: svc, Model: s.ScamChecks}
 	d.Events.Subscribe(events.MessageSent, w.ServiceName(), "MessageSent")
 	d.Events.Subscribe(events.AccountDeleted, w.ServiceName(), "AccountDeleted")
 	return module.Mounted[service.Service]{Services: append(svc.Durable(), restate.Reflect(w)), Service: svc}

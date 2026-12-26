@@ -66,6 +66,20 @@ type Mark struct {
 type Finding struct {
 	Codes    []Code
 	Contacts []Contact
+	// Ask is set by an account number the other member asked for and by
+	// what someone else sent: ordinary most of the time, so they show no
+	// code, but worth the Classifier's read.
+	Ask bool
+}
+
+// Said is one message as the rules read it.
+type Said struct {
+	Text string
+	// Before is what its sender wrote right before it ("stk mb nhé", then
+	// the number), and Other what the other member wrote last.
+	Before, Other string
+	// QR is what the QR codes in its photos say.
+	QR []string
 }
 
 func (f *Finding) add(c Code) {
@@ -77,7 +91,7 @@ func (f *Finding) add(c Code) {
 // Without is f without the contacts drop holds for, and without a code that
 // only they showed.
 func (f *Finding) Without(drop func(Contact) bool) Finding {
-	out := Finding{Contacts: slices.DeleteFunc(slices.Clone(f.Contacts), drop)}
+	out := Finding{Ask: f.Ask, Contacts: slices.DeleteFunc(slices.Clone(f.Contacts), drop)}
 	for _, c := range f.Codes {
 		kind, shown := map[Code]MarkKind{CodeBank: MarkBank, CodeLink: MarkLink}[c]
 		if !shown || slices.ContainsFunc(out.Contacts, func(o Contact) bool { return o.Kind == kind }) {
@@ -111,21 +125,22 @@ func NewRules(origins []string) Rules {
 	return r
 }
 
-// Read reads text, with before, what its sender wrote right before it
-// ("stk mb nhé", then the number), and codes, what the QR codes in its
-// photos say.
-func (r Rules) Read(text, before string, codes []string) Finding {
+// Read reads one message.
+func (r Rules) Read(m Said) Finding {
 	var f Finding
-	warns := warnsPattern.MatchString(text)
-	rest := urlPattern.ReplaceAllStringFunc(emailPattern.ReplaceAllString(text, " "), func(m string) string {
-		if !warns {
-			r.link(&f, m)
+	warns, told := warnsPattern.MatchString(m.Text), toldPattern.MatchString(m.Text)
+	wanted := wantsAccount(textkey.Fold(m.Other))
+	rest := urlPattern.ReplaceAllStringFunc(emailPattern.ReplaceAllString(m.Text, " "), func(l string) string {
+		if told {
+			f.Ask = true
+		} else if !warns {
+			r.link(&f, l)
 		}
 		return " "
 	})
 	// Folding turns đ into d, so an amount's unit is spelled out first.
 	folded := textkey.Fold(dongPattern.ReplaceAllString(rest, "${1}vnd${2}"))
-	context := textkey.Fold(before) + " "
+	context := textkey.Fold(m.Before) + " "
 	for _, n := range numbersIn(folded) {
 		if n.kind == numberAmount {
 			continue
@@ -135,13 +150,19 @@ func (r Rules) Read(text, before string, codes []string) Finding {
 			n.digits = "0" + strings.TrimPrefix(strings.TrimPrefix(n.digits, "84"), "0")
 		}
 		if toBank(lead, folded[n.end:], n.kind == numberPhone) {
-			f.add(CodeBank)
+			f.Ask = f.Ask || told || wanted
+			if told {
+				continue // someone else's number
+			}
+			if !wanted {
+				f.add(CodeBank)
+			}
 			f.contact(MarkBank, n.digits)
 		} else if n.kind == numberPhone {
 			f.contact(MarkPhone, n.digits)
 		}
 	}
-	for _, c := range codes {
+	for _, c := range m.QR {
 		if account, ok := transferQR(c); ok {
 			f.add(CodeBank)
 			f.contact(MarkBank, account)
@@ -150,7 +171,11 @@ func (r Rules) Read(text, before string, codes []string) Finding {
 		}
 	}
 	if !warns && asksSecret(folded) {
-		f.add(CodeSensitive)
+		if told {
+			f.Ask = true
+		} else {
+			f.add(CodeSensitive)
+		}
 	}
 	if offAppPattern.MatchString(folded) {
 		f.add(CodeOffApp)
@@ -165,6 +190,8 @@ var (
 		`eximbank|seabank|scb|lpbank|cake|timo|ngan hang)\b`)
 	// accountPattern joins bankPattern for a number that is no phone.
 	accountPattern = regexp.MustCompile(`\b(?:tai khoan|tk|bank)\b`)
+	// payPattern joins them for an offer to pay.
+	payPattern = regexp.MustCompile(`\b(?:chuyen tien|chuyen lai|gui lai|hoan lai|gui coc|transfer)\b`)
 	// callPattern between a bank's name and a phone makes it a number to call.
 	callPattern = regexp.MustCompile(`\b(?:sdt|dt|dien thoai|so dien|zalo|lien he|lh|goi|alo|call|phone|hotline)\b`)
 	noPattern   = regexp.MustCompile(`\b(?:khong|ko|k|kh|hong|dung|khoi|chua|cam|never|not|don'?t|no)\b`)
@@ -175,6 +202,13 @@ var (
 	// orderPattern after a code makes it an order's or a parcel's.
 	orderPattern = regexp.MustCompile(`^ (?:don|dat hang|van don|giao hang)\b`)
 	askPattern   = regexp.MustCompile(`\b(?:gui|cho|doc|cung cap|nhap|xin|chup|send|give|share|tell|enter|xac nhan|can)\b`)
+	// afterPattern are the asks that may follow what is asked for.
+	afterPattern = regexp.MustCompile(`^(?:gui|cho|doc|cung cap|send|give|share|tell)$`)
+	// toldPattern is a member telling what someone else sent or said:
+	// "hồi sáng có đứa gửi mình cái link …".
+	toldPattern = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:(?:đứa|dua|người|nguoi|ngta|nick|ai|nó|hắn|thằng|bọn|shipper)(?: \pL+){0,4} (?:gửi|gui|nhắn|kêu|keu|biểu|xưng|bảo|xin|hỏi|gọi|đòi|yêu cầu|nói|hoi|goi|noi)|` +
+		`(?:bị|bi) (?:lừa|lua|mất|xin)|suýt|suyt|từng|vụ|chuyện|` +
+		`they(?: \pL+){0,3} (?:sent|wanted|asked)|(?:someone|people|scammers?)(?: \pL+){0,3} (?:sent|send|asks?|asked|asking)|i got (?:one|a))(?:[^\p{L}]|$)`)
 	// clausePattern ends the clause a "đừng" speaks for.
 	clausePattern = regexp.MustCompile(`[,.;:!?]`)
 	// warnsPattern, on text with its marks, is a member warning the other
@@ -218,6 +252,19 @@ func toBank(lead, trail string, phone bool) bool {
 	return false
 }
 
+// wantsAccount reports whether folded asks for a number to pay to, or
+// offers to pay: "gửi stk đi mình ck lại".
+func wantsAccount(folded string) bool {
+	for _, p := range []*regexp.Regexp{bankPattern, accountPattern, payPattern} {
+		for _, at := range p.FindAllStringIndex(folded, -1) {
+			if !noPattern.MatchString(folded[max(0, at[0]-12):at[0]]) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // asksSecret reports whether folded asks for a code or a password that
 // opens an account, or for a photo of a card or an ID. "Đừng đưa mã OTP cho
 // ai" does not.
@@ -232,7 +279,11 @@ func asksSecret(folded string) bool {
 			if from+ask[0] >= at[0] && from+ask[1] <= at[1] {
 				continue
 			}
-			clause := folded[from : from+ask[0]]
+			word := folded[from+ask[0] : from+ask[1]]
+			if from+ask[0] >= at[1] && !afterPattern.MatchString(word) {
+				continue
+			}
+			clause := folded[:from+ask[0]]
 			if ends := clausePattern.FindAllStringIndex(clause, -1); ends != nil {
 				clause = clause[ends[len(ends)-1][1]:]
 			}

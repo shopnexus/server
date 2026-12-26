@@ -19,6 +19,7 @@ import (
 	"github.com/shopnexus/server/internal/platform/locale"
 	"github.com/shopnexus/server/internal/trust/domain"
 	"github.com/shopnexus/server/internal/trust/repository"
+	"github.com/shopnexus/server/internal/trust/scamgate"
 	"github.com/shopnexus/server/internal/trust/service"
 )
 
@@ -60,11 +61,17 @@ func TestCheckMessage(t *testing.T) {
 	const transfer = "00020101021238570010A00000072701270006970436011300710001234560208QRIBFTTA53037045802VN63041234"
 	deps := e.deps
 	deps.Marks, deps.MarkKey, deps.Rules = repository.NewScamMarks(e.db), []byte("key"), domain.NewRules([]string{"https://shop.test"})
+	gate, err := scamgate.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	deps.Gate = gate
 	deps.Media = album{key: "media/qr.jpg", photo: qrPhoto(t, transfer)}
 	deps.Facts = []service.FactSource{fakeFacts{}}
 	trust := service.New(deps)
 	chats := chatrepo.NewChats(e.db)
 
+	var asked uuid.UUID
 	say := func(c chatdomain.Conversation, sender uuid.UUID, text, photo string) uuid.UUID {
 		t.Helper()
 		var uploads []uuid.UUID
@@ -82,7 +89,7 @@ func TestCheckMessage(t *testing.T) {
 			t.Fatal(err)
 		}
 		for range 2 {
-			if err = trust.CheckMessage(ctx, m.ID()); err != nil {
+			if asked, err = trust.CheckMessage(ctx, m.ID()); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -115,6 +122,20 @@ func TestCheckMessage(t *testing.T) {
 		t.Fatalf("a number repeated to ask about it: %v", got)
 	}
 
+	// The model is asked about what the rules or the gate suspect only.
+	plain := pairOf(t, e)
+	say(plain, plain.AccountB, "bàn còn không bạn, mai mình qua xem nhé", "")
+	if asked != (uuid.UUID{}) {
+		t.Fatal("an ordinary message goes to the model")
+	}
+	say(plain, plain.AccountA, "còn, bạn chuyển trước 500k mình giữ cho", "")
+	if asked != plain.ID {
+		t.Fatal("a deposit asked for does not go to the model")
+	}
+	if got, _ := warned(plain, plain.AccountB); got != nil {
+		t.Fatalf("the gate alone warns: %v", got)
+	}
+
 	// Two more accounts send the same number, one as a QR code alone.
 	second, third := pairOf(t, e), pairOf(t, e)
 	say(second, second.AccountA, "", "media/qr.jpg")
@@ -128,7 +149,7 @@ func TestCheckMessage(t *testing.T) {
 
 	// A photo that cannot be read, and an unknown message, are no failure.
 	say(third, third.AccountB, "", "media/gone.jpg")
-	if err := trust.CheckMessage(ctx, uuid.NewV7()); err != nil {
-		t.Fatal(err)
+	if ask, unknownErr := trust.CheckMessage(ctx, uuid.NewV7()); unknownErr != nil || ask != (uuid.UUID{}) {
+		t.Fatal(ask, unknownErr)
 	}
 }

@@ -4,24 +4,20 @@ package worker
 
 import (
 	"fmt"
-	"strings"
 	"uuid"
 
 	restate "github.com/restatedev/sdk-go"
 
-	chatdomain "github.com/shopnexus/server/internal/chat/domain"
-	chatsvc "github.com/shopnexus/server/internal/chat/service"
 	"github.com/shopnexus/server/internal/platform/events"
 	"github.com/shopnexus/server/internal/trust/service"
 )
 
 // ScamWorker reads each message with the scam rules, then starts the
-// model's check of a message with text, and clears a deleted account's
+// model's check of a suspicious one, and clears a deleted account's
 // trust rows. Mount subscribes MessageSent to
 // message.sent and AccountDeleted to account.deleted.
 type ScamWorker struct {
 	Prefix string
-	Chats  chatsvc.Service
 	Trust  service.Service
 	// Model off starts no check: only the rules read messages.
 	Model bool
@@ -30,32 +26,17 @@ type ScamWorker struct {
 func (w ScamWorker) ServiceName() string { return w.Prefix + "TrustScamWorker" }
 
 // MessageSent runs the rules, then sends ScamCheck.Run for the message's
-// conversation. The steps return the conversation ID only, never the text.
+// conversation when they or the gate find the message worth it.
 func (w ScamWorker) MessageSent(ctx restate.Context, e events.Event) error {
-	if err := restate.RunVoid(ctx, func(rc restate.RunContext) error { return w.Trust.CheckMessage(rc, e.SubjectID) }); err != nil {
-		return fmt.Errorf("check message %s: %w", e.SubjectID, err)
-	}
-	if !w.Model {
-		return nil
-	}
-	conversation, err := restate.Run(ctx, func(rc restate.RunContext) (uuid.UUID, error) {
-		f, found, stepErr := w.Chats.MessageFacts(rc, e.SubjectID)
-		if stepErr != nil {
-			return uuid.UUID{}, fmt.Errorf("read message: %w", stepErr)
-		}
-		// A support chat is with ShopNexus, which asks for no deposit.
-		if !found || strings.TrimSpace(f.Text) == "" || f.Kind == chatdomain.KindSupport {
-			return uuid.UUID{}, nil
-		}
-		return f.ConversationID, nil
+	ask, err := restate.Run(ctx, func(rc restate.RunContext) (uuid.UUID, error) {
+		return w.Trust.CheckMessage(rc, e.SubjectID)
 	})
 	if err != nil {
-		return fmt.Errorf("read the message: %w", err)
+		return fmt.Errorf("check message %s: %w", e.SubjectID, err)
 	}
-	if conversation == (uuid.UUID{}) {
-		return nil
+	if w.Model && ask != (uuid.UUID{}) {
+		restate.ObjectSend(ctx, w.Prefix+service.ScamCheckName, ask.String(), "Run").Send(restate.Void{})
 	}
-	restate.ObjectSend(ctx, w.Prefix+service.ScamCheckName, conversation.String(), "Run").Send(restate.Void{})
 	return nil
 }
 

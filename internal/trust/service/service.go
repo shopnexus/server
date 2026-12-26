@@ -24,6 +24,7 @@ import (
 	"github.com/shopnexus/server/internal/platform/page"
 	"github.com/shopnexus/server/internal/trust/domain"
 	"github.com/shopnexus/server/internal/trust/repository"
+	"github.com/shopnexus/server/internal/trust/scamgate"
 )
 
 // Service is module trust's contract.
@@ -113,11 +114,12 @@ type Service interface {
 	ScamWarnings(ctx context.Context, account uuid.UUID, conversations []uuid.UUID, t locale.Tag) (map[uuid.UUID]ScamWarningView, error)
 	// CheckMessage reads one message with the rules, remembers its account
 	// numbers, phones and links by hash, and warns the other member when a
-	// strong sign is in it. An unknown message and a support chat's are
-	// fine.
+	// strong sign is in it. ask is the conversation whose ScamCheck the
+	// message is worth, nil for none. An unknown message and a support
+	// chat's are fine.
 	//
 	// FR-TRS-04 · BR-TRS-06
-	CheckMessage(ctx context.Context, id uuid.UUID) error
+	CheckMessage(ctx context.Context, id uuid.UUID) (ask uuid.UUID, err error)
 	// DismissScamWarning dismisses account's warning in a conversation of
 	// account's, and answers chat's conversation_not_found to anyone but a
 	// member. Without a warning, or dismissed already, it changes nothing.
@@ -148,6 +150,8 @@ type Deps struct {
 	Rules   domain.Rules
 	Marks   repository.ScamMarks
 	MarkKey []byte
+	// Gate picks the messages worth a check by Classifier.
+	Gate *scamgate.Gate
 	// Classifier reads a check's window; Facts add fact signals beside a
 	// message code.
 	Classifier Classifier

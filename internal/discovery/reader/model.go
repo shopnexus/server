@@ -1,121 +1,58 @@
 package reader
 
 import (
-	"encoding/binary"
-	"errors"
+	"fmt"
 	"math"
 	"regexp"
 	"strings"
 
 	"golang.org/x/text/unicode/norm"
+
+	"github.com/shopnexus/server/internal/platform/textmodel"
 )
 
 // noCategory is the label of a query that names no item.
 const noCategory = "none"
 
-// unknown is what a letter outside the vocabulary costs a split.
-const unknown = 25
-
 // model guesses a query's category: the sum of its pieces' vectors, one
 // hidden layer, then a softmax over the labels.
 type model struct {
-	labels  []string
-	pieces  map[string]piece
-	longest int // letters of the longest piece
-	dims    int
-	vectors []int8 // len(pieces) rows of dims, each scaled by scales
-	scales  []float32
-	hidden  layer
-	out     layer
-}
-
-type piece struct {
-	id  int
-	log float32
-}
-
-// layer is weights, a row of the input's length per output, and biases.
-type layer struct{ weights, biases []float32 }
-
-func (l layer) apply(in []float32) []float32 {
-	out := make([]float32, len(l.biases))
-	for i := range out {
-		row := l.weights[i*len(in) : (i+1)*len(in)]
-		sum := l.biases[i]
-		for j, x := range in {
-			sum += row[j] * x
-		}
-		out[i] = sum
-	}
-	return out
+	labels []string
+	pieces *textmodel.Pieces
+	hidden textmodel.Layer
+	out    textmodel.Layer
 }
 
 // loadModel reads model.bin: four sizes, the labels, the pieces, then the
-// numbers, little-endian, as tools/export.py writes them.
+// layers, as tools/train.py writes them.
 func loadModel() (*model, error) {
-	b, err := file("model.bin.gz")
+	b, err := data.ReadFile("data/model.bin.gz")
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("open the reader's model: %w", err)
 	}
-	r := &bin{b: b}
-	pieces, dims, hidden, labels := r.size(), r.size(), r.size(), r.size()
-	m := &model{dims: dims, pieces: make(map[string]piece, pieces)}
+	f, err := textmodel.Open(b)
+	if err != nil {
+		return nil, fmt.Errorf("reader: %w", err)
+	}
+	pieces, dims, hidden, labels := f.Size(), f.Size(), f.Size(), f.Size()
+	m := &model{}
 	for range labels {
-		m.labels = append(m.labels, r.text())
+		m.labels = append(m.labels, f.Text())
 	}
-	for id := range pieces {
-		text := r.text()
-		m.pieces[text] = piece{id, r.float()}
-		m.longest = max(m.longest, len([]rune(text)))
-	}
-	m.scales = r.floats(pieces)
-	m.vectors = make([]int8, pieces*dims)
-	for i, v := range r.take(pieces * dims) {
-		m.vectors[i] = int8(v) //nolint:gosec // the byte is a signed number's
-	}
-	m.hidden = layer{r.floats(hidden * dims), r.floats(hidden)}
-	m.out = layer{r.floats(labels * hidden), r.floats(labels)}
-	if r.short || len(r.b) > 0 {
-		return nil, errors.New("reader data model.bin.gz: its sizes do not match its length")
+	m.pieces = f.Pieces(pieces, dims)
+	m.hidden = f.Layer(dims, hidden)
+	m.out = f.Layer(hidden, labels)
+	if err = f.Close(); err != nil {
+		return nil, fmt.Errorf("reader: %w", err)
 	}
 	return m, nil
 }
 
-// bin reads a byte slice from the front; short once it ran out.
-type bin struct {
-	b     []byte
-	short bool
-}
-
-func (r *bin) take(n int) []byte {
-	if n > len(r.b) {
-		r.short, r.b = true, nil
-		return make([]byte, n)
-	}
-	out := r.b[:n]
-	r.b = r.b[n:]
-	return out
-}
-func (r *bin) size() int      { return int(binary.LittleEndian.Uint32(r.take(4))) }
-func (r *bin) float() float32 { return math.Float32frombits(binary.LittleEndian.Uint32(r.take(4))) }
-func (r *bin) text() string   { return string(r.take(int(r.take(1)[0]))) }
-func (r *bin) floats(n int) []float32 {
-	out := make([]float32, n)
-	for i := range out {
-		out[i] = r.float()
-	}
-	return out
-}
-
 // probabilities is how likely each label is for text.
 func (m *model) probabilities(text string) []float64 {
-	sum := make([]float32, m.dims)
-	for w := range strings.FieldsSeq(apart(strings.ToLower(norm.NFKC.String(text)))) {
-		for _, id := range m.split(w) {
-			for i, v := range m.vectors[id*m.dims : (id+1)*m.dims] {
-				sum[i] += float32(v) * m.scales[id]
-			}
-		}
+	sum := make([]float32, m.pieces.Dims())
+	for _, id := range m.pieces.IDs(text) {
+		m.pieces.Add(sum, id)
 	}
 	var square float64
 	for _, v := range sum {
@@ -125,11 +62,7 @@ func (m *model) probabilities(text string) []float64 {
 	for i := range sum {
 		sum[i] *= scale
 	}
-	h := m.hidden.apply(sum)
-	for i := range h {
-		h[i] = max(h[i], 0)
-	}
-	z := m.out.apply(h)
+	z := m.out.Apply(textmodel.ReLU(m.hidden.Apply(sum)))
 	top := float64(z[0])
 	for _, v := range z {
 		top = max(top, float64(v))
@@ -144,55 +77,6 @@ func (m *model) probabilities(text string) []float64 {
 		p[i] /= total
 	}
 	return p
-}
-
-// apart puts a space either side of each ASCII punctuation mark.
-func apart(s string) string {
-	var b strings.Builder
-	for _, r := range s {
-		if r > ' ' && r < 0x7f && (r < '0' || r > '9') && (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') {
-			b.WriteString(" " + string(r) + " ")
-		} else {
-			b.WriteRune(r)
-		}
-	}
-	return b.String()
-}
-
-// split is the likeliest way to write w as pieces, by their IDs. A letter
-// no piece holds has none.
-func (m *model) split(w string) []int {
-	letters := []rune("▁" + w)
-	type step struct {
-		score    float64
-		from, id int
-	}
-	best := make([]step, len(letters)+1)
-	for i := 1; i < len(best); i++ {
-		best[i].score = math.Inf(-1)
-	}
-	for i := range letters {
-		for j := i + 1; j <= min(len(letters), i+m.longest); j++ {
-			p, ok := m.pieces[string(letters[i:j])]
-			score := best[i].score + float64(p.log)
-			if !ok {
-				if j > i+1 {
-					continue
-				}
-				p.id, score = -1, best[i].score-unknown
-			}
-			if score > best[j].score {
-				best[j] = step{score, i, p.id}
-			}
-		}
-	}
-	var out []int
-	for j := len(letters); j > 0; j = best[j].from {
-		if best[j].id >= 0 {
-			out = append(out, best[j].id)
-		}
-	}
-	return out
 }
 
 // amounts are the numbers with a unit the rules left in, which say nothing

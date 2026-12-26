@@ -65,7 +65,7 @@ func TestRulesRead(t *testing.T) {
 		"https://s.shopee.vn/abc":                          nil,
 		"còn hàng không bạn":                               nil,
 	} {
-		got := rules.Read(text, "", nil)
+		got := rules.Read(domain.Said{Text: text})
 		if !slices.Equal(got.Codes, want) {
 			t.Errorf("%q: %v, want %v", text, got.Codes, want)
 		}
@@ -76,12 +76,12 @@ func TestRulesRead(t *testing.T) {
 // kept as one spelling, the same as when it is a bank's account.
 func TestRulesContacts(t *testing.T) {
 	t.Parallel()
-	if got := rules.Read("0071000123456", "stk vcb nhé", nil); !slices.Equal(got.Codes, []domain.Code{domain.CodeBank}) ||
+	if got := rules.Read(domain.Said{Text: "0071000123456", Before: "stk vcb nhé"}); !slices.Equal(got.Codes, []domain.Code{domain.CodeBank}) ||
 		!slices.Equal(got.Contacts, []domain.Contact{{Kind: domain.MarkBank, Value: "0071000123456"}}) {
 		t.Fatalf("a number after its bank: %+v", got)
 	}
-	call := rules.Read("gọi +84 912 345 678 nhé", "", nil)
-	momo := rules.Read("momo 0912.345.678", "", nil)
+	call := rules.Read(domain.Said{Text: "gọi +84 912 345 678 nhé"})
+	momo := rules.Read(domain.Said{Text: "momo 0912.345.678"})
 	if len(call.Contacts) != 1 || call.Contacts[0] != (domain.Contact{Kind: domain.MarkPhone, Value: "0912345678"}) || len(momo.Contacts) != 1 {
 		t.Fatalf("phones: %+v %+v", call, momo)
 	}
@@ -91,10 +91,35 @@ func TestRulesContacts(t *testing.T) {
 		t.Fatal("hashes")
 	}
 	// A page anyone can make is told apart by its path, a site by its host.
-	if got := rules.Read("https://bit.ly/3xYz/ http://www.ghn-nhantien.com/u/1?a=2", "", nil).Contacts; !slices.Equal(got, []domain.Contact{
+	if got := rules.Read(domain.Said{Text: "https://bit.ly/3xYz/ http://www.ghn-nhantien.com/u/1?a=2"}).Contacts; !slices.Equal(got, []domain.Contact{
 		{Kind: domain.MarkLink, Value: "bit.ly/3xYz"}, {Kind: domain.MarkLink, Value: "ghn-nhantien.com"},
 	}) {
 		t.Fatalf("links: %+v", got)
+	}
+}
+
+// A number the other member asked for, and what someone else sent, warn
+// nobody and go to the model; the number is still kept.
+func TestRulesAsk(t *testing.T) {
+	t.Parallel()
+	for other, wanted := range map[string]bool{
+		"gửi stk đi mình ck lại": true, "chuyển khoản được không bạn": true, "momo hay ngân hàng": true,
+		"mình không ck trước đâu": false, "còn hàng không": false, "": false,
+	} {
+		got := rules.Read(domain.Said{Text: "0071000123456 vcb nha", Other: other})
+		if got.Ask != wanted || (len(got.Codes) == 0) != wanted || len(got.Contacts) != 1 {
+			t.Errorf("after %q: %+v", other, got)
+		}
+	}
+	for _, text := range []string{
+		"hồi sáng có đứa gửi mình cái link nhantien-ship.top", "có nick lạ nhắn kêu ck vô 0071000123456 vcb",
+	} {
+		if got := rules.Read(domain.Said{Text: text}); !got.Ask || len(got.Codes) > 0 || len(got.Contacts) > 0 {
+			t.Errorf("%q: %+v", text, got)
+		}
+	}
+	if got := rules.Read(domain.Said{Text: "stk 0071000123456 vcb, người nhận Nguyen Van A"}); len(got.Codes) != 1 {
+		t.Errorf("the receiver's name: %+v", got)
 	}
 }
 
@@ -103,7 +128,7 @@ func TestRulesContacts(t *testing.T) {
 func TestRulesQR(t *testing.T) {
 	t.Parallel()
 	const transfer = "00020101021238570010A00000072701270006970436011300710001234560208QRIBFTTA53037045802VN63041234"
-	got := rules.Read("", "", []string{transfer})
+	got := rules.Read(domain.Said{QR: []string{transfer}})
 	if !slices.Equal(got.Codes, []domain.Code{domain.CodeBank}) || len(got.Contacts) != 1 || got.Contacts[0].Value != "0071000123456" {
 		t.Fatalf("transfer: %+v", got)
 	}
@@ -111,7 +136,7 @@ func TestRulesQR(t *testing.T) {
 		"https://ghn-nhantien.com/a": 1, "https://shopnexus.id.vn/listings/1": 0, "WIFI:S:home;P:12345678;;": 0,
 		"0002": 0, "3899": 0, "38-1": 0, "": 0,
 	} {
-		if got := rules.Read("", "", []string{code}); len(got.Codes) != want {
+		if got := rules.Read(domain.Said{QR: []string{code}}); len(got.Codes) != want {
 			t.Errorf("%q: %+v", code, got)
 		}
 	}
@@ -120,7 +145,7 @@ func TestRulesQR(t *testing.T) {
 func FuzzRulesRead(f *testing.F) {
 	f.Add("stk 0071000123456 vcb https://bit.ly/a", "momo", "38570010A000000727")
 	f.Fuzz(func(_ *testing.T, text, before, code string) {
-		_ = rules.Read(text, before, []string{code})
+		_ = rules.Read(domain.Said{Text: text, Before: before, Other: code, QR: []string{code}})
 	})
 }
 
