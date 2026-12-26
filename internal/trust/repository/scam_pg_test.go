@@ -3,7 +3,6 @@ package repository_test
 import (
 	"context"
 	"errors"
-	"slices"
 	"testing"
 	"time"
 	"uuid"
@@ -30,11 +29,15 @@ func conversation(t *testing.T, db *pgxpool.Pool) (c chatdomain.Conversation) {
 	return c
 }
 
-func check(c chatdomain.Conversation, at time.Time, a []domain.Code) domain.Check {
-	return domain.Check{
-		ID: uuid.NewV7(), ConversationID: c.ID, MessageIDs: []uuid.UUID{uuid.NewV7(), uuid.NewV7()},
-		Classifier: "test", PromptVersion: 1, A: a, B: []domain.Code{}, CreatedAt: at,
+// raised saves account's warning with codes and returns it.
+func raised(t *testing.T, s repository.ScamWarnings, c chatdomain.Conversation, account uuid.UUID, at time.Time, codes ...domain.Code) domain.Warning {
+	t.Helper()
+	w := domain.NewWarning(c.ID, account)
+	w.Raise(codes, nil, at, nil)
+	if err := s.Raise(context.Background(), repository.WarningWrite{Warning: &w, WriteID: uuid.NewV7()}); err != nil {
+		t.Fatal(err)
 	}
+	return w
 }
 
 func updates(t *testing.T, db *pgxpool.Pool, account uuid.UUID) int {
@@ -55,31 +58,10 @@ func TestScamWarnings(t *testing.T) {
 	c := conversation(t, db)
 	at := time.Now().UTC().Truncate(time.Microsecond)
 
-	if last, n, err := s.Checked(ctx, c.ID, at.Add(-24*time.Hour)); err != nil || last != nil || n != 0 {
-		t.Fatalf("no checks: %v %d %v", last, n, err)
-	}
-	w := domain.NewWarning(c.ID, c.AccountB)
-	w.Raise([]domain.Code{domain.CodePrepayment}, nil, at, nil)
-	ck := check(c, at, []domain.Code{domain.CodePrepayment})
-	writeID := uuid.NewV7()
-	if err := s.Record(ctx, ck, []repository.WarningWrite{{Warning: &w, WriteID: writeID}}, at.Add(-domain.CheckRetention)); err != nil {
-		t.Fatal(err)
-	}
-	// A retried step finds the warning saved, raises nothing and writes the
-	// check again under its ID, which adds no row.
-	if err := s.Record(ctx, ck, nil, at.Add(-domain.CheckRetention)); err != nil {
-		t.Fatal(err)
-	}
-	if w.WriteID() != writeID {
-		t.Fatalf("write id %v", w.WriteID())
-	}
-	last, n, err := s.Checked(ctx, c.ID, at.Add(-24*time.Hour))
-	if err != nil || !slices.Equal(last, ck.MessageIDs) || n != 1 {
-		t.Fatalf("checked: %v %d %v", last, n, err)
-	}
+	w := raised(t, s, c, c.AccountB, at, domain.CodePrepayment)
 	got, err := s.Get(ctx, c.ID, c.AccountB)
 	if err != nil || got.AccountID() != c.AccountB || len(got.Signals()) != 1 || got.Signals()[0].Code != domain.CodePrepayment ||
-		!got.Signals()[0].FirstSeenAt.Equal(at) || got.WriteID() != writeID {
+		!got.Signals()[0].FirstSeenAt.Equal(at) || got.WriteID() != w.WriteID() {
 		t.Fatalf("get: %+v %v", got.State(), err)
 	}
 	if updates(t, db, c.AccountB) != 1 || updates(t, db, c.AccountA) != 0 {
@@ -111,34 +93,29 @@ func TestScamWarningsConflict(t *testing.T) {
 	at := time.Now().UTC().Truncate(time.Microsecond)
 	w := domain.NewWarning(c.ID, c.AccountB)
 	w.Raise([]domain.Code{domain.CodePrepayment}, nil, at, nil)
-	replay, first, firstCheck := w, uuid.NewV7(), check(c, at, []domain.Code{domain.CodePrepayment})
-	if err := s.Record(ctx, firstCheck, []repository.WarningWrite{{Warning: &w, WriteID: first}},
-		at.Add(-domain.CheckRetention)); err != nil {
-		t.Fatal(err)
-	}
+	replay, first := w, uuid.NewV7()
 	// A retry of the same write finds its own write ID.
-	if err := s.Record(ctx, firstCheck, []repository.WarningWrite{{Warning: &replay, WriteID: first}},
-		at.Add(-domain.CheckRetention)); err != nil {
-		t.Fatalf("a retried record: %v", err)
+	for _, again := range []*domain.Warning{&w, &replay} {
+		if err := s.Raise(ctx, repository.WarningWrite{Warning: again, WriteID: first}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	stale, _ := s.Get(ctx, c.ID, c.AccountB)
 	if _, err := s.Dismiss(ctx, c.ID, c.AccountB, at.Add(time.Minute), uuid.NewV7()); err != nil {
 		t.Fatal(err)
 	}
 	stale.Raise([]domain.Code{domain.CodeSensitive}, nil, at.Add(2*time.Minute), nil)
-	err := s.Record(ctx, check(c, at.Add(2*time.Minute), []domain.Code{domain.CodeSensitive}),
-		[]repository.WarningWrite{{Warning: &stale, WriteID: uuid.NewV7()}}, at.Add(-domain.CheckRetention))
+	err := s.Raise(ctx, repository.WarningWrite{Warning: &stale, WriteID: uuid.NewV7()})
 	if !errors.Is(err, repository.ErrConflict) {
-		t.Fatalf("stale record: %v", err)
+		t.Fatalf("a stale write: %v", err)
 	}
-	if _, n, _ := s.Checked(ctx, c.ID, at.Add(-time.Hour)); n != 1 {
-		t.Fatalf("the conflict wrote a check: %d", n)
+	if got, _ := s.Get(ctx, c.ID, c.AccountB); len(got.Signals()) != 1 {
+		t.Fatalf("the conflict wrote %+v", got.Signals())
 	}
 	// A new warning where a row exists is a conflict too.
 	dup := domain.NewWarning(c.ID, c.AccountB)
 	dup.Raise([]domain.Code{domain.CodeImpersonation}, nil, at, nil)
-	err = s.Record(ctx, check(c, at, []domain.Code{domain.CodePressure}), []repository.WarningWrite{{Warning: &dup, WriteID: uuid.NewV7()}},
-		at.Add(-domain.CheckRetention))
+	err = s.Raise(ctx, repository.WarningWrite{Warning: &dup, WriteID: uuid.NewV7()})
 	if !errors.Is(err, repository.ErrConflict) {
 		t.Fatalf("duplicate insert: %v", err)
 	}
@@ -152,14 +129,8 @@ func TestScamWarningsDeleteAccount(t *testing.T) {
 	s := repository.NewScamWarnings(db)
 	c := conversation(t, db)
 	at := time.Now().UTC().Truncate(time.Microsecond)
-	toB, toA := domain.NewWarning(c.ID, c.AccountB), domain.NewWarning(c.ID, c.AccountA)
-	toB.Raise([]domain.Code{domain.CodePrepayment}, nil, at, nil)
-	toA.Raise([]domain.Code{domain.CodeFakeProof}, nil, at, nil)
-	if err := s.Record(ctx, check(c, at, []domain.Code{domain.CodePrepayment}),
-		[]repository.WarningWrite{{Warning: &toB, WriteID: uuid.NewV7()}, {Warning: &toA, WriteID: uuid.NewV7()}},
-		at.Add(-domain.CheckRetention)); err != nil {
-		t.Fatal(err)
-	}
+	raised(t, s, c, c.AccountB, at, domain.CodePrepayment)
+	raised(t, s, c, c.AccountA, at, domain.CodeFakeProof)
 	for range 2 {
 		if err := s.DeleteAccount(ctx, c.AccountA); err != nil {
 			t.Fatal(err)
@@ -173,26 +144,6 @@ func TestScamWarningsDeleteAccount(t *testing.T) {
 	}
 }
 
-// Recording a check deletes checks past retention.
-func TestScamChecksPruned(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	db := pgtest.New(t)
-	s := repository.NewScamWarnings(db)
-	c := conversation(t, db)
-	now := time.Now().UTC()
-	old := now.Add(-domain.CheckRetention - time.Hour)
-	if err := s.Record(ctx, check(c, old, []domain.Code{}), nil, old.Add(-domain.CheckRetention)); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Record(ctx, check(c, now, []domain.Code{}), nil, now.Add(-domain.CheckRetention)); err != nil {
-		t.Fatal(err)
-	}
-	if _, n, _ := s.Checked(ctx, c.ID, old.Add(-time.Hour)); n != 1 {
-		t.Fatalf("checks left: %d", n)
-	}
-}
-
 // Dismiss locks the row, so it never loses a race: it dismisses once,
 // changes nothing again, and finds nothing for a member without a warning.
 func TestScamWarningsDismiss(t *testing.T) {
@@ -202,12 +153,7 @@ func TestScamWarningsDismiss(t *testing.T) {
 	s := repository.NewScamWarnings(db)
 	c := conversation(t, db)
 	at := time.Now().UTC().Truncate(time.Microsecond)
-	w := domain.NewWarning(c.ID, c.AccountB)
-	w.Raise([]domain.Code{domain.CodePrepayment}, nil, at, nil)
-	if err := s.Record(ctx, check(c, at, []domain.Code{domain.CodePrepayment}), []repository.WarningWrite{{Warning: &w, WriteID: uuid.NewV7()}},
-		at.Add(-domain.CheckRetention)); err != nil {
-		t.Fatal(err)
-	}
+	raised(t, s, c, c.AccountB, at, domain.CodePrepayment)
 	if changed, err := s.Dismiss(ctx, c.ID, c.AccountB, at.Add(time.Minute), uuid.NewV7()); err != nil || !changed {
 		t.Fatalf("dismiss: %v %v", changed, err)
 	}

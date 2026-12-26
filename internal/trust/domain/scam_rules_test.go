@@ -99,22 +99,22 @@ func TestRulesContacts(t *testing.T) {
 }
 
 // A number the other member asked for, and what someone else sent, warn
-// nobody and go to the model; the number is still kept.
-func TestRulesAsk(t *testing.T) {
+// nobody by themselves; the number is still kept.
+func TestRulesOrdinaryNumbers(t *testing.T) {
 	t.Parallel()
 	for other, wanted := range map[string]bool{
 		"gửi stk đi mình ck lại": true, "chuyển khoản được không bạn": true, "momo hay ngân hàng": true,
 		"mình không ck trước đâu": false, "còn hàng không": false, "": false,
 	} {
 		got := rules.Read(domain.Said{Text: "0071000123456 vcb nha", Other: other})
-		if got.Ask != wanted || (len(got.Codes) == 0) != wanted || len(got.Contacts) != 1 {
+		if (len(got.Codes) == 0) != wanted || len(got.Contacts) != 1 {
 			t.Errorf("after %q: %+v", other, got)
 		}
 	}
 	for _, text := range []string{
 		"hồi sáng có đứa gửi mình cái link nhantien-ship.top", "có nick lạ nhắn kêu ck vô 0071000123456 vcb",
 	} {
-		if got := rules.Read(domain.Said{Text: text}); !got.Ask || len(got.Codes) > 0 || len(got.Contacts) > 0 {
+		if got := rules.Read(domain.Said{Text: text}); len(got.Codes) > 0 || len(got.Contacts) > 0 {
 			t.Errorf("%q: %+v", text, got)
 		}
 	}

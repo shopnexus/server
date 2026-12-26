@@ -76,7 +76,7 @@ import (
 	"github.com/shopnexus/server/internal/shipping"
 	"github.com/shopnexus/server/internal/support"
 	"github.com/shopnexus/server/internal/trust"
-	"github.com/shopnexus/server/internal/trust/scamgate"
+	"github.com/shopnexus/server/internal/trust/scammodel"
 	"github.com/shopnexus/server/migrations"
 )
 
@@ -503,14 +503,12 @@ func mountModules(router *httpx.Router, doc *openapi3.T, pool *pgxpool.Pool, in 
 	if keyErr != nil {
 		return nil, nil, nil, fmt.Errorf("scam marks key: %w", keyErr)
 	}
-	gate, gateErr := scamgate.New()
-	if gateErr != nil {
-		return nil, nil, nil, fmt.Errorf("load the scam gate: %w", gateErr)
+	scams, scamsErr := scammodel.New()
+	if scamsErr != nil {
+		return nil, nil, nil, fmt.Errorf("load the scam model: %w", scamsErr)
 	}
 	trustm := trust.Mount(d, trust.Settings{
-		Gate:       gate,
-		Classifier: trust.LLMClassifier(bifrost.Chat{Caller: caller("server-trust", 0)}, "scam-check", cfg.Trust.CallTimeout, log),
-		ScamChecks: cfg.Trust.ScamChecks, WebsiteOrigins: cfg.ObjectStore.UploadOrigins, MarkKey: markKey,
+		ScamModel: scams, WebsiteOrigins: cfg.ObjectStore.UploadOrigins, MarkKey: markKey,
 		TextMin: cfg.Embed.TextMinSimilarity, PhotoMin: cfg.Embed.PhotoMinSimilarity,
 	}, accounts, catalogm.Service, dealm.Service, chatm.Service, mediam.Service)
 	consolem := console.Mount(d, console.Settings{Keys: consoleKeys, Config: cfg.Console}, accounts, supportm.Service, feedbackm.Service, trustm.Service,

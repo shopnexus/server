@@ -44,7 +44,7 @@ func TestAgentRowBeforeBifrost(t *testing.T) {
 		t.Errorf("another agent with the name: %v", err)
 	}
 	// A slug that is another agent's caller is taken.
-	if _, err = s.CreateAgent(ctx, admin, service.NewAgent{Name: "Trust", Slug: "server-trust", Model: haiku}); !errors.Is(err, domain.ErrAgentTaken) {
+	if _, err = s.CreateAgent(ctx, admin, service.NewAgent{Name: "Assist", Slug: "server-assist", Model: haiku}); !errors.Is(err, domain.ErrAgentTaken) {
 		t.Errorf("a slug that is a caller: %v", err)
 	}
 
@@ -116,14 +116,14 @@ func TestReconcileGoesOnPastAFailure(t *testing.T) {
 	if _, err = s.UpdateAgent(ctx, admin, created.ID, service.AgentPatch{Model: &sonnet}); !errors.Is(err, domain.ErrGatewayUnavailable) {
 		t.Fatalf("a change Bifrost fails: %v", err)
 	}
-	if err = f.Admin().DeleteVirtualKey(ctx, f.Keys()["server-trust"].ID); err != nil {
+	if err = f.Admin().DeleteVirtualKey(ctx, f.Keys()["server-assist"].ID); err != nil {
 		t.Fatal(err)
 	}
 	if err = s.Reconcile(ctx); !errors.Is(err, domain.ErrGatewayUnavailable) {
 		t.Fatalf("a reconcile with a failing key: %v", err)
 	}
-	if _, ok := f.Keys()["server-trust"]; !ok {
-		t.Error("the reconcile stopped before server-trust's key")
+	if _, ok := f.Keys()["server-assist"]; !ok {
+		t.Error("the reconcile stopped before server-assist's key")
 	}
 	f.Fail()
 }

@@ -47,7 +47,6 @@ var (
 	google     *googletest.Issuer   // signs Google ID tokens; the server's key URL points at it
 	embedder   = newEmbed()         // the alias embed-text, and module ai's photo vectors
 	assistStub = newAssist()        // module ai's frames and speech, and the video-read model
-	scamStub   = newScam()          // the scam-check model
 	chototStub = newChotot()        // Chợ Tốt's gateway and CDN
 	agentStub  = newAgent()         // the agent runtime
 	monitor    = newMonitoring()    // the stack's Prometheus and Loki
@@ -161,7 +160,6 @@ func setup(closers *[]func()) error {
 		AI: config.AIConfig{
 			EmbedModel: "siglip2-so400m-patch16-384", EmbedMaxInputs: 16, EmbedMaxImageMB: 10, FramesMaxConcurrent: 2,
 		},
-		Trust: config.TrustConfig{CallTimeout: 5 * time.Second, ScamChecks: true},
 		Agent: config.AgentConfig{
 			RuntimeURL: agentStub.url(), SearchURL: searchStub.url(), DocsURL: docsStub.url(), DocsPublicURL: docsPublic,
 		},

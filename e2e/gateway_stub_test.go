@@ -19,7 +19,7 @@ import (
 
 // serverCallers are the virtual keys the server's code calls with, which
 // the reconciler makes at start.
-var serverCallers = []string{"server-embed-index", "server-embed-search", "server-assist", "server-trust"}
+var serverCallers = []string{"server-embed-index", "server-embed-search", "server-assist"}
 
 // newGateway is Bifrost for one e2e server: the stack's two providers and
 // their catalogs, each server caller's calls going to the stub that plays
@@ -40,7 +40,6 @@ func newGateway() *bifrosttest.Fake {
 	f.SetUpstream("server-embed-index", embedder.url())
 	f.SetUpstream("server-embed-search", embedder.url())
 	f.SetUpstream("server-assist", assistStub.url())
-	f.SetUpstream("server-trust", scamStub.url())
 	return f
 }
 

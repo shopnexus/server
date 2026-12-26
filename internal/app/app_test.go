@@ -51,7 +51,6 @@ func testConfig(t *testing.T) config.Config {
 			EmbedModel: "siglip2", EmbedMaxInputs: 4, EmbedMaxImageMB: 1, FramesMaxConcurrent: 1,
 		},
 		Assist: config.AssistConfig{CallTimeout: time.Second},
-		Trust:  config.TrustConfig{CallTimeout: time.Second},
 		Agent: config.AgentConfig{
 			RuntimeURL: "http://127.0.0.1:1",
 		},

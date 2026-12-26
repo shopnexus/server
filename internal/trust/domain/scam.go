@@ -12,7 +12,7 @@ import (
 	"github.com/shopnexus/server/internal/platform/locale"
 )
 
-// Code names one sign of a scam. The classifier and Rules read the message
+// Code names one sign of a scam. Rules and the small model read the message
 // codes from the messages; the other codes are computed from data. Only a
 // strong code raises a warning: the others are ordinary on their own.
 type Code string
@@ -32,15 +32,6 @@ const (
 	CodePriceBelow    Code = "price_far_below"
 )
 
-// MessageCodes are the codes a classifier may answer, in the order a
-// warning lists the ones found at the same check.
-var MessageCodes = []Code{
-	CodePrepayment, CodeOffApp, CodeLink, CodeSensitive, CodeImpersonation, CodeFakeProof, CodePressure,
-}
-
-// FromMessages reports whether c is one of MessageCodes.
-func (c Code) FromMessages() bool { return slices.Contains(MessageCodes, c) }
-
 // strongCodes are what a deal paid on delivery never needs. The rest,
 // such as a rush or a new account, says something only beside one of them.
 var strongCodes = []Code{
@@ -56,10 +47,6 @@ var raisedOrder = append(slices.Clone(strongCodes), CodeOffApp, CodePressure)
 const (
 	// WindowSize is how many of the newest messages with text a check reads.
 	WindowSize = 20
-	// ChecksPerDay caps the checks of one conversation in 24 hours.
-	ChecksPerDay = 50
-	// CheckRetention is how long a check is kept.
-	CheckRetention = 365 * 24 * time.Hour
 	// NewAccountAge is the age under which an account is new.
 	NewAccountAge = 7 * 24 * time.Hour
 	// PriceGapMin is the percentage under the median from which a price is
@@ -165,34 +152,10 @@ type Line struct {
 	ListingID *uuid.UUID
 }
 
-// Window is what a classifier reads: a conversation's newest messages with
+// Window is what a check reads: a conversation's newest messages with
 // text, oldest first.
 type Window struct {
 	Lines []Line
-}
-
-// Verdict is a classifier's answer: the message codes of each side's own
-// messages.
-type Verdict struct {
-	A []Code `json:"a"`
-	B []Code `json:"b"`
-}
-
-// Clean keeps the message codes of each side once, in the order given, and
-// counts what it dropped: unknown codes, fact codes and repeats.
-func (v Verdict) Clean() (clean Verdict, dropped int) {
-	keep := func(codes []Code) []Code {
-		out := []Code{}
-		for _, c := range codes {
-			if !c.FromMessages() || slices.Contains(out, c) {
-				dropped++
-				continue
-			}
-			out = append(out, c)
-		}
-		return out
-	}
-	return Verdict{A: keep(v.A), B: keep(v.B)}, dropped
 }
 
 var (
@@ -339,8 +302,7 @@ func (w *Warning) has(c Code) bool {
 // signals of facts it lacks, each first seen at the time at and found at message,
 // the suspect's message they were read under (nil when unknown), and
 // reports whether the warning changed. Without a strong code, held or in
-// codes, it adds nothing. A check reads its clock before it calls the
-// model, so a dismissal can land after at; the codes are then first seen a
+// codes, it adds nothing. A check reads its clock first, so a dismissal can land after at; the codes are then first seen a
 // microsecond after the dismissal, since the member dismissed without them.
 func (w *Warning) Raise(codes []Code, facts []Signal, at time.Time, message *uuid.UUID) bool {
 	if !w.Raised() && !slices.ContainsFunc(codes, Code.Strong) {
@@ -391,17 +353,4 @@ func (w *Warning) Dismiss(at time.Time) bool {
 	}
 	w.s.DismissedAt = &at
 	return true
-}
-
-// Check is one classifier run over a window of a conversation: the
-// window's messages, oldest first, which classifier and prompt read it, and
-// the codes of each side after Clean, with no message text.
-type Check struct {
-	ID             uuid.UUID
-	ConversationID uuid.UUID
-	MessageIDs     []uuid.UUID
-	Classifier     string
-	PromptVersion  int
-	A, B           []Code
-	CreatedAt      time.Time
 }

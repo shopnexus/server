@@ -141,16 +141,16 @@ func TestAdminErrors(t *testing.T) {
 	}
 	// The ring keeps serving what it read while Bifrost is down.
 	f.SetDown(false)
-	serverKey(t, f, "server-trust", map[string]string{bifrost.MetaModel: "upstream/claude-haiku-5-5"},
+	serverKey(t, f, "server-assist", map[string]string{bifrost.MetaModel: "upstream/claude-haiku-5-5"},
 		map[string][]string{"upstream": {"claude-haiku-5-5"}})
 	clock := time.Now()
 	ring := bifrost.NewRing(f.Admin(), func() time.Time { return clock })
-	if _, err := ring.Route(ctx, "server-trust"); err != nil {
+	if _, err := ring.Route(ctx, "server-assist"); err != nil {
 		t.Fatal(err)
 	}
 	f.SetDown(true)
 	clock = clock.Add(time.Hour)
-	if r, err := ring.Route(ctx, "server-trust"); err != nil || r.Model != "upstream/claude-haiku-5-5" {
+	if r, err := ring.Route(ctx, "server-assist"); err != nil || r.Model != "upstream/claude-haiku-5-5" {
 		t.Fatalf("stale Route = %+v, %v", r, err)
 	}
 }
@@ -206,14 +206,14 @@ func TestRingBacksOff(t *testing.T) {
 	ctx := context.Background()
 	f := bifrosttest.New()
 	t.Cleanup(f.Close)
-	serverKey(t, f, "server-trust", map[string]string{bifrost.MetaModel: "upstream/claude-haiku-5-5"},
+	serverKey(t, f, "server-assist", map[string]string{bifrost.MetaModel: "upstream/claude-haiku-5-5"},
 		map[string][]string{"upstream": {"claude-haiku-5-5"}})
 	a, reads := counted(f)
 	c := &clock{at: time.Now()}
 	ring := bifrost.NewRing(a, c.now)
 	f.SetDown(true)
 	for range 3 {
-		if _, err := ring.Route(ctx, "server-trust"); err == nil || errors.Is(err, bifrost.ErrNoKey) {
+		if _, err := ring.Route(ctx, "server-assist"); err == nil || errors.Is(err, bifrost.ErrNoKey) {
 			t.Fatalf("Route while down = %v, want the read's error", err)
 		}
 	}
@@ -222,12 +222,12 @@ func TestRingBacksOff(t *testing.T) {
 	}
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
-	if _, err := ring.Route(cancelled, "server-trust"); err == nil || reads.Load() != 1 {
+	if _, err := ring.Route(cancelled, "server-assist"); err == nil || reads.Load() != 1 {
 		t.Fatalf("cancelled Route = %v, reads = %d", err, reads.Load())
 	}
 	f.SetDown(false)
 	c.add(time.Minute)
-	if r, err := ring.Route(ctx, "server-trust"); err != nil || r.Model != "upstream/claude-haiku-5-5" {
+	if r, err := ring.Route(ctx, "server-assist"); err != nil || r.Model != "upstream/claude-haiku-5-5" {
 		t.Fatalf("Route after the backoff = %+v, %v", r, err)
 	}
 }

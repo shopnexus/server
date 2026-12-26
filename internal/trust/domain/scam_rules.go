@@ -27,7 +27,7 @@ const (
 
 const (
 	// MarkRetention is how long a mark is kept after it was last sent.
-	MarkRetention = CheckRetention
+	MarkRetention = 365 * 24 * time.Hour
 	// SharedMin is how many other accounts must have sent a mark for
 	// shared_contact: two people of one home may share a number.
 	SharedMin = 2
@@ -66,10 +66,6 @@ type Mark struct {
 type Finding struct {
 	Codes    []Code
 	Contacts []Contact
-	// Ask is set by an account number the other member asked for and by
-	// what someone else sent: ordinary most of the time, so they show no
-	// code, but worth the Classifier's read.
-	Ask bool
 }
 
 // Said is one message as the rules read it.
@@ -91,7 +87,7 @@ func (f *Finding) add(c Code) {
 // Without is f without the contacts drop holds for, and without a code that
 // only they showed.
 func (f *Finding) Without(drop func(Contact) bool) Finding {
-	out := Finding{Ask: f.Ask, Contacts: slices.DeleteFunc(slices.Clone(f.Contacts), drop)}
+	out := Finding{Contacts: slices.DeleteFunc(slices.Clone(f.Contacts), drop)}
 	for _, c := range f.Codes {
 		kind, shown := map[Code]MarkKind{CodeBank: MarkBank, CodeLink: MarkLink}[c]
 		if !shown || slices.ContainsFunc(out.Contacts, func(o Contact) bool { return o.Kind == kind }) {
@@ -108,7 +104,8 @@ func (f *Finding) contact(k MarkKind, v string) {
 }
 
 // Rules finds the signs of a scam that have a fixed form. What needs the
-// meaning of a sentence is left to the Classifier.
+// meaning of a sentence is left to scammodel. An account number the other
+// member asked for and what someone else sent show no code.
 type Rules struct {
 	// own are the marketplace's own hosts, whose links are fine.
 	own []string
@@ -131,9 +128,7 @@ func (r Rules) Read(m Said) Finding {
 	warns, told := warnsPattern.MatchString(m.Text), toldPattern.MatchString(m.Text)
 	wanted := wantsAccount(textkey.Fold(m.Other))
 	rest := urlPattern.ReplaceAllStringFunc(emailPattern.ReplaceAllString(m.Text, " "), func(l string) string {
-		if told {
-			f.Ask = true
-		} else if !warns {
+		if !told && !warns {
 			r.link(&f, l)
 		}
 		return " "
@@ -150,7 +145,6 @@ func (r Rules) Read(m Said) Finding {
 			n.digits = "0" + strings.TrimPrefix(strings.TrimPrefix(n.digits, "84"), "0")
 		}
 		if toBank(lead, folded[n.end:], n.kind == numberPhone) {
-			f.Ask = f.Ask || told || wanted
 			if told {
 				continue // someone else's number
 			}
@@ -170,12 +164,8 @@ func (r Rules) Read(m Said) Finding {
 			r.link(&f, strings.TrimSpace(c))
 		}
 	}
-	if !warns && asksSecret(folded) {
-		if told {
-			f.Ask = true
-		} else {
-			f.add(CodeSensitive)
-		}
+	if !warns && !told && asksSecret(folded) {
+		f.add(CodeSensitive)
 	}
 	if offAppPattern.MatchString(folded) {
 		f.add(CodeOffApp)

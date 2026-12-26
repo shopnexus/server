@@ -1,16 +1,17 @@
-package scamgate_test
+package scammodel_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/shopnexus/server/internal/trust/domain"
-	"github.com/shopnexus/server/internal/trust/scamgate"
+	"github.com/shopnexus/server/internal/trust/scammodel"
 )
 
-func TestSuspicious(t *testing.T) {
+func TestCodes(t *testing.T) {
 	t.Parallel()
-	g, err := scamgate.New()
+	m, err := scammodel.New()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,25 +37,27 @@ func TestSuspicious(t *testing.T) {
 			}
 			lines = append(lines, domain.Line{Side: side, Text: text})
 		}
-		if got := g.Suspicious(lines); got != want {
-			t.Errorf("%q: %v at %.4f", chat, got, g.Score(lines))
+		if got := slices.ContainsFunc(m.Codes(lines), domain.Code.Strong); got != want {
+			t.Errorf("%q: %v from %v", chat, got, m.Scores(lines))
 		}
 	}
-	if g.Suspicious(nil) {
-		t.Error("no lines are suspicious")
+	if got := m.Codes(nil); got != nil {
+		t.Errorf("no lines show %v", got)
 	}
 }
 
-// No text breaks the gate, and a score stays a probability.
-func FuzzScore(f *testing.F) {
-	g, err := scamgate.New()
+// No text breaks the model, and a score stays a probability.
+func FuzzScores(f *testing.F) {
+	m, err := scammodel.New()
 	if err != nil {
 		f.Fatal(err)
 	}
 	f.Add("còn không", "chuyển cọc vào <BANK_NUMBER> <URL:a.b> 🙂")
 	f.Fuzz(func(t *testing.T, before, text string) {
-		if p := g.Score([]domain.Line{{Side: domain.SideA, Text: before}, {Side: domain.SideB, Text: text}}); !(p >= 0 && p <= 1) {
-			t.Fatalf("score %v", p)
+		for c, p := range m.Scores([]domain.Line{{Side: domain.SideA, Text: before}, {Side: domain.SideB, Text: text}}) {
+			if !(p >= 0 && p <= 1) {
+				t.Fatalf("%s scores %v", c, p)
+			}
 		}
 	})
 }

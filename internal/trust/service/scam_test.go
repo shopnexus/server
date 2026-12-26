@@ -30,12 +30,7 @@ func raise(t *testing.T, e env, c chatdomain.Conversation, victim uuid.UUID, cod
 		t.Fatal(err)
 	}
 	w.Raise(codes, nil, at, nil)
-	ck := domain.Check{
-		ID: uuid.NewV7(), ConversationID: c.ID, MessageIDs: []uuid.UUID{uuid.NewV7()},
-		Classifier: "test", A: codes, B: []domain.Code{}, CreatedAt: at,
-	}
-	if err = e.scams.Record(context.Background(), ck, []repository.WarningWrite{{Warning: &w, WriteID: uuid.NewV7()}},
-		at.Add(-domain.CheckRetention)); err != nil {
+	if err = e.scams.Raise(context.Background(), repository.WarningWrite{Warning: &w, WriteID: uuid.NewV7()}); err != nil {
 		t.Fatal(err)
 	}
 }

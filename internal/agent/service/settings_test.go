@@ -27,7 +27,7 @@ import (
 
 var (
 	settingsNow = time.Date(2026, 11, 18, 9, 0, 0, 0, time.UTC)
-	scamCheck   = uuid.MustParse("0193e000-0000-7000-8000-00000000a102")
+	listingRead = uuid.MustParse("0193e000-0000-7000-8000-00000000a103")
 	embedText   = uuid.MustParse("0193e000-0000-7000-8000-00000000a105")
 	haiku       = domain.ModelRef{Provider: "upstream", Model: "claude-haiku-5-5"}
 	sonnet      = domain.ModelRef{Provider: "upstream", Model: "claude-sonnet-5-5"}
@@ -185,7 +185,7 @@ func TestReconcile(t *testing.T) {
 	}
 	teams := f.Teams()
 	for slug, budget := range map[string]float64{
-		"console-agent": 100, "scam-check": 30, "listing-read": 30, "embed-text": 30,
+		"console-agent": 100, "listing-read": 30, "embed-text": 30,
 	} {
 		if tm, ok := teams[slug]; !ok || len(tm.Budgets) != 1 || tm.Budgets[0].MaxLimit != budget || !tm.CalendarAligned {
 			t.Errorf("team %s = %+v", slug, tm)
@@ -198,13 +198,13 @@ func TestReconcile(t *testing.T) {
 	if _, ok := keys["someone"]; !ok {
 		t.Error("a key of another writer went")
 	}
-	trust := keys["server-trust"]
-	if trust.TeamID == nil || *trust.TeamID != teams["scam-check"].ID || trust.RateLimit == nil ||
-		*trust.RateLimit.TokenMaxLimit != 150000 || *trust.RateLimit.TokenResetDuration != "1m" || trust.RateLimit.RequestMaxLimit != nil ||
-		trust.Metadata[bifrost.MetaModel] != "upstream/claude-haiku-5-5" || trust.Metadata[bifrost.MetaAgent] != "scam-check" ||
-		len(trust.ProviderConfigs) != 1 || !trust.ProviderConfigs[0].AllowAllKeys ||
-		!slices.Equal(trust.ProviderConfigs[0].AllowedModels, []string{"claude-haiku-5-5"}) {
-		t.Errorf("server-trust = %+v", trust)
+	assist := keys["server-assist"]
+	if assist.TeamID == nil || *assist.TeamID != teams["listing-read"].ID || assist.RateLimit == nil ||
+		*assist.RateLimit.TokenMaxLimit != 300000 || *assist.RateLimit.TokenResetDuration != "1m" || assist.RateLimit.RequestMaxLimit != nil ||
+		assist.Metadata[bifrost.MetaModel] != "upstream/claude-haiku-5-5" || assist.Metadata[bifrost.MetaAgent] != "listing-read" ||
+		len(assist.ProviderConfigs) != 1 || !assist.ProviderConfigs[0].AllowAllKeys ||
+		!slices.Equal(assist.ProviderConfigs[0].AllowedModels, []string{"claude-haiku-5-5"}) {
+		t.Errorf("server-assist = %+v", assist)
 	}
 	index := keys["server-embed-index"]
 	if *index.RateLimit.RequestMaxLimit != 600 || index.Metadata[bifrost.MetaModel] != "openrouter/baai/bge-m3" ||
@@ -224,23 +224,23 @@ func TestReconcile(t *testing.T) {
 	}
 	// A key Bifrost's UI changed is put back; an agent turned off turns
 	// its keys off.
-	if err := f.Admin().UpdateVirtualKey(ctx, trust.ID, bifrost.KeyInput{
-		Name: "server-trust", TeamID: *trust.TeamID, Models: map[string][]string{"upstream": {"claude-sonnet-5-5"}}, Active: true,
-		Metadata: trust.Metadata,
+	if err := f.Admin().UpdateVirtualKey(ctx, assist.ID, bifrost.KeyInput{
+		Name: "server-assist", TeamID: *assist.TeamID, Models: map[string][]string{"upstream": {"claude-sonnet-5-5"}}, Active: true,
+		Metadata: assist.Metadata,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(ctx, `UPDATE agent.ai_agents SET enabled = false WHERE slug = 'listing-read'`); err != nil {
+	if _, err := db.Exec(ctx, `UPDATE agent.ai_agents SET enabled = false WHERE slug = 'embed-text'`); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Reconcile(ctx); err != nil {
 		t.Fatal(err)
 	}
 	keys = f.Keys()
-	if got := keys["server-trust"]; got.RateLimit == nil || !slices.Equal(got.ProviderConfigs[0].AllowedModels, []string{"claude-haiku-5-5"}) {
-		t.Errorf("server-trust after an edit in Bifrost = %+v", got)
+	if got := keys["server-assist"]; got.RateLimit == nil || !slices.Equal(got.ProviderConfigs[0].AllowedModels, []string{"claude-haiku-5-5"}) {
+		t.Errorf("server-assist after an edit in Bifrost = %+v", got)
 	}
-	if keys["server-assist"].Active() {
+	if keys["server-embed-index"].Active() {
 		t.Error("a turned off agent's key is on")
 	}
 }
@@ -268,7 +268,7 @@ func TestAgentRules(t *testing.T) {
 			t.Errorf("%s: %v, want %v", name, err, tc.want)
 		}
 	}
-	if _, err := s.UpdateAgent(ctx, admin, scamCheck, service.AgentPatch{Name: new("Scams")}); !errors.Is(err, domain.ErrAppAgentFixed) {
+	if _, err := s.UpdateAgent(ctx, admin, listingRead, service.AgentPatch{Name: new("Listings")}); !errors.Is(err, domain.ErrAppAgentFixed) {
 		t.Errorf("an app agent's name: %v", err)
 	}
 	if _, err := s.UpdateAgent(ctx, admin, embedText, service.AgentPatch{
@@ -277,39 +277,39 @@ func TestAgentRules(t *testing.T) {
 		t.Errorf("an embedding agent's fallback: %v", err)
 	}
 	for name, callers := range map[string][]service.Caller{
-		"unknown": {{Name: "server-trust"}, {Name: "other"}},
+		"unknown": {{Name: "server-assist"}, {Name: "other"}},
 		"missing": {},
-		"twice":   {{Name: "server-trust"}, {Name: "server-trust"}},
+		"twice":   {{Name: "server-assist"}, {Name: "server-assist"}},
 	} {
-		if _, err := s.UpdateAgent(ctx, admin, scamCheck, service.AgentPatch{Callers: &callers}); !errors.Is(err, domain.ErrAgentInvalid) {
+		if _, err := s.UpdateAgent(ctx, admin, listingRead, service.AgentPatch{Callers: &callers}); !errors.Is(err, domain.ErrAgentInvalid) {
 			t.Errorf("callers %s: %v", name, err)
 		}
 	}
-	got, err := s.UpdateAgent(ctx, admin, scamCheck, service.AgentPatch{
+	got, err := s.UpdateAgent(ctx, admin, listingRead, service.AgentPatch{
 		Model: &sonnet, Fallbacks: &[]domain.ModelRef{haiku}, MonthlyBudgetUSD: service.Budget{Set: true, Value: new(10.0)},
-		Callers: &[]service.Caller{{Name: "server-trust", RequestsPerMin: new(60)}},
+		Callers: &[]service.Caller{{Name: "server-assist", RequestsPerMin: new(60)}},
 	})
 	if err != nil || got.Model != sonnet || !slices.Equal(got.Fallbacks, []domain.ModelRef{haiku}) || *got.MonthlyBudgetUSD != 10 ||
 		len(got.Callers) != 1 || *got.Callers[0].RequestsPerMin != 60 || got.Callers[0].TokensPerMin != nil {
 		t.Fatalf("an app agent's model, fallbacks, budget and callers: %+v %v", got, err)
 	}
-	k := f.Keys()["server-trust"]
+	k := f.Keys()["server-assist"]
 	if k.Metadata[bifrost.MetaModel] != "upstream/claude-sonnet-5-5" || k.Metadata[bifrost.MetaFallbacks] != "upstream/claude-haiku-5-5" ||
 		*k.RateLimit.RequestMaxLimit != 60 || k.RateLimit.TokenMaxLimit != nil ||
 		!sameModels(k.ProviderConfigs[0].AllowedModels, "claude-sonnet-5-5", "claude-haiku-5-5") {
-		t.Errorf("server-trust after the change = %+v", k)
+		t.Errorf("server-assist after the change = %+v", k)
 	}
-	if tm := f.Teams()["scam-check"]; tm.Budgets[0].MaxLimit != 10 {
-		t.Errorf("scam-check's team = %+v", tm)
+	if tm := f.Teams()["listing-read"]; tm.Budgets[0].MaxLimit != 10 {
+		t.Errorf("listing-read's team = %+v", tm)
 	}
-	f.SetSpent("scam-check", 2.5)
+	f.SetSpent("listing-read", 2.5)
 	views, err := s.Agents(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	i := slices.IndexFunc(views, func(v service.AgentView) bool { return v.ID == scamCheck })
+	i := slices.IndexFunc(views, func(v service.AgentView) bool { return v.ID == listingRead })
 	if v := views[i]; v.BudgetSpentUSD == nil || *v.BudgetSpentUSD != 2.5 || !v.BudgetResetsAt.Equal(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)) {
-		t.Errorf("scam-check's spend %+v", v)
+		t.Errorf("listing-read's spend %+v", v)
 	}
 
 	// A new model drops the old one's request fields.
@@ -410,7 +410,7 @@ func TestModelsAndPrices(t *testing.T) {
 	if g := find(gemini); g.Price == nil || g.Price.Input != 7.5e-7 || g.CatalogPrice == nil {
 		t.Errorf("a priced model %+v", g)
 	}
-	if h := find(haiku); h.CatalogPrice != nil || len(h.Agents) != 2 {
+	if h := find(haiku); h.CatalogPrice != nil || !slices.ContainsFunc(h.Agents, func(a service.AgentRef) bool { return a.ID == listingRead }) {
 		t.Errorf("haiku %+v", h)
 	}
 	if len(list.Tags) == 0 {
@@ -516,18 +516,18 @@ func TestSpendAndUsage(t *testing.T) {
 	}
 	day := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
 	for i := range 60 {
-		f.Log(day.AddDate(0, 0, i).Add(13*time.Hour), "scam-check", 0.5, 1)
+		f.Log(day.AddDate(0, 0, i).Add(13*time.Hour), "listing-read", 0.5, 1)
 	}
-	f.Log(day.Add(23*time.Hour+59*time.Minute), "listing-read", 1, 2)
+	f.Log(day.Add(23*time.Hour+59*time.Minute), "embed-text", 1, 2)
 	f.Log(day.Add(time.Hour), "someone", 2, 1)
-	f.Log(settingsNow.Add(-time.Hour), "scam-check", 0.25, 7)
+	f.Log(settingsNow.Add(-time.Hour), "listing-read", 0.25, 7)
 	spend, err := s.Spend(ctx, admin, "2026-09-01", "2026-10-30")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(spend.Days) != 60 || spend.LagS != 60 || spend.Days[0].Date != "2026-09-01" || spend.Days[0].TotalUSD != 3.5 ||
-		spend.Days[0].ByAgent["scam-check"] != 0.5 || spend.Days[0].ByAgent["listing-read"] != 1 || len(spend.Days[0].ByAgent) != 2 ||
-		spend.Days[59].ByAgent["scam-check"] != 0.5 || spend.Days[40].TotalUSD != 0.5 {
+		spend.Days[0].ByAgent["listing-read"] != 0.5 || spend.Days[0].ByAgent["embed-text"] != 1 || len(spend.Days[0].ByAgent) != 2 ||
+		spend.Days[59].ByAgent["listing-read"] != 0.5 || spend.Days[40].TotalUSD != 0.5 {
 		t.Errorf("spend %+v", spend.Days[:2])
 	}
 	for _, rng := range [][2]string{{"2026-10-02", "2026-10-01"}, {"2025-01-01", "2026-10-01"}, {"soon", "2026-10-01"}} {
@@ -539,7 +539,7 @@ func TestSpendAndUsage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for id, want := range map[uuid.UUID]int{domain.ConsoleAssistant: 3, scamCheck: 7} {
+	for id, want := range map[uuid.UUID]int{domain.ConsoleAssistant: 3, listingRead: 7} {
 		i := slices.IndexFunc(usage, func(u service.AgentUsage) bool { return u.AgentID == id })
 		if i < 0 || usage[i].Requests != want || usage[i].Days[len(usage[i].Days)-1].Requests != want {
 			t.Errorf("usage of %s: %+v", id, usage)

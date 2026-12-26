@@ -91,7 +91,6 @@ type Config struct {
 	Embed       EmbedConfig
 	Assist      AssistConfig
 	AI          AIConfig //exhaustruct:optional
-	Trust       TrustConfig
 	Agent       AgentConfig
 	Monitoring  MonitoringConfig
 	Push        PushConfig
@@ -265,15 +264,6 @@ type AssistConfig struct {
 	ChototGatewayURL string
 	// CHOTOT_CDN_URL: where Chợ Tốt's photos are, https://cdn.chotot.com; no other origin is read
 	ChototCDNURL string
-}
-
-// TrustConfig is module trust's scam classifier, the scam-check agent's
-// model through the gateway.
-type TrustConfig struct {
-	CallTimeout time.Duration // TRUST_CALL_TIMEOUT: one call to the model
-	// ScamChecks is TRUST_SCAM_CHECKS, on or off. Off sends no message to
-	// the classifier and leaves the rules on, for a load test or when the model must stop.
-	ScamChecks bool
 }
 
 // AgentConfig says where the console agent is and how it and the server
@@ -700,9 +690,6 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 			LLMEffort:        oneOf("ASSIST_LLM_REASONING_EFFORT", "", "none", "minimal", "low", "medium", "high"),
 			CallTimeout:      duration("ASSIST_CALL_TIMEOUT"),
 			ChototGatewayURL: need("CHOTOT_GATEWAY_URL"), ChototCDNURL: need("CHOTOT_CDN_URL"),
-		},
-		Trust: TrustConfig{
-			CallTimeout: duration("TRUST_CALL_TIMEOUT"), ScamChecks: oneOf("TRUST_SCAM_CHECKS", "on", "off") == "on",
 		},
 		Agent: AgentConfig{
 			RuntimeURL: need("AGENT_URL"), SearchURL: need("SEARXNG_URL"),

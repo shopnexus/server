@@ -67,14 +67,6 @@ func TestSignalText(t *testing.T) {
 	if got := (domain.Signal{Code: domain.CodePressure}).Text(""); got != "Hối thúc quyết định ngay" {
 		t.Errorf("no tag: %q", got)
 	}
-	for _, code := range domain.MessageCodes {
-		if (domain.Signal{Code: code}).Text(locale.English) == "" || !code.FromMessages() {
-			t.Errorf("message code %s has no text or is not a message code", code)
-		}
-	}
-	if domain.CodeNewAccount.FromMessages() || domain.CodePriceBelow.FromMessages() {
-		t.Error("a fact code counts as a message code")
-	}
 }
 
 // Every key the code writes is in text/<tag>.json.
@@ -113,17 +105,6 @@ func TestFactSignals(t *testing.T) {
 		if _, ok := domain.PriceBelowSignal(c.price, c.median, c.size); ok {
 			t.Errorf("%s holds", name)
 		}
-	}
-}
-
-func TestVerdictClean(t *testing.T) {
-	t.Parallel()
-	v, dropped := domain.Verdict{
-		A: []domain.Code{domain.CodePrepayment, "bribery", domain.CodePrepayment, domain.CodeNewAccount},
-		B: nil,
-	}.Clean()
-	if dropped != 3 || len(v.A) != 1 || v.A[0] != domain.CodePrepayment || v.B == nil || len(v.B) != 0 {
-		t.Fatalf("%+v %d", v, dropped)
 	}
 }
 

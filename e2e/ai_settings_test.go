@@ -213,7 +213,7 @@ func TestAISettings(t *testing.T) {
 		t.Fatalf("the writer's turn got effort %q, temperature %v, subagents %v", sent.Effort, sent.Temperature, sent.Subagents)
 	}
 	check(t, "a caller not the agent's", consoleCall(t, minh, "PATCH", settings+"/agents/"+agent.ID,
-		map[string]any{"callers": []map[string]any{{"name": "server-trust", "requests_per_min": 1, "tokens_per_min": nil}}}),
+		map[string]any{"callers": []map[string]any{{"name": "server-assist", "requests_per_min": 1, "tokens_per_min": nil}}}),
 		422, "ai_agent_invalid")
 	check(t, "another agent's name", consoleCall(t, minh, "PATCH", settings+"/agents/"+agent.ID, map[string]any{"name": "Console assistant"}),
 		409, "ai_agent_taken")
@@ -241,7 +241,7 @@ func TestAISettings(t *testing.T) {
 	now := time.Now().UTC()
 	resets := time.Date(now.Year(), now.Month()+1, 1, 0, 0, 0, 0, time.UTC)
 	if i < 0 || *agents.Items[i].BudgetSpentUSD != 1.25 || !agents.Items[i].BudgetResetsAt.Equal(resets) ||
-		!slices.ContainsFunc(agents.Items, func(a aiAgent) bool { return a.Slug == "scam-check" && a.Kind == "app" }) {
+		!slices.ContainsFunc(agents.Items, func(a aiAgent) bool { return a.Slug == "listing-read" && a.Kind == "app" }) {
 		t.Fatalf("agents %+v", agents)
 	}
 

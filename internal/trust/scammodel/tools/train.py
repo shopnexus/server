@@ -1,4 +1,4 @@
-"""The scam gate's model, ../data/model.bin.gz: train.py ../data
+"""The scam model, ../data/model.bin.gz: train.py ../data
 
 A message's pieces go through a small convolution, with what each side said
 just before as two bags of pieces. chats.jsonl.gz holds the labelled chats.
@@ -25,14 +25,14 @@ VECTORS = "minishlab/potion-multilingual-128M"
 CODES = ["prepayment_request", "off_app_contact", "suspicious_link", "sensitive_info_request", "impersonation", "fake_payment_proof", "pressure"]
 STRONG = [0, 2, 3, 4, 5]
 WIDTHS, SIZE, WIDE, HIDDEN = (1, 3, 5), 64, 192, 192
-OWN, EARLIER, LINES = 80, 60, 4  # scamgate.go's maxOwn, maxEarlier, earlier
+OWN, EARLIER, LINES = 80, 60, 4  # scammodel.go's maxOwn, maxEarlier, earlier
 EPOCHS, BATCH = 6, 128
 rng, dev = random.Random(0), "cuda"
 torch.manual_seed(0)
 
 
 def plain(text):
-    """scamgate.go's plain."""
+    """scammodel.go's plain."""
     text = re.sub(r"<url:[^>]*>", " [link] ", text.lower())
     return text.replace("<bank_number>", " [bank] ").replace("<phone>", " [phone] ").replace("<email>", " [mail] ")
 
@@ -69,7 +69,7 @@ vectors = np.vstack([np.zeros((1, vectors.shape[1])), vectors]).astype(np.float3
 dims = vectors.shape[1]
 
 
-class Gate(torch.nn.Module):
+class Net(torch.nn.Module):
     def __init__(self):
         super().__init__()
         self.pieces = torch.nn.Embedding.from_pretrained(torch.tensor(vectors), freeze=False, padding_idx=0)
@@ -95,9 +95,9 @@ class Gate(torch.nn.Module):
         return self.out(self.drop(torch.relu(self.hidden(self.drop(torch.cat(seen, 1))))))
 
 
-gate = Gate().to(dev)
-rest = [p for name, p in gate.named_parameters() if name != "pieces.weight"]
-opt = torch.optim.AdamW([{"params": [gate.pieces.weight], "lr": 1e-3}, {"params": rest, "lr": 1.5e-3}], weight_decay=0.01)
+net = Net().to(dev)
+rest = [p for name, p in net.named_parameters() if name != "pieces.weight"]
+opt = torch.optim.AdamW([{"params": [net.pieces.weight], "lr": 1e-3}, {"params": rest, "lr": 1.5e-3}], weight_decay=0.01)
 steps = EPOCHS * (len(rows) // BATCH + 1)
 slow = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: max(0, 1 - s / steps))
 for _ in range(EPOCHS):
@@ -105,34 +105,34 @@ for _ in range(EPOCHS):
     batches = [order[i : i + BATCH] for i in range(0, len(order), BATCH)]
     rng.shuffle(batches)
     for b in batches:
-        got = gate([rows[i][rng.random() < 0.25] for i in b])
+        got = net([rows[i][rng.random() < 0.25] for i in b])
         loss = torch.nn.functional.binary_cross_entropy_with_logits(got, want[b], reduction="none").sum(1).mean()
         opt.zero_grad()
         loss.backward()
         opt.step()
         slow.step()
-gate.eval()
+net.eval()
 
-# scamgate.go's New reads this.
-w = gate.pieces.weight.data
+# scammodel.go's New reads this.
+w = net.pieces.weight.data
 scale = w.abs().amax(1, keepdim=True).clamp(min=1e-9) / 127
 small = torch.round(w / scale).clamp(-127, 127)
-gate.pieces.weight.data = small * scale
+net.pieces.weight.data = small * scale
 f4 = lambda t: t.detach().cpu().numpy().astype("<f4").tobytes()
 layer = lambda m: f4(m.weight if m.weight.ndim == 2 else m.weight.transpose(1, 2).flatten(1)) + f4(m.bias)
 b = struct.pack("<6I", len(used), dims, SIZE, WIDE, HIDDEN, len(CODES))
 b += b"".join(struct.pack("<B", len(c)) + c.encode() for c in CODES)
 b += b"".join(struct.pack("<B", len(vocab[i][0].encode())) + vocab[i][0].encode() + struct.pack("<f", vocab[i][1]) for i in used)
 b += f4(scale[1:, 0]) + small[1:].cpu().numpy().astype(np.int8).tobytes()
-b += b"".join(layer(m) for m in [gate.project, *gate.convs, gate.said, gate.hidden, gate.out])
+b += b"".join(layer(m) for m in [net.project, *net.convs, net.said, net.hidden, net.out])
 pack(f"{sys.argv[1]}/model.bin.gz", b)
 
 with torch.no_grad():
-    got = np.concatenate([torch.sigmoid(gate(checks[i : i + 256]))[:, STRONG].amax(1).cpu().numpy() for i in range(0, len(checks), 256)])
+    got = np.concatenate([torch.sigmoid(net(checks[i : i + 256]))[:, STRONG].amax(1).cpu().numpy() for i in range(0, len(checks), 256)])
 
 bad = lambda c: any(code in (CODES[j] for j in STRONG) for _, _, codes in c["lines"] for code in codes)
 scams = {i for i, c, _ in tune if bad(c)}
 plainly = np.array([p for (i, c, _), p in zip(tune, got) if i not in scams and not c["scam"]])
 for share in (0.02, 0.03, 0.04, 0.05, 0.07, 0.1):
     floor = np.quantile(plainly, 1 - share)
-    print(f"{share:.0%} of ordinary messages asked about, floor {floor:.4f}: {len({i for (i, _, _), p in zip(tune, got) if p >= floor} & scams) / len(scams):.1%} of scam chats")
+    print(f"{share:.0%} of ordinary messages warned about, floor {floor:.4f}: {len({i for (i, _, _), p in zip(tune, got) if p >= floor} & scams) / len(scams):.1%} of scam chats")

@@ -14,23 +14,21 @@ import (
 	"github.com/shopnexus/server/internal/trust/repository"
 )
 
-// CheckMessage applies the rules to one message, and names its conversation
-// when the rules or the gate find it worth a ScamCheck. It runs apart from
-// that check, so a slow or failing model never holds up a warning the rules
-// can give. A retry finds nothing new to write.
-func (t *Trust) CheckMessage(ctx context.Context, id uuid.UUID) (ask uuid.UUID, err error) {
+// CheckMessage reads one message with the rules and the model, both in this
+// process. A retry finds nothing new to write.
+func (t *Trust) CheckMessage(ctx context.Context, id uuid.UUID) error {
 	m, found, err := t.d.Chats.MessageFacts(ctx, id)
 	if err != nil {
-		return uuid.UUID{}, fmt.Errorf("read the message: %w", err)
+		return fmt.Errorf("read the message: %w", err)
 	}
 	// A support chat is with ShopNexus, which asks for no deposit.
 	if !found || m.Kind == chatdomain.KindSupport {
-		return uuid.UUID{}, nil
+		return nil
 	}
 	now := t.d.Now()
 	w, _, err := t.d.Chats.Window(ctx, m.ConversationID, id, domain.WindowSize)
 	if err != nil {
-		return uuid.UUID{}, fmt.Errorf("read the window: %w", err)
+		return fmt.Errorf("read the window: %w", err)
 	}
 
 	// What the sender wrote before stays theirs until the other one answers.
@@ -74,8 +72,8 @@ func (t *Trust) CheckMessage(ctx context.Context, id uuid.UUID) (ask uuid.UUID, 
 	read := t.d.Rules.Read(domain.Said{Text: m.Text, Before: before, Other: other, QR: qr})
 	// The model reads text only, and the window ends on this message when it
 	// has some.
-	if strings.TrimSpace(m.Text) != "" && (read.Ask || len(read.Codes) > 0 || t.d.Gate.Suspicious(facts.Lines)) {
-		ask = m.ConversationID
+	if strings.TrimSpace(m.Text) != "" {
+		codes = append(codes, t.d.Model.Codes(facts.Lines)...)
 	}
 
 	marks := make([]domain.Mark, len(read.Contacts))
@@ -84,7 +82,7 @@ func (t *Trust) CheckMessage(ctx context.Context, id uuid.UUID) (ask uuid.UUID, 
 	}
 	own, err := t.d.Marks.Save(ctx, marks, now.Add(-domain.MarkRetention))
 	if err != nil {
-		return uuid.UUID{}, fmt.Errorf("save the marks: %w", err)
+		return fmt.Errorf("save the marks: %w", err)
 	}
 	// A member who repeats the other's number to ask about it shows no sign.
 	read = read.Without(func(c domain.Contact) bool {
@@ -93,7 +91,7 @@ func (t *Trust) CheckMessage(ctx context.Context, id uuid.UUID) (ask uuid.UUID, 
 	codes = append(codes, read.Codes...)
 	reported, others, err := t.d.Marks.Known(ctx, m.SenderID, own)
 	if err != nil {
-		return uuid.UUID{}, fmt.Errorf("read the marks: %w", err)
+		return fmt.Errorf("read the marks: %w", err)
 	}
 	if reported {
 		codes = append(codes, domain.CodeReported)
@@ -104,21 +102,21 @@ func (t *Trust) CheckMessage(ctx context.Context, id uuid.UUID) (ask uuid.UUID, 
 		warning, err = domain.NewWarning(m.ConversationID, m.RecipientID), nil
 	}
 	if err != nil {
-		return uuid.UUID{}, fmt.Errorf("read the warning: %w", err)
+		return fmt.Errorf("read the warning: %w", err)
 	}
 	// BR-TRS-06
 	if !warning.Raised() && !slices.ContainsFunc(codes, domain.Code.Strong) {
-		return ask, nil
+		return nil
 	}
 	signals := factSignals(ctx, t.d.Facts, m.SenderID, facts, now, t.d.Log)
 	if s, ok := domain.SharedSignal(others); ok {
 		signals = append(signals, s)
 	}
 	if !warning.Raise(codes, signals, now, &id) {
-		return ask, nil
+		return nil
 	}
 	if err = t.d.Scams.Raise(ctx, repository.WarningWrite{Warning: &warning, WriteID: uuid.NewV7()}); err != nil {
-		return uuid.UUID{}, fmt.Errorf("save the warning: %w", err)
+		return fmt.Errorf("save the warning: %w", err)
 	}
-	return ask, nil
+	return nil
 }

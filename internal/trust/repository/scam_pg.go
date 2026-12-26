@@ -21,9 +21,6 @@ func NewScamWarnings(db *pgxpool.Pool) ScamWarnings { return pgScamWarnings{db} 
 
 const warningColumns = `conversation_id, account_id, signals, dismissed_at, write_id`
 
-// pruneBatch caps the checks one Record deletes.
-const pruneBatch = 1000
-
 func scanWarning(row pgx.Row) (domain.Warning, error) {
 	var st domain.WarningState
 	if err := row.Scan(&st.ConversationID, &st.AccountID, &st.Signals, &st.DismissedAt, &st.WriteID); err != nil {
@@ -76,45 +73,6 @@ WHERE scam_warnings.write_id = @read_write_id OR scam_warnings.write_id = @write
 	stream.Queue(b, []uuid.UUID{st.AccountID}, stream.Hint{Kind: stream.KindScamWarning, ConversationID: &conversation})
 }
 
-// codeStrings turns codes into the text[] of a check.
-func codeStrings(codes []domain.Code) []string {
-	out := make([]string, len(codes))
-	for i, c := range codes {
-		out[i] = string(c)
-	}
-	return out
-}
-
-func (s pgScamWarnings) Record(ctx context.Context, c domain.Check, ws []WarningWrite, pruneBefore time.Time) error {
-	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		b := &pgx.Batch{}
-		b.Queue(`INSERT INTO trust.scam_checks (id, conversation_id, message_ids, classifier, prompt_version, codes_a,
-    codes_b, created_at)
-VALUES (@id, @conversation, @messages, @classifier, @prompt_version, @codes_a, @codes_b, @created_at)
-ON CONFLICT (id) DO NOTHING`, pgx.StrictNamedArgs{
-			"id": c.ID, "conversation": c.ConversationID, "messages": c.MessageIDs,
-			"classifier": c.Classifier, "prompt_version": c.PromptVersion, "codes_a": codeStrings(c.A), "codes_b": codeStrings(c.B),
-			"created_at": c.CreatedAt,
-		}).Fn = postgres.ExecAs("insert scam check", nil)
-		// At most the conversation's two sides: one statement each reads
-		// clearer than an unnest with a per-row conflict check.
-		for _, w := range ws {
-			queueWarning(b, w.Warning, w.WriteID)
-		}
-		b.Queue(`DELETE FROM trust.scam_checks WHERE id IN (
-    SELECT id FROM trust.scam_checks WHERE created_at < @before ORDER BY created_at LIMIT @limit)`,
-			pgx.StrictNamedArgs{"before": pruneBefore, "limit": pruneBatch}).Fn = postgres.ExecAs("prune scam checks", nil)
-		return tx.SendBatch(ctx, b).Close()
-	})
-	if err != nil {
-		return fmt.Errorf("record scam check: %w", err)
-	}
-	for _, w := range ws {
-		w.Warning.Saved(w.WriteID)
-	}
-	return nil
-}
-
 func (s pgScamWarnings) Raise(ctx context.Context, w WarningWrite) error {
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		b := &pgx.Batch{}
@@ -151,20 +109,6 @@ WHERE conversation_id = @conversation AND account_id = @account FOR UPDATE`, pgx
 		return false, fmt.Errorf("dismiss scam warning: %w", err)
 	}
 	return changed, nil
-}
-
-func (s pgScamWarnings) Checked(ctx context.Context, conversation uuid.UUID, since time.Time) ([]uuid.UUID, int, error) {
-	var (
-		last  []uuid.UUID
-		count int
-	)
-	if err := s.db.QueryRow(ctx, `SELECT
-    (SELECT message_ids FROM trust.scam_checks WHERE conversation_id = @conversation ORDER BY created_at DESC, id DESC LIMIT 1),
-    (SELECT count(*) FROM trust.scam_checks WHERE conversation_id = @conversation AND created_at >= @since)`,
-		pgx.StrictNamedArgs{"conversation": conversation, "since": since}).Scan(&last, &count); err != nil {
-		return nil, 0, fmt.Errorf("read scam checks: %w", err)
-	}
-	return last, count, nil
 }
 
 func (s pgScamWarnings) DeleteAccount(ctx context.Context, account uuid.UUID) error {

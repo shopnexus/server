@@ -36,8 +36,7 @@ export const config = Object.freeze({
   profile: text('PROFILE', 'smoke'),
   // Peak load, which each profile's stages scale: guest, member and trade
   // visits started per second, and open sockets (signed-in users with the
-  // app open). A trade chats in words, so the stack needs
-  // TRUST_SCAM_CHECKS=off, or each message is a paid model call.
+  // app open).
   guestRate: number('GUEST_RATE', 1),
   memberRate: number('MEMBER_RATE', 0),
   tradeRate: number('TRADE_RATE', 0),

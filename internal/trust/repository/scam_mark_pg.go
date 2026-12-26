@@ -13,6 +13,9 @@ import (
 	"github.com/shopnexus/server/internal/trust/domain"
 )
 
+// pruneBatch caps the marks one Save deletes.
+const pruneBatch = 1000
+
 type pgScamMarks struct{ db *pgxpool.Pool }
 
 func NewScamMarks(db *pgxpool.Pool) ScamMarks { return pgScamMarks{db} }

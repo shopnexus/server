@@ -38,16 +38,6 @@ Nothing: no scenario reaches a paid model.
   through the model and the embedding API, so `member` never searches in
   words; it browses categories and the listings like one, which read the
   stored vectors.
-- `trade` chats in words, and every message with text is sent to the scam
-  classifier, a paid call. Run it only against a stack with
-  `TRUST_SCAM_CHECKS=off`: in `server/.env` for `make run`. For the compose
-  stack, recreate the server with a file that sets it and recreate it
-  without the file after the run:
-
-  ```sh
-  printf 'services:\n  server-dev:\n    environment:\n      TRUST_SCAM_CHECKS: "off"\n' > server/tmp/scam-off.yml
-  docker compose -f docker-compose.yml -f server/tmp/scam-off.yml up -d --no-deps server-dev
-  ```
 - Posting a listing embeds its text. `cmd/loadsessions` puts the trade
   sellers' listings on sale straight into the database instead.
 - No scenario uploads a photo, searches by photo, reads a video or asks for
@@ -128,7 +118,7 @@ checks off with `server.scamChecks: "off"` in `values-dev.yaml` for a
 | `PROFILE` | `smoke` | the load shape, from `lib/profiles.js` |
 | `GUEST_RATE` | `1` | guest visits started per second at the peak |
 | `MEMBER_RATE` | `0` | signed-in visits started per second at the peak |
-| `TRADE_RATE` | `0` | trade visits started per second at the peak; needs `TRUST_SCAM_CHECKS=off` on the stack |
+| `TRADE_RATE` | `0` | trade visits started per second at the peak |
 | `SOCKETS` | `0` | open sockets at the peak |
 | `TIME_SCALE` | `1` | multiplies the length of every stage; `0.1` runs the profile in a tenth of the time |
 | `THINK_SCALE` | `1` | multiplies the pauses between steps; `0` removes them |

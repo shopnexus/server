@@ -111,8 +111,6 @@ func required() map[string]string {
 		"ASSIST_CALL_TIMEOUT":          "30s",
 		"CHOTOT_GATEWAY_URL":           "https://gateway.chotot.com",
 		"CHOTOT_CDN_URL":               "https://cdn.chotot.com",
-		"TRUST_CALL_TIMEOUT":           "20s",
-		"TRUST_SCAM_CHECKS":            "on",
 		"AGENT_URL":                    "http://agent.example.test:8080",
 		"SEARXNG_URL":                  "http://searxng.example.test:8080",
 		"DOCS_URL":                     "http://docs.example.test",
@@ -221,9 +219,6 @@ func TestLoadAllSet(t *testing.T) {
 		Assist: AssistConfig{
 			LLMEffort: "none", CallTimeout: 30 * time.Second,
 			ChototGatewayURL: "https://gateway.chotot.com", ChototCDNURL: "https://cdn.chotot.com",
-		},
-		Trust: TrustConfig{
-			CallTimeout: 20 * time.Second, ScamChecks: true,
 		},
 		Agent: AgentConfig{
 			RuntimeURL: "http://agent.example.test:8080", SearchURL: "http://searxng.example.test:8080",
