@@ -242,8 +242,13 @@ func matches(cols, where string) string {
 }
 
 // photosPerListing is how many photo rows the photo list reads for each
-// listing it keeps, before it groups them by listing.
-const photosPerListing = 4
+// listing it keeps, before it groups them by listing, up to maxPhotoRows:
+// from 1200 rows of 110,000 Postgres compares every photo instead of using
+// the index, 450 ms against 80 (2026-12-27).
+const (
+	photosPerListing = 4
+	maxPhotoRows     = 800
+)
 
 // A relevance page needs the top of each list; a listing deep in every list
 // rarely outranks the page. Short lists keep the top-K scans fast: ParadeDB's
@@ -398,23 +403,25 @@ SELECT id, score FROM (SELECT id, paradedb.score(id) AS score FROM catalog.listi
 	}
 	if s.Weights.Text > 0 && s.Vectors.Text != nil {
 		q.args["tq"], q.args["tv"], q.args["tmax"] = pgvec.Format(s.Vectors.Text), s.Vectors.TextVersion, 1-s.Vectors.TextMin
+		// The floor stands outside the list: inside, Postgres reads on for
+		// listings above it when the list is short, and plans for that.
 		ctes = append(ctes, `txt AS (SELECT id, row_number() OVER (ORDER BY d, id) AS rank FROM (
 SELECT t.listing_id AS id, t.embedding <=> @tq::halfvec(1024) AS d
 FROM catalog.listing_text_vectors AS t JOIN catalog.listings AS l ON l.id = t.listing_id
-WHERE t.model_version = @tv AND `+q.filters(s)+` AND t.embedding <=> @tq::halfvec(1024) <= @tmax
-ORDER BY t.embedding <=> @tq::halfvec(1024) LIMIT @list) v)`)
+WHERE t.model_version = @tv AND `+q.filters(s)+`
+ORDER BY t.embedding <=> @tq::halfvec(1024) LIMIT @list) v WHERE d <= @tmax)`)
 		share("txt", s.Weights.Text)
 	}
 	if s.Weights.Photo > 0 && s.Vectors.Photo != nil {
 		q.args["pq"], q.args["pv"], q.args["pmax"], q.args["scan"] =
-			pgvec.Format(s.Vectors.Photo), s.Vectors.PhotoVersion, 1-s.Vectors.PhotoMin, photosPerListing*depth
+			pgvec.Format(s.Vectors.Photo), s.Vectors.PhotoVersion, 1-s.Vectors.PhotoMin, min(photosPerListing*depth, maxPhotoRows)
 		ctes = append(ctes, `img AS (SELECT id, row_number() OVER (ORDER BY d, id) AS rank FROM (
 SELECT id, min(d) AS d FROM (
     SELECT p.listing_id AS id, p.embedding <=> @pq::halfvec(1152) AS d
     FROM catalog.listing_photo_vectors AS p JOIN catalog.listings AS l ON l.id = p.listing_id
-    WHERE p.model_version = @pv AND `+q.filters(s)+` AND p.embedding <=> @pq::halfvec(1152) <= @pmax
+    WHERE p.model_version = @pv AND `+q.filters(s)+`
     ORDER BY p.embedding <=> @pq::halfvec(1152) LIMIT @scan) x
-GROUP BY id ORDER BY d, id LIMIT @list) v)`)
+WHERE d <= @pmax GROUP BY id ORDER BY d, id LIMIT @list) v)`)
 		share("img", s.Weights.Photo)
 	}
 	if s.Weights.Boost > 0 && len(s.Boosts) > 0 && len(lists) > 0 {
@@ -501,7 +508,7 @@ func (s pgSearches) Search(ctx context.Context, in domain.Search) ([]domain.Hit,
 	}
 	// Planning a ParadeDB query took 7 to 13 ms each time, and its plan does
 	// not depend on the words, so the connection keeps one per query text.
-	return s.hitsWith(ctx, "plan_cache_mode", "force_generic_plan",
+	return s.hitsWith(ctx, `set_config('plan_cache_mode', 'force_generic_plan', true)`,
 		`SELECT id, lat, lng FROM `+from+` ORDER BY `+order+` LIMIT @limit OFFSET @offset`, q.args)
 }
 
@@ -615,14 +622,14 @@ func collectHits(rows pgx.Rows) ([]domain.Hit, error) {
 	return hits, nil
 }
 
-// hitsWith runs sql with a Postgres setting that lasts until the batch's
-// implicit transaction ends. It plans without parallel workers: two of them
-// made a search a third faster for almost twice the CPU (2026-12-26), and
-// many searches run at once.
-func (s pgSearches) hitsWith(ctx context.Context, setting, value, sql string, args pgx.StrictNamedArgs) ([]domain.Hit, error) {
+// hitsWith runs sql with Postgres settings, as set_config calls that last
+// until the batch's implicit transaction ends. It plans without parallel
+// workers: two of them made a search a third faster for almost twice the CPU
+// (2026-12-26), and many searches run at once.
+func (s pgSearches) hitsWith(ctx context.Context, settings, sql string, args pgx.StrictNamedArgs) ([]domain.Hit, error) {
 	var hits []domain.Hit
 	b := &pgx.Batch{}
-	b.Queue(`SELECT set_config($1, $2, true), set_config('max_parallel_workers_per_gather', '0', true)`, setting, value)
+	b.Queue(`SELECT set_config('max_parallel_workers_per_gather', '0', true), ` + settings)
 	b.Queue(sql, args).Query(func(rows pgx.Rows) error {
 		var err error
 		hits, err = collectHits(rows)
@@ -652,7 +659,10 @@ SELECT l.id, l.lat, l.lng FROM fused AS f JOIN catalog.listings AS l ON l.id = f
 	}
 	// The lists filter after the vector index, so its scan keeps reading
 	// until a list is full.
-	return s.hitsWith(ctx, "hnsw.iterative_scan", "relaxed_order", sql+` LIMIT @limit OFFSET @offset`, q.args)
+	// The default page cost is a spinning disk's. With it a list of photos
+	// compared all 110,000 vectors, 446 ms against 20 through the index
+	// (2026-12-27).
+	return s.hitsWith(ctx, `set_config('hnsw.iterative_scan', 'relaxed_order', true), set_config('random_page_cost', '1.1', true)`, sql+` LIMIT @limit OFFSET @offset`, q.args)
 }
 
 // Words runs text through the tokenizer the listings index gives its text
