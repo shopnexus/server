@@ -247,9 +247,10 @@ func (w Worker) TellFollower(ctx restate.Context, in FollowerNotice) error {
 	})
 }
 
-// ReviewPosted tells the subject of a review once it shows: at once, or
-// after a durable sleep while it is hidden. A review revealed by the other
-// side's is told by that review's handler, which tells both subjects.
+// ReviewPosted tells the subject of a review that shows at once, and leaves
+// a hidden one to a delayed ReviewShown: a sleep here would keep this
+// version of the server running for days. A review that reveals the other
+// side's tells both subjects.
 //
 // UC-SHR-03 A5.
 func (w Worker) ReviewPosted(ctx restate.Context, e events.Event) error {
@@ -257,31 +258,38 @@ func (w Worker) ReviewPosted(ctx restate.Context, e events.Event) error {
 	if err != nil {
 		return err
 	}
-	at := e.OccurredAt
 	// A5: a hidden review is told once it shows.
 	if f.HiddenFor > 0 {
-		if err = restate.Sleep(ctx, f.HiddenFor); err != nil {
-			return fmt.Errorf("wait until the review shows: %w", err)
-		}
-		if f, err = w.reviewFacts(ctx, e.SubjectID); err != nil {
-			return err
-		}
-		at = f.VisibleAt
+		restate.ServiceSend(ctx, w.ServiceName(), "ReviewShown").Send(e,
+			restate.WithDelay(f.HiddenFor), restate.WithIdempotencyKey(e.ID.String()))
+		return nil
 	}
 	if f.ID == (uuid.UUID{}) || f.RevealedBy != (uuid.UUID{}) {
 		return nil
 	}
-	notices := []domain.Notice{domain.Reviewed(f.SubjectID, f.ReviewerName, f.ListingTitle, f.Stars, f.OrderID, at)}
+	notices := []domain.Notice{domain.Reviewed(f.SubjectID, f.ReviewerName, f.ListingTitle, f.Stars, f.OrderID, e.OccurredAt)}
 	if f.Revealed != (uuid.UUID{}) {
 		other, otherErr := w.reviewFacts(ctx, f.Revealed)
 		if otherErr != nil {
 			return otherErr
 		}
 		if other.ID != (uuid.UUID{}) {
-			notices = append(notices, domain.Reviewed(other.SubjectID, other.ReviewerName, other.ListingTitle, other.Stars, other.OrderID, at))
+			notices = append(notices, domain.Reviewed(other.SubjectID, other.ReviewerName, other.ListingTitle, other.Stars, other.OrderID, e.OccurredAt))
 		}
 	}
 	return w.tell(ctx, e.ID, notices)
+}
+
+// ReviewShown tells the subject of a review whose hidden time is over. One
+// the other side's review revealed was told by that review's ReviewPosted.
+//
+// UC-SHR-03 A5.
+func (w Worker) ReviewShown(ctx restate.Context, e events.Event) error {
+	f, err := w.reviewFacts(ctx, e.SubjectID)
+	if err != nil || f.ID == (uuid.UUID{}) || f.RevealedBy != (uuid.UUID{}) {
+		return err
+	}
+	return w.tell(ctx, e.ID, []domain.Notice{domain.Reviewed(f.SubjectID, f.ReviewerName, f.ListingTitle, f.Stars, f.OrderID, f.VisibleAt)})
 }
 
 // ReviewReplied tells a reviewer the subject replied.

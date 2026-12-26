@@ -7,8 +7,6 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/restatedev/sdk-go/ingress"
-
 	"github.com/shopnexus/server/internal/account/accounttest"
 	"github.com/shopnexus/server/internal/notification/domain"
 	"github.com/shopnexus/server/internal/platform/events"
@@ -37,7 +35,7 @@ func (r reviews) ReviewFacts(_ context.Context, id uuid.UUID) (trustsvc.ReviewFa
 }
 
 // A hidden review tells its subject once it shows. The second side's
-// review tells both subjects, and the first, waking, tells no one again.
+// review tells both subjects, and the first, once due, tells no one again.
 // A reply tells the reviewer. UC-SHR-03 A5.
 func TestReviewNotices(t *testing.T) {
 	t.Parallel()
@@ -49,6 +47,8 @@ func TestReviewNotices(t *testing.T) {
 		ID: uuid.NewV7(), OrderID: otherOrder, SubjectID: other, ReviewerID: buyer, ReviewerName: "Hoàng Nam",
 		ListingTitle: "Xe đạp Asama", Stars: 4, VisibleAt: now.Add(time.Second), HiddenFor: time.Second,
 	}
+	far := hidden
+	far.ID, far.VisibleAt, far.HiddenFor = uuid.NewV7(), now.Add(time.Hour), time.Hour
 	first := trustsvc.ReviewFacts{
 		ID: uuid.NewV7(), OrderID: order, SubjectID: seller, SubjectName: "Hoàng Nam", ReviewerID: buyer, ReviewerName: "Hoàng Nam",
 		ListingTitle: "Xe đạp Asama", Stars: 5, VisibleAt: now.Add(2 * time.Second), HiddenFor: 2 * time.Second,
@@ -61,22 +61,19 @@ func TestReviewNotices(t *testing.T) {
 	revealed.VisibleAt, revealed.HiddenFor, revealed.RevealedBy = now, 0, second.ID
 	e.worker.Trust = reviews{
 		mu: &sync.Mutex{}, reads: map[uuid.UUID]int{},
-		first: map[uuid.UUID]trustsvc.ReviewFacts{hidden.ID: hidden, first.ID: first, second.ID: second},
+		first: map[uuid.UUID]trustsvc.ReviewFacts{far.ID: far, hidden.ID: hidden, first.ID: first, second.ID: second},
 		later: map[uuid.UUID]trustsvc.ReviewFacts{hidden.ID: hidden, first.ID: revealed},
 	}
 	e.start(t)
 	send := func(f trustsvc.ReviewFacts) {
 		t.Helper()
 		ev := events.Event{ID: f.ID, Kind: events.ReviewPosted, SubjectID: f.ID, OccurredAt: now}
-		if _, err := ingress.ServiceSend[events.Event](e.client, e.worker.ServiceName(), "ReviewPosted").
-			Send(context.Background(), ev); err != nil {
-			t.Fatal(err)
-		}
+		e.deliver(t, "ReviewPosted", ev)
 	}
+	// A hidden review's handler ends without waiting: a sleep would hang here.
+	send(far)
 	send(hidden)
 	send(first)
-	// The first review's handler has read it hidden before the second lands.
-	time.Sleep(500 * time.Millisecond)
 	e.deliver(t, "ReviewPosted", events.Event{ID: second.ID, Kind: events.ReviewPosted, SubjectID: second.ID, OccurredAt: now})
 
 	got := e.noticesOf(t, other, 1)
@@ -89,7 +86,7 @@ func TestReviewNotices(t *testing.T) {
 			t.Fatalf("%v: %+v", who, n[0])
 		}
 	}
-	// Past the first review's deadline its handler has woken and told no one.
+	// Past the first review's deadline its ReviewShown has run and told no one.
 	time.Sleep(2 * time.Second)
 	e.noticesOf(t, seller, 1)
 
