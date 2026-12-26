@@ -21,8 +21,8 @@ env:
   IMAGE: ghcr.io/${{ github.repository }}
 
 jobs:
-  # Lint, vet and known vulnerabilities; promote waits for it. The tests need
-  # the test stack and still run with make test.
+  # Lint, vet, timer names and known vulnerabilities; promote waits for it.
+  # The other tests need the test stack and still run with make test.
   check:
     runs-on: ubuntu-latest
     permissions:
@@ -46,6 +46,8 @@ jobs:
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with: { version: v2.15.0 }
       - run: go vet ./...
+      # Sends that wait in Restate still find their handler; needs no stack.
+      - run: go test ./internal/app -run '^TestTimers$'
       - run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
       - if: github.ref == 'refs/heads/main'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

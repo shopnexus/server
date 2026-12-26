@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Before a push: gitleaks on the commits it adds, then CI's static checks
-# (lint, vet, formatting) on the pushed commit in a throwaway worktree, so
-# uncommitted and ignored files play no part. A push that touches migrations
+# (lint, vet, formatting, timer names) on the pushed commit in a throwaway
+# worktree, so uncommitted and ignored files play no part. A push that touches migrations
 # also runs rollout-test.sh on the test stack; other tests stay in make test.
 # Turn on once per clone: git config core.hooksPath .githooks
 # Skip one push: git push --no-verify
@@ -18,6 +18,7 @@ checks() {
     go run "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(pin '.*with: { version: \(v[0-9.]*\) }.*')" run ./...
     go vet ./...
   fi
+  if touched '\.go$|^go\.(mod|sum)$|/timers\.txt$'; then go test ./internal/app -run '^TestTimers$'; fi
   # Applied migrations never change, so only the ones this push adds.
   local f added=()
   while read -r f; do if [[ -f $f ]]; then added+=("$f"); fi; done < <(git log --format= --name-only --diff-filter=A "${range[@]}" -- 'migrations/*.sql' | sort -u)

@@ -141,7 +141,11 @@ that must survive a crash and delivers events between modules.
   replica sends it to Restate keyed by its period, so it runs once, on the
   newest version, never on a draining one.
 - A timer is a delayed send naming the entity. When it fires it reads the
-  current state and does nothing if the entity moved on.
+  current state and does nothing if the entity moved on. Never sleep in a
+  handler for hours: it keeps the old server running. A waiting send runs
+  on a later build, so its handler keeps its name and input, and gains only
+  fields it works without; `TestTimers` checks
+  `internal/app/testdata/timers.txt`, which lists them.
 - An event is thin: a kind (`aggregate.past_tense`), the subject ID, and a
   payload only for a business event. A subscriber reads current state
   through the owning module's service, so order, delay and duplicates do

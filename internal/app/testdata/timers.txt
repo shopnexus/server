@@ -1,0 +1,28 @@
+# The handlers a delayed send may name, with their input's JSON, kept by
+# TestTimers. A handler that shares its name with one in its module is here too.
+BoostTimers/Tick {at:date-time,boost_id:uuid}
+ChototImport/Run uuid
+ChototSync/Run {failures:integer,link:uuid}
+DealAccountWatch/Scrub uuid
+DealOfferExpiry/Expire {at:date-time,deal_id:uuid}
+IndexNow/Flush nothing
+ListingEdit/Tidy {id:uuid,uploads:[uuid]}
+ListingEmbed/Refresh nothing
+MediaExpire/Run uuid
+MediaProcess/Run uuid
+MediaRelease/Purge uuid
+MediaRelease/Run {holder:uuid,ids:[uuid]}
+NotificationWorker/ReviewShown {id:uuid,kind:string,occurred_at:date-time,payload:object,subject_id:uuid}
+OrderTimers/AutoComplete {deal_id:uuid,order_id:uuid}
+OrderTimers/PickupTimeout {deal_id:uuid,order_id:uuid}
+OrderTimers/Poll {deal_id:uuid,order_id:uuid}
+OrderTimers/SellerTimeout {deal_id:uuid,order_id:uuid}
+OrderTimers/TransitTimeout {deal_id:uuid,order_id:uuid}
+PaymentFlows/Expire uuid
+PhotoRead/Expire uuid
+PhotoRead/Run uuid
+QuickExpiry/Expire uuid
+SearchVectorSweep/Run string
+SearchWatchSweep/Run uuid
+VideoRead/Expire {read:uuid,video:uuid}
+VideoRead/Run uuid
