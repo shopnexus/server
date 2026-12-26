@@ -6,11 +6,15 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/shopnexus/server/internal/platform/config"
 	"github.com/shopnexus/server/internal/platform/postgres"
 	"github.com/shopnexus/server/migrations"
 )
+
+// patience is how long the job waits for Postgres to answer.
+const patience = 30 * time.Second
 
 func main() {
 	if err := run(); err != nil {
@@ -28,7 +32,9 @@ func run() error {
 		return errors.New("DATABASE_URL is required")
 	}
 	ctx := context.Background()
-	pool, err := postgres.NewPool(ctx, url)
+	pool, err := postgres.WaitForPool(ctx, url, patience, func(err error) {
+		fmt.Fprintln(os.Stderr, "postgres does not answer yet:", err)
+	})
 	if err != nil {
 		return fmt.Errorf("connect to postgres: %w", err)
 	}
