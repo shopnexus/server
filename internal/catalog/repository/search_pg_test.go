@@ -558,3 +558,42 @@ WHERE id = (SELECT seller_id FROM catalog.listings WHERE id = $1)`, gone); err !
 	}
 	check(kept)
 }
+
+func weights(v domain.Vectors) domain.Weights {
+	if v.Text == nil {
+		return domain.Weights{}
+	}
+	return domain.Weights{BM25: 1, Text: 1}
+}
+
+// A sort other than relevance orders the listings that match about as well
+// as the best one, not every listing with one of the words.
+func TestSearchSortsCloseMatches(t *testing.T) {
+	t.Parallel()
+	db := pgtest.New(t)
+	s := repository.NewSearches(db)
+	hn := domain.Point{Lat: 21.03, Lng: 105.85}
+	dear := put(t, db, item{title: "Balo nam vải canvas", cat: "fashion.bags", price: 300_000, point: hn, age: time.Hour})
+	cheap := put(t, db, item{title: "Balo nam canvas", cat: "fashion.bags", price: 200_000, point: hn, age: 2 * time.Hour})
+	put(t, db, item{title: "Bút dạ quang nam châm", cat: "books.stationery", price: 10_000, point: hn})
+	for sort, want := range map[domain.SortOrder][]uuid.UUID{
+		domain.SortPriceAsc: {cheap, dear}, domain.SortPriceDesc: {dear, cheap}, domain.SortNewest: {dear, cheap},
+	} {
+		for name, vec := range map[string]domain.Vectors{"words": {}, "with a vector": {Text: embedtest.Axis(1024, 0), TextVersion: "none"}} {
+			hits, err := s.Search(context.Background(), domain.Search{
+				Phrases: []domain.Phrase{{Text: "balo nam vai canvas", Weight: 1, Folded: true}}, Sort: sort, Limit: 10,
+				Vectors: vec, Weights: weights(vec), Filters: domain.Filters{Origin: &hn, RadiusKm: 5},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := make([]uuid.UUID, len(hits))
+			for i, h := range hits {
+				got[i] = h.ID
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("%s, %s: %v, want %v", sort, name, got, want)
+			}
+		}
+	}
+}

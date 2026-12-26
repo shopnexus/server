@@ -241,6 +241,33 @@ func matches(cols, where string) string {
 	return `(SELECT ` + cols + ` FROM catalog.listings WHERE ` + where + ` OFFSET 0) AS m`
 }
 
+// closeShare is the share of the best match's score a listing needs to stay
+// in a search sorted by something else. A phrase matches any of its words, so
+// "balo nam vải canvas" matched a fifth of the catalog and its cheapest were
+// pens. At 0.6 a price page holds as many of the words as a relevance page
+// (2026-12-27).
+const closeShare = 0.6
+
+// closeOnly reports whether s sorts by something else than the score, and the
+// score says how well a listing matches: phrases, none needing every word.
+func closeOnly(s domain.Search) bool {
+	switch s.Sort { //nolint:exhaustive // the rest go by relevance
+	case domain.SortNewest, domain.SortPriceAsc, domain.SortPriceDesc, domain.SortNearest:
+		return len(s.Phrases) > 0 && !slices.ContainsFunc(s.Phrases, func(p domain.Phrase) bool { return p.AllWords })
+	default:
+		return false
+	}
+}
+
+// best selects cols of the listings where matches that score near the best
+// one, at most MaxResults, for another order to sort.
+func (q *query) best(cols, where string) string {
+	q.args["most"], q.args["close"] = domain.MaxResults, closeShare
+	return `(SELECT ` + cols + `, score FROM (SELECT ` + cols + `, score, max(score) OVER () AS top FROM (
+SELECT ` + cols + `, paradedb.score(id) AS score FROM catalog.listings WHERE ` + where + `
+ORDER BY score DESC LIMIT @most) AS s) AS t WHERE score >= @close::float8 * top) AS m`
+}
+
 // photosPerListing is how many photo rows the photo list reads for each
 // listing it keeps, before it groups them by listing, up to maxPhotoRows:
 // from 1200 rows of 110,000 Postgres compares every photo instead of using
@@ -395,10 +422,16 @@ func (q *query) hybrid(s domain.Search, depth int) string {
 		// ParadeDB keeps the top by score alone and the outer sort breaks ties:
 		// its top-K with the ID slows with every match (pg_search 0.26), and
 		// sorting every match here took 100 ms for a title of common words.
-		q.args["bm25k"] = depth + topKMargin
-		ctes = append(ctes, `bm25 AS (SELECT id, row_number() OVER (ORDER BY score DESC, id) AS rank FROM (
+		// An order other than relevance shows what each list found, so the
+		// distant matches of words go, as in a search of words alone.
+		if closeOnly(s) {
+			ctes = append(ctes, `bm25 AS (SELECT id, row_number() OVER (ORDER BY score DESC, id) AS rank FROM `+q.best("id", where)+`)`)
+		} else {
+			q.args["bm25k"] = depth + topKMargin
+			ctes = append(ctes, `bm25 AS (SELECT id, row_number() OVER (ORDER BY score DESC, id) AS rank FROM (
 SELECT id, score FROM (SELECT id, paradedb.score(id) AS score FROM catalog.listings WHERE `+where+
-			` ORDER BY score DESC LIMIT @bm25k) AS m ORDER BY score DESC, id LIMIT @list) b)`)
+				` ORDER BY score DESC LIMIT @bm25k) AS m ORDER BY score DESC, id LIMIT @list) b)`)
+		}
 		share("bm25", s.Weights.BM25)
 	}
 	if s.Weights.Text > 0 && s.Vectors.Text != nil {
@@ -470,6 +503,15 @@ func (s pgSearches) Search(ctx context.Context, in domain.Search) ([]domain.Hit,
 			near = distanceSQL + ` <= @radius`
 		}
 	}
+	// topWhere keeps the radius inside a top-K, so the corners of the box do
+	// not take its places.
+	topWhere := func() string {
+		where := q.where(in, notSuspendedTopK)
+		if near != "" {
+			where += ` AND ` + near
+		}
+		return where
+	}
 	// top is the order ParadeDB's top-K keeps by, when its result is stable:
 	// prices tie too often for that, and distance is not in the index.
 	var key, order, top string
@@ -486,17 +528,19 @@ func (s pgSearches) Search(ctx context.Context, in domain.Search) ([]domain.Hit,
 		key, order, top = `paradedb.score(id) AS score`, `score DESC, id`, `score DESC`
 	}
 	var from string
-	if top != "" {
-		where := q.where(in, notSuspendedTopK)
-		// The top-K keeps the radius inside, so the corners of the box do not
-		// take its places. The outer sort breaks its ties; it took half the
-		// time of sorting every match, with the same pages (2026-12-10).
-		if near != "" {
-			where += ` AND ` + near
+	switch {
+	case closeOnly(in):
+		cols := `id, lat, lng`
+		if key != "" {
+			cols += `, ` + key
 		}
+		from = q.best(cols, topWhere())
+	case top != "":
+		// The outer sort breaks the top-K's ties; it took half the time of
+		// sorting every match, with the same pages (2026-12-10).
 		q.args["k"] = in.Offset + in.Limit + topKMargin
-		from = `(SELECT id, lat, lng, ` + key + ` FROM catalog.listings WHERE ` + where + ` ORDER BY ` + top + ` LIMIT @k) AS m`
-	} else {
+		from = `(SELECT id, lat, lng, ` + key + ` FROM catalog.listings WHERE ` + topWhere() + ` ORDER BY ` + top + ` LIMIT @k) AS m`
+	default:
 		cols := `id, lat, lng`
 		if key != "" {
 			cols += `, ` + key
