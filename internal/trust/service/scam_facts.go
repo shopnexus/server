@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"slices"
 	"time"
 	"uuid"
@@ -11,6 +12,21 @@ import (
 	catalogsvc "github.com/shopnexus/server/internal/catalog/service"
 	"github.com/shopnexus/server/internal/trust/domain"
 )
+
+// factSignals are the fact signals of suspect in w at now. A source that
+// fails is left out with a log line.
+func factSignals(ctx context.Context, sources []FactSource, suspect uuid.UUID, w domain.Window, now time.Time, log *slog.Logger) []domain.Signal {
+	var out []domain.Signal
+	for _, f := range sources {
+		signals, err := f.Signals(ctx, suspect, w, now)
+		if err != nil {
+			log.WarnContext(ctx, "a fact source failed; its signals are left out", "err", err)
+			continue
+		}
+		out = append(out, signals...)
+	}
+	return out
+}
 
 // AccountAge tells new_account for a suspect whose account is under a week
 // old.

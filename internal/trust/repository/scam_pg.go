@@ -115,6 +115,19 @@ ON CONFLICT (id) DO NOTHING`, pgx.StrictNamedArgs{
 	return nil
 }
 
+func (s pgScamWarnings) Raise(ctx context.Context, w WarningWrite) error {
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		b := &pgx.Batch{}
+		queueWarning(b, w.Warning, w.WriteID)
+		return tx.SendBatch(ctx, b).Close()
+	})
+	if err != nil {
+		return fmt.Errorf("raise scam warning: %w", err)
+	}
+	w.Warning.Saved(w.WriteID)
+	return nil
+}
+
 func (s pgScamWarnings) Dismiss(ctx context.Context, conversation, account uuid.UUID, at time.Time, writeID uuid.UUID) (bool, error) {
 	changed := false
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {

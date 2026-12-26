@@ -498,10 +498,14 @@ func mountModules(router *httpx.Router, doc *openapi3.T, pool *pgxpool.Pool, in 
 	beacon.Mount(d)
 	supportm := support.Mount(d, accounts, chatm.Service, dealm.Service, catalogm.Service)
 	feedbackm := feedback.Mount(d, mediam.Service, accounts)
+	markKey, keyErr := secret.Derive(cfg.Carrier.TokenKey, "scam-marks")
+	if keyErr != nil {
+		return nil, nil, nil, fmt.Errorf("scam marks key: %w", keyErr)
+	}
 	trustm := trust.Mount(d, trust.Settings{
 		Classifier: trust.LLMClassifier(bifrost.Chat{Caller: caller("server-trust", 0)}, "scam-check", cfg.Trust.CallTimeout, log),
-		ScamChecks: cfg.Trust.ScamChecks,
-		TextMin:    cfg.Embed.TextMinSimilarity, PhotoMin: cfg.Embed.PhotoMinSimilarity,
+		ScamChecks: cfg.Trust.ScamChecks, WebsiteOrigins: cfg.ObjectStore.UploadOrigins, MarkKey: markKey,
+		TextMin: cfg.Embed.TextMinSimilarity, PhotoMin: cfg.Embed.PhotoMinSimilarity,
 	}, accounts, catalogm.Service, dealm.Service, chatm.Service, mediam.Service)
 	consolem := console.Mount(d, console.Settings{Keys: consoleKeys, Config: cfg.Console}, accounts, supportm.Service, feedbackm.Service, trustm.Service,
 		catalogm.Service)

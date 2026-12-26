@@ -136,7 +136,7 @@ func TestScamWarningsConflict(t *testing.T) {
 	}
 	// A new warning where a row exists is a conflict too.
 	dup := domain.NewWarning(c.ID, c.AccountB)
-	dup.Raise([]domain.Code{domain.CodePressure}, nil, at, nil)
+	dup.Raise([]domain.Code{domain.CodeImpersonation}, nil, at, nil)
 	err = s.Record(ctx, check(c, at, []domain.Code{domain.CodePressure}), []repository.WarningWrite{{Warning: &dup, WriteID: uuid.NewV7()}},
 		at.Add(-domain.CheckRetention))
 	if !errors.Is(err, repository.ErrConflict) {

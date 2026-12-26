@@ -1,0 +1,134 @@
+package service_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"image/jpeg"
+	"slices"
+	"testing"
+	"time"
+	"uuid"
+
+	"github.com/makiuchi-d/gozxing"
+	"github.com/makiuchi-d/gozxing/qrcode"
+
+	chatdomain "github.com/shopnexus/server/internal/chat/domain"
+	chatrepo "github.com/shopnexus/server/internal/chat/repository"
+	mediasvc "github.com/shopnexus/server/internal/media/service"
+	"github.com/shopnexus/server/internal/platform/locale"
+	"github.com/shopnexus/server/internal/trust/domain"
+	"github.com/shopnexus/server/internal/trust/repository"
+	"github.com/shopnexus/server/internal/trust/service"
+)
+
+// album serves one photo by key.
+type album struct {
+	mediasvc.Service
+
+	key   string
+	photo []byte
+}
+
+func (a album) ReadPhoto(_ context.Context, key string) ([]byte, error) {
+	if key != a.key {
+		return nil, errors.New("no such object")
+	}
+	return a.photo, nil
+}
+
+func qrPhoto(t *testing.T, text string) []byte {
+	t.Helper()
+	img, err := qrcode.NewQRCodeWriter().Encode(text, gozxing.BarcodeFormat_QR_CODE, 400, 400, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b bytes.Buffer
+	if err = jpeg.Encode(&b, img, nil); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+// The rules warn the other member at the message a strong sign is in, with
+// the weak ones said before and the facts; a weak sign alone and a retry
+// write nothing. FR-TRS-04.
+func TestCheckMessage(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	e := newEnv(t)
+	const transfer = "00020101021238570010A00000072701270006970436011300710001234560208QRIBFTTA53037045802VN63041234"
+	deps := e.deps
+	deps.Marks, deps.MarkKey, deps.Rules = repository.NewScamMarks(e.db), []byte("key"), domain.NewRules([]string{"https://shop.test"})
+	deps.Media = album{key: "media/qr.jpg", photo: qrPhoto(t, transfer)}
+	deps.Facts = []service.FactSource{fakeFacts{}}
+	trust := service.New(deps)
+	chats := chatrepo.NewChats(e.db)
+
+	say := func(c chatdomain.Conversation, sender uuid.UUID, text, photo string) uuid.UUID {
+		t.Helper()
+		var uploads []uuid.UUID
+		if photo != "" {
+			uploads = []uuid.UUID{uuid.NewV7()}
+		}
+		m, err := chatdomain.NewMessage(uuid.NewV7(), c.ID, sender, text, uploads, nil, nil, false, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if photo != "" {
+			m.Published(map[uuid.UUID]chatdomain.Photo{uploads[0]: {PhotoKey: photo, ThumbKey: photo}})
+		}
+		if _, err = chats.AddMessage(ctx, m, uuid.Nil()); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			if err = trust.CheckMessage(ctx, m.ID()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return m.ID()
+	}
+	warned := func(c chatdomain.Conversation, account uuid.UUID) (codes []string, at *uuid.UUID) {
+		t.Helper()
+		got, err := trust.ScamWarnings(ctx, account, []uuid.UUID{c.ID}, locale.Vietnamese)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range got[c.ID].Signals {
+			codes, at = append(codes, s.Code), s.MessageID
+		}
+		return codes, at
+	}
+
+	c := pairOf(t, e)
+	say(c, c.AccountA, "kb zalo mình cho nhanh", "")
+	if got, _ := warned(c, c.AccountB); got != nil {
+		t.Fatalf("a weak sign alone: %v", got)
+	}
+	say(c, c.AccountA, "stk vietcombank nhé", "")
+	at := say(c, c.AccountA, "0071000123456", "")
+	if got, m := warned(c, c.AccountB); !slices.Equal(got, []string{"bank_details", "off_app_contact", "new_account"}) || m == nil || *m != at {
+		t.Fatalf("an account number: %v at %v", got, m)
+	}
+	say(c, c.AccountB, "số 0071000123456 vietcombank đúng không", "")
+	if got, _ := warned(c, c.AccountA); got != nil {
+		t.Fatalf("a number repeated to ask about it: %v", got)
+	}
+
+	// Two more accounts send the same number, one as a QR code alone.
+	second, third := pairOf(t, e), pairOf(t, e)
+	say(second, second.AccountA, "", "media/qr.jpg")
+	if got, _ := warned(second, second.AccountB); !slices.Equal(got, []string{"bank_details", "new_account"}) {
+		t.Fatalf("a QR code: %v", got)
+	}
+	say(third, third.AccountA, "ck 0071000123456 vcb", "")
+	if got, _ := warned(third, third.AccountB); !slices.Contains(got, "shared_contact") {
+		t.Fatalf("a shared number: %v", got)
+	}
+
+	// A photo that cannot be read, and an unknown message, are no failure.
+	say(third, third.AccountB, "", "media/gone.jpg")
+	if err := trust.CheckMessage(ctx, uuid.NewV7()); err != nil {
+		t.Fatal(err)
+	}
+}

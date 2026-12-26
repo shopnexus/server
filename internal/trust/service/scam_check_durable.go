@@ -188,14 +188,7 @@ func (s ScamCheck) Run(ctx restate.ObjectContext) error {
 			if len(side.codes) == 0 {
 				continue
 			}
-			for _, f := range s.Facts {
-				signals, factErr := f.Signals(rc, side.suspect, w, at)
-				if factErr != nil {
-					s.Log.WarnContext(rc, "a fact source failed; its signals are left out", "conversation", conversation, "err", factErr)
-					continue
-				}
-				*side.into = append(*side.into, signals...)
-			}
+			*side.into = factSignals(rc, s.Facts, side.suspect, w, at, s.Log)
 		}
 		return out, nil
 	})

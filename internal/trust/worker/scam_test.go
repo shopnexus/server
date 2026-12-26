@@ -54,6 +54,14 @@ type eraser struct {
 
 	mu      *sync.Mutex
 	deleted *[]uuid.UUID
+	read    *[]uuid.UUID
+}
+
+func (e eraser) CheckMessage(_ context.Context, id uuid.UUID) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	*e.read = append(*e.read, id)
+	return nil
 }
 
 func (e eraser) ClearAccount(_ context.Context, id uuid.UUID) error {
@@ -68,7 +76,7 @@ func TestScamWorker(t *testing.T) {
 	prefix := restatetest.Prefix()
 	mu := &sync.Mutex{}
 	var keys []string
-	var deleted []uuid.UUID
+	var deleted, read []uuid.UUID
 	text, photo, support, conversation := uuid.NewV7(), uuid.NewV7(), uuid.NewV7(), uuid.NewV7()
 	w := worker.ScamWorker{
 		Prefix: prefix,
@@ -78,7 +86,7 @@ func TestScamWorker(t *testing.T) {
 			// A support chat gets no scam check, whatever it says.
 			support: {ID: support, ConversationID: uuid.NewV7(), Text: "chuyển cọc trước", Kind: chatdomain.KindSupport},
 		}},
-		Trust: eraser{mu: mu, deleted: &deleted},
+		Trust: eraser{mu: mu, deleted: &deleted, read: &read}, Model: true,
 	}
 	client := restatetest.Start(t, restate.Reflect(w), restate.Reflect(checks{prefix: prefix, mu: mu, keys: &keys}))
 	send := func(handler string, e events.Event) {
@@ -102,6 +110,10 @@ func TestScamWorker(t *testing.T) {
 	})
 	mu.Lock()
 	defer mu.Unlock()
+	// The rules read every message; only one with text goes to the model.
+	if len(read) != 4 {
+		t.Fatalf("the rules read %v", read)
+	}
 	if len(deleted) != 1 || deleted[0] != gone {
 		t.Fatalf("deleted %v", deleted)
 	}

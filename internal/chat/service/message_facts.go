@@ -10,11 +10,13 @@ import (
 	"github.com/shopnexus/server/internal/chat/repository"
 )
 
-// MessageFacts is a message as its push reads it.
+// MessageFacts is a message as its push and its scam check read it.
 type MessageFacts struct {
-	ID, ConversationID, RecipientID uuid.UUID
-	SenderName, Text                string
-	Photos                          int
+	ID, ConversationID, SenderID, RecipientID uuid.UUID
+	SenderName, Text                          string
+	Photos                                    int
+	// PhotoKeys are the photos' object keys.
+	PhotoKeys []string
 	// Kind is the conversation's: a support chat pushes as ShopNexus and
 	// gets no scam check.
 	Kind domain.ConversationKind
@@ -44,8 +46,14 @@ func (c *Chat) MessageFacts(ctx context.Context, id uuid.UUID) (MessageFacts, bo
 		return MessageFacts{}, false, fmt.Errorf("read members: %w", err)
 	}
 	recipient := conv.Other(m.SenderID())
+	var keys []string
+	for _, p := range m.Photos() {
+		if p.PhotoKey != "" {
+			keys = append(keys, p.PhotoKey)
+		}
+	}
 	return MessageFacts{
-		ID: id, ConversationID: m.ConversationID(), RecipientID: recipient,
+		ID: id, ConversationID: m.ConversationID(), SenderID: m.SenderID(), RecipientID: recipient, PhotoKeys: keys,
 		SenderName: sender.DisplayName, Text: m.Body(), Photos: len(m.Photos()), Kind: conv.Kind,
 		Ignored: members[recipient].IgnoredAt != nil,
 	}, true, nil

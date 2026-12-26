@@ -15,20 +15,29 @@ import (
 	"github.com/shopnexus/server/internal/trust/service"
 )
 
-// ScamWorker starts a scam check after each message with text and clears
-// a deleted account's trust rows. Mount subscribes MessageSent to
+// ScamWorker reads each message with the scam rules, then starts the
+// model's check of a message with text, and clears a deleted account's
+// trust rows. Mount subscribes MessageSent to
 // message.sent and AccountDeleted to account.deleted.
 type ScamWorker struct {
 	Prefix string
 	Chats  chatsvc.Service
 	Trust  service.Service
+	// Model off starts no check: only the rules read messages.
+	Model bool
 }
 
 func (w ScamWorker) ServiceName() string { return w.Prefix + "TrustScamWorker" }
 
-// MessageSent sends ScamCheck.Run for the message's conversation. The step
-// returns the conversation ID only, never the text.
+// MessageSent runs the rules, then sends ScamCheck.Run for the message's
+// conversation. The steps return the conversation ID only, never the text.
 func (w ScamWorker) MessageSent(ctx restate.Context, e events.Event) error {
+	if err := restate.RunVoid(ctx, func(rc restate.RunContext) error { return w.Trust.CheckMessage(rc, e.SubjectID) }); err != nil {
+		return fmt.Errorf("check message %s: %w", e.SubjectID, err)
+	}
+	if !w.Model {
+		return nil
+	}
 	conversation, err := restate.Run(ctx, func(rc restate.RunContext) (uuid.UUID, error) {
 		f, found, stepErr := w.Chats.MessageFacts(rc, e.SubjectID)
 		if stepErr != nil {

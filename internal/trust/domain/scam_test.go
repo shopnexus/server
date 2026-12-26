@@ -48,11 +48,13 @@ func TestSignalText(t *testing.T) {
 		s      domain.Signal
 		vi, en string
 	}{
-		{domain.Signal{Code: domain.CodePrepayment}, "Đòi chuyển tiền hoặc đặt cọc trước", "Asks for money or a deposit up front"},
-		{domain.Signal{Code: domain.CodeFakeProof}, `Gửi biên lai giả hoặc bảo "chuyển dư, hoàn lại giúp"`, `Sends a fake receipt or says "I sent too much, send it back"`},
+		{domain.Signal{Code: domain.CodePrepayment}, "Đề nghị chuyển tiền hoặc đặt cọc trước", "Asks for money or a deposit up front"},
+		{domain.Signal{Code: domain.CodeFakeProof}, "Báo đã chuyển tiền và bảo gửi hàng, hoặc bảo hoàn lại tiền chuyển dư", "Says the money is sent so you ship, or asks for an overpayment back"},
 		{domain.Signal{Code: domain.CodeNewAccount, Params: map[string]int{"days": 2}}, "Tài khoản mới tạo 2 ngày", "Account only 2 days old"},
 		{domain.Signal{Code: domain.CodeNewAccount, Params: map[string]int{"days": 1}}, "Tài khoản mới tạo 1 ngày", "Account only 1 day old"},
 		{domain.Signal{Code: domain.CodePriceBelow, Params: map[string]int{"percent": 40}}, "Giá thấp hơn 40% so với tin tương tự", "Price 40% below similar listings"},
+		{domain.Signal{Code: domain.CodeShared, Params: map[string]int{"accounts": 3}}, "Số hoặc link này được 3 tài khoản khác gửi", "3 other accounts sent this number or link"},
+		{domain.Signal{Code: domain.CodeBank}, "Gửi số tài khoản hoặc mã QR chuyển tiền", "Sends a bank account or a transfer QR code"},
 		{domain.Signal{Code: "unknown"}, "", ""},
 	} {
 		if got := c.s.Text(locale.Vietnamese); got != c.vi {
@@ -62,7 +64,7 @@ func TestSignalText(t *testing.T) {
 			t.Errorf("%s en: %q, want %q", c.s.Code, got, c.en)
 		}
 	}
-	if got := (domain.Signal{Code: domain.CodePressure}).Text(""); got != "Hối thúc, ép quyết định ngay" {
+	if got := (domain.Signal{Code: domain.CodePressure}).Text(""); got != "Hối thúc quyết định ngay" {
 		t.Errorf("no tag: %q", got)
 	}
 	for _, code := range domain.MessageCodes {
@@ -189,7 +191,7 @@ func TestWarningRaisedAfterADismissalMidCheck(t *testing.T) {
 	t.Parallel()
 	t0 := time.Date(2026, 11, 11, 12, 0, 0, 0, time.UTC)
 	w := domain.NewWarning(uuid.NewV7(), uuid.NewV7())
-	w.Raise([]domain.Code{domain.CodeOffApp}, nil, t0, nil)
+	w.Raise([]domain.Code{domain.CodePrepayment}, nil, t0, nil)
 	checkStarted := t0.Add(time.Minute)
 	w.Dismiss(checkStarted.Add(3 * time.Second))
 	if !w.Raise([]domain.Code{domain.CodeSensitive}, nil, checkStarted, nil) || w.Dismissed() {

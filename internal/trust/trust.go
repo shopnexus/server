@@ -17,6 +17,7 @@ import (
 	"github.com/shopnexus/server/internal/platform/events"
 	"github.com/shopnexus/server/internal/platform/module"
 	"github.com/shopnexus/server/internal/provider/llm"
+	"github.com/shopnexus/server/internal/trust/domain"
 	"github.com/shopnexus/server/internal/trust/handler"
 	"github.com/shopnexus/server/internal/trust/repository"
 	"github.com/shopnexus/server/internal/trust/service"
@@ -24,12 +25,17 @@ import (
 )
 
 // Settings is what trust's Mount takes beyond module.Deps: the scam
-// classifier, and search's cosine floors for the price signal.
+// classifier, what the scam rules need, and search's cosine floors for the
+// price signal.
 type Settings struct {
 	Classifier service.Classifier
-	// ScamChecks off leaves message.sent unsubscribed: no message reaches
-	// the classifier.
-	ScamChecks        bool
+	// ScamChecks off sends no message to the classifier; the rules still
+	// read each one.
+	ScamChecks bool
+	// WebsiteOrigins are the marketplace's own, whose links are no sign,
+	// and MarkKey is the key contacts are hashed under.
+	WebsiteOrigins    []string
+	MarkKey           []byte
 	TextMin, PhotoMin float64
 }
 
@@ -41,7 +47,7 @@ func LLMClassifier(model llm.Client, alias string, timeout time.Duration, log *s
 }
 
 // Mount registers the trust endpoints, subscribes the scam worker to
-// message.sent (unless s turns scam checks off) and account.deleted, and returns trust's Restate services and
+// message.sent and account.deleted, and returns trust's Restate services and
 // the Service screen reads ratings, reviews and warnings through.
 func Mount(d module.Deps, s Settings, accounts accountsvc.Service, catalog catalogsvc.Service, deals dealsvc.Service,
 	chats chatsvc.Service, media mediasvc.Service,
@@ -53,14 +59,13 @@ func Mount(d module.Deps, s Settings, accounts accountsvc.Service, catalog catal
 			service.AccountAge{Accounts: accounts},
 			service.MarketGap{Catalog: catalog, TextMin: s.TextMin, PhotoMin: s.PhotoMin},
 		},
+		Rules: domain.NewRules(s.WebsiteOrigins), Marks: repository.NewScamMarks(d.Pool), MarkKey: s.MarkKey,
 		Log: d.Log, Prefix: d.ServicePrefix, Now: d.Now,
 	})
 	handler.New(svc, d.Log).Register(d.Router, d.Protect, d.Identify)
 	registerGauges(d)
-	w := worker.ScamWorker{Prefix: d.ServicePrefix, Chats: chats, Trust: svc}
-	if s.ScamChecks {
-		d.Events.Subscribe(events.MessageSent, w.ServiceName(), "MessageSent")
-	}
+	w := worker.ScamWorker{Prefix: d.ServicePrefix, Chats: chats, Trust: svc, Model: s.ScamChecks}
+	d.Events.Subscribe(events.MessageSent, w.ServiceName(), "MessageSent")
 	d.Events.Subscribe(events.AccountDeleted, w.ServiceName(), "AccountDeleted")
 	return module.Mounted[service.Service]{Services: append(svc.Durable(), restate.Reflect(w)), Service: svc}
 }

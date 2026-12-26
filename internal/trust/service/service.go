@@ -111,6 +111,13 @@ type Service interface {
 	//
 	// FR-TRS-04 · BR-TRS-06
 	ScamWarnings(ctx context.Context, account uuid.UUID, conversations []uuid.UUID, t locale.Tag) (map[uuid.UUID]ScamWarningView, error)
+	// CheckMessage reads one message with the rules, remembers its account
+	// numbers, phones and links by hash, and warns the other member when a
+	// strong sign is in it. An unknown message and a support chat's are
+	// fine.
+	//
+	// FR-TRS-04 · BR-TRS-06
+	CheckMessage(ctx context.Context, id uuid.UUID) error
 	// DismissScamWarning dismisses account's warning in a conversation of
 	// account's, and answers chat's conversation_not_found to anyone but a
 	// member. Without a warning, or dismissed already, it changes nothing.
@@ -136,6 +143,11 @@ type Deps struct {
 	// the account.
 	Chats chatsvc.Service
 	Scams repository.ScamWarnings
+	// Rules read each message, and Marks holds the contacts they find as
+	// HMACs under MarkKey.
+	Rules   domain.Rules
+	Marks   repository.ScamMarks
+	MarkKey []byte
 	// Classifier reads a check's window; Facts add fact signals beside a
 	// message code.
 	Classifier Classifier

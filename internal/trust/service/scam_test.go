@@ -61,7 +61,7 @@ func TestScamWarningsView(t *testing.T) {
 	}
 	v := got[c.ID]
 	if v.Dismissed || len(v.Signals) != 2 || v.Signals[0].Code != "prepayment_request" ||
-		v.Signals[0].Text != "Đòi chuyển tiền hoặc đặt cọc trước" {
+		v.Signals[0].Text != "Đề nghị chuyển tiền hoặc đặt cọc trước" {
 		t.Fatalf("%+v", v)
 	}
 	if en, _ := e.trust.ScamWarnings(ctx, c.AccountB, []uuid.UUID{c.ID}, locale.English); en[c.ID].Signals[0].Text != "Asks for money or a deposit up front" {

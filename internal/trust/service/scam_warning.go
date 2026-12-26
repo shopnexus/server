@@ -18,6 +18,9 @@ func (t *Trust) ScamWarnings(ctx context.Context, account uuid.UUID, conversatio
 	}
 	out := make(map[uuid.UUID]ScamWarningView, len(ws))
 	for id, w := range ws {
+		if !w.Raised() {
+			continue
+		}
 		v := ScamWarningView{Signals: []ScamSignalView{}, Dismissed: w.Dismissed()}
 		for _, s := range w.Signals() {
 			v.Signals = append(v.Signals, ScamSignalView{Code: string(s.Code), Params: s.Params, Text: s.Text(tag), MessageID: s.MessageID})

@@ -318,13 +318,13 @@ ScamWarning:
   properties:
     signals:
       type: array
-      description: Oldest first; at least one is a message code.
+      description: Oldest first; at least one raises a warning by itself.
       items:
         $ref: "#/ScamSignal"
     dismissed:
       type: boolean
       description: |
-        True while no message code has appeared since the caller last
+        True while no sign that raises a warning has appeared since the caller last
         dismissed the warning. The inbox shows the warning either way; Chat
         shows its banner only when this is false.
 ScamSignal:
@@ -335,8 +335,10 @@ ScamSignal:
     code:
       type: string
       description: |
-        prepayment_request, off_app_contact, suspicious_link,
-        sensitive_info_request, impersonation, fake_payment_proof, pressure,
+        A sign that raises a warning by itself: prepayment_request,
+        bank_details, suspicious_link, sensitive_info_request,
+        impersonation, fake_payment_proof or reported_contact. A sign that
+        only joins one: off_app_contact, pressure, shared_contact,
         new_account or price_far_below. More may come; the app shows an
         unknown code with the Info icon.
     params:
@@ -344,7 +346,8 @@ ScamSignal:
       additionalProperties: false
       description: |
         The numbers the code's sentence uses, so a client writes it from
-        code and params: days on new_account, percent on price_far_below.
+        code and params: days on new_account, percent on
+        price_far_below, accounts on shared_contact.
         Absent on a code whose sentence has none.
       properties:
         days:
@@ -355,6 +358,10 @@ ScamSignal:
           type: integer
           minimum: 1
           description: How far the price is under similar listings, in percent, rounded down.
+        accounts:
+          type: integer
+          minimum: 2
+          description: How many other accounts sent the same account number, phone number or link.
     text:
       type: string
       description: Written by the server in the request's language, as "Tài khoản mới tạo 2 ngày" or "Account only 2 days old". Kept for older clients; a client writes its own from code and params.

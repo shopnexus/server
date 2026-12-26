@@ -272,7 +272,7 @@ type AssistConfig struct {
 type TrustConfig struct {
 	CallTimeout time.Duration // TRUST_CALL_TIMEOUT: one call to the model
 	// ScamChecks is TRUST_SCAM_CHECKS, on or off. Off sends no message to
-	// the classifier, for a load test or when the model must stop.
+	// the classifier and leaves the rules on, for a load test or when the model must stop.
 	ScamChecks bool
 }
 

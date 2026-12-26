@@ -12,9 +12,9 @@ import (
 	"github.com/shopnexus/server/internal/platform/locale"
 )
 
-// Code names one sign of a scam. A classifier reads the message codes from
-// the messages; a fact code is computed from data and joins a warning only
-// beside a message code.
+// Code names one sign of a scam. The classifier and Rules read the message
+// codes from the messages; the other codes are computed from data. Only a
+// strong code raises a warning: the others are ordinary on their own.
 type Code string
 
 const (
@@ -25,6 +25,9 @@ const (
 	CodeImpersonation Code = "impersonation"
 	CodeFakeProof     Code = "fake_payment_proof"
 	CodePressure      Code = "pressure"
+	CodeBank          Code = "bank_details"
+	CodeReported      Code = "reported_contact"
+	CodeShared        Code = "shared_contact"
 	CodeNewAccount    Code = "new_account"
 	CodePriceBelow    Code = "price_far_below"
 )
@@ -37,6 +40,18 @@ var MessageCodes = []Code{
 
 // FromMessages reports whether c is one of MessageCodes.
 func (c Code) FromMessages() bool { return slices.Contains(MessageCodes, c) }
+
+// strongCodes are what a deal paid on delivery never needs. The rest,
+// such as a rush or a new account, says something only beside one of them.
+var strongCodes = []Code{
+	CodeReported, CodePrepayment, CodeBank, CodeLink, CodeSensitive, CodeImpersonation, CodeFakeProof,
+}
+
+// Strong reports whether c raises a warning by itself.
+func (c Code) Strong() bool { return slices.Contains(strongCodes, c) }
+
+// raisedOrder is the order in which codes found together join a warning.
+var raisedOrder = append(slices.Clone(strongCodes), CodeOffApp, CodePressure)
 
 const (
 	// WindowSize is how many of the newest messages with text a check reads.
@@ -87,6 +102,15 @@ func PriceBelowSignal(price, median int64, size int) (Signal, bool) {
 	return Signal{Code: CodePriceBelow, Params: map[string]int{"percent": percent}}, true
 }
 
+// SharedSignal is shared_contact for a contact that others other accounts
+// sent too, when they are at least SharedMin.
+func SharedSignal(others int) (Signal, bool) {
+	if others < SharedMin {
+		return Signal{}, false
+	}
+	return Signal{Code: CodeShared, Params: map[string]int{"accounts": others}}, true
+}
+
 // Text is the signal's text in t, with its params; empty for an unknown
 // code.
 func (s Signal) Text(t locale.Tag) string {
@@ -105,6 +129,12 @@ func (s Signal) Text(t locale.Tag) string {
 		return say(t, "signal.fake_payment_proof")
 	case CodePressure:
 		return say(t, "signal.pressure")
+	case CodeBank:
+		return say(t, "signal.bank_details")
+	case CodeReported:
+		return say(t, "signal.reported_contact")
+	case CodeShared:
+		return say(t, "signal.shared_contact", s.Params["accounts"])
 	case CodeNewAccount:
 		if days := s.Params["days"]; days != 1 {
 			return say(t, "signal.new_account.other", days)
@@ -202,6 +232,26 @@ func Redact(text string) string {
 	})
 	var b strings.Builder
 	last := 0
+	for _, n := range numbersIn(text) {
+		if n.kind == numberAmount {
+			continue
+		}
+		placeholder := "<BANK_NUMBER>"
+		if n.kind == numberPhone {
+			placeholder = "<PHONE>"
+		}
+		b.WriteString(text[last:n.start])
+		b.WriteString(placeholder)
+		last = n.end
+	}
+	b.WriteString(text[last:])
+	return b.String()
+}
+
+// numbersIn finds the runs of digits of text that Redact tells apart, and
+// leaves out the shorter ones.
+func numbersIn(text string) []number {
+	var out []number
 	for _, loc := range runPattern.FindAllStringIndex(text, -1) {
 		run := text[loc[0]:loc[1]]
 		digits := strings.Map(func(r rune) rune {
@@ -210,32 +260,30 @@ func Redact(text string) string {
 			}
 			return -1
 		}, run)
-		n := len(digits)
+		n := number{start: loc[0], end: loc[1], digits: digits}
+		size := len(digits)
 		after := text[loc[1]:]
 		if u := unitPattern.FindStringSubmatch(after); u != nil {
 			next, _ := utf8.DecodeRuneInString(after[len(u[0]):])
 			wordGoesOn := unicode.IsLetter(next) || unicode.IsDigit(next)
-			if !wordGoesOn && n <= amountDigits[strings.ToLower(u[1])] {
+			if !wordGoesOn && size <= amountDigits[strings.ToLower(u[1])] {
+				out = append(out, n)
 				continue
 			}
 		}
-		var placeholder string
 		switch {
-		case strings.HasPrefix(run, "+") && n >= 9,
-			strings.HasPrefix(digits, "0") && (n == 10 || n == 11),
-			strings.HasPrefix(digits, "84") && n == 11:
-			placeholder = "<PHONE>"
-		case n >= 8 && n <= 19:
-			placeholder = "<BANK_NUMBER>"
+		case strings.HasPrefix(run, "+") && size >= 9,
+			strings.HasPrefix(digits, "0") && (size == 10 || size == 11),
+			strings.HasPrefix(digits, "84") && size == 11:
+			n.kind = numberPhone
+		case size >= 8 && size <= 19:
+			n.kind = numberLong
 		default:
 			continue
 		}
-		b.WriteString(text[last:loc[0]])
-		b.WriteString(placeholder)
-		last = loc[1]
+		out = append(out, n)
 	}
-	b.WriteString(text[last:])
-	return b.String()
+	return out
 }
 
 // Warning is what one member of a conversation is told about the other
@@ -287,30 +335,29 @@ func (w *Warning) has(c Code) bool {
 	return slices.ContainsFunc(w.s.Signals, func(s Signal) bool { return s.Code == c })
 }
 
-// Raise adds the message codes of messages the warning lacks, in the order
-// of MessageCodes, then the fact signals of facts it lacks, each first seen
-// at the time at, and found at message, the suspect's newest message in the
-// check's window (nil when it has none there), and reports whether the
-// warning changed. Without a message code in messages it adds nothing. A check
-// reads its clock before it calls the model, so a dismissal can land after
-// at; the codes are then first seen a microsecond after the dismissal,
-// since the member dismissed without them.
-func (w *Warning) Raise(messages []Code, facts []Signal, at time.Time, message *uuid.UUID) bool {
-	if !slices.ContainsFunc(messages, Code.FromMessages) {
+// Raise adds the codes the warning lacks, strong ones first, then the
+// signals of facts it lacks, each first seen at the time at and found at message,
+// the suspect's message they were read under (nil when unknown), and
+// reports whether the warning changed. Without a strong code, held or in
+// codes, it adds nothing. A check reads its clock before it calls the
+// model, so a dismissal can land after at; the codes are then first seen a
+// microsecond after the dismissal, since the member dismissed without them.
+func (w *Warning) Raise(codes []Code, facts []Signal, at time.Time, message *uuid.UUID) bool {
+	if !w.Raised() && !slices.ContainsFunc(codes, Code.Strong) {
 		return false
 	}
 	if w.s.DismissedAt != nil && !at.After(*w.s.DismissedAt) {
 		at = w.s.DismissedAt.Add(time.Microsecond)
 	}
 	changed := false
-	for _, c := range MessageCodes {
-		if slices.Contains(messages, c) && !w.has(c) {
+	for _, c := range raisedOrder {
+		if slices.Contains(codes, c) && !w.has(c) {
 			w.s.Signals = append(w.s.Signals, Signal{Code: c, FirstSeenAt: at, MessageID: message})
 			changed = true
 		}
 	}
 	for _, f := range facts {
-		if !f.Code.FromMessages() && !w.has(f.Code) {
+		if !slices.Contains(raisedOrder, f.Code) && !w.has(f.Code) {
 			f.FirstSeenAt, f.MessageID = at, message
 			w.s.Signals = append(w.s.Signals, f)
 			changed = true
@@ -319,14 +366,20 @@ func (w *Warning) Raise(messages []Code, facts []Signal, at time.Time, message *
 	return changed
 }
 
-// Dismissed holds after a dismissal that no message code has been found
+// Raised reports whether the warning holds a strong code. One saved before
+// 2026-12-26 may not, and is not shown.
+func (w *Warning) Raised() bool {
+	return slices.ContainsFunc(w.s.Signals, func(s Signal) bool { return s.Code.Strong() })
+}
+
+// Dismissed holds after a dismissal that no strong code has been found
 // since.
 func (w *Warning) Dismissed() bool {
 	if w.s.DismissedAt == nil {
 		return false
 	}
 	return !slices.ContainsFunc(w.s.Signals, func(s Signal) bool {
-		return s.Code.FromMessages() && s.FirstSeenAt.After(*w.s.DismissedAt)
+		return s.Code.Strong() && s.FirstSeenAt.After(*w.s.DismissedAt)
 	})
 }
 
