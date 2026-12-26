@@ -21,8 +21,8 @@ cost.
 
 | | Rules alone | Rules and this model | With the language model |
 | --- | --- | --- | --- |
-| Scam chats warned about, of 100 | 40 | 69 | 94 |
-| Ordinary chats warned about, per 1,000 | 27 | 45 | 37 |
+| Scam chats warned about, of 100 | 40 | 68 | 94 |
+| Ordinary chats warned about, per 1,000 | 27 | 43 | 37 |
 
 Lower floors find more: about 80 of 100 scams, for 60 to 65 warnings per
 1,000 ordinary chats. The ordinary chats were written to talk about deposits,

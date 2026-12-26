@@ -107,7 +107,7 @@ func TestRulesOrdinaryNumbers(t *testing.T) {
 		"mình không ck trước đâu": false, "còn hàng không": false, "": false,
 	} {
 		got := rules.Read(domain.Said{Text: "0071000123456 vcb nha", Other: other})
-		if (len(got.Codes) == 0) != wanted || len(got.Contacts) != 1 {
+		if got.Wanted != wanted || (len(got.Codes) == 0) != wanted || len(got.Contacts) != 1 {
 			t.Errorf("after %q: %+v", other, got)
 		}
 	}

@@ -73,7 +73,11 @@ func (t *Trust) CheckMessage(ctx context.Context, id uuid.UUID) error {
 	// The model reads text only, and the window ends on this message when it
 	// has some.
 	if strings.TrimSpace(m.Text) != "" {
-		codes = append(codes, t.d.Model.Codes(facts.Lines)...)
+		for _, c := range t.d.Model.Codes(facts.Lines) {
+			if c != domain.CodePrepayment || !read.Wanted {
+				codes = append(codes, c)
+			}
+		}
 	}
 
 	marks := make([]domain.Mark, len(read.Contacts))

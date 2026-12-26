@@ -144,6 +144,18 @@ func TestCheckMessage(t *testing.T) {
 		t.Fatalf("a deposit asked for: %v", got)
 	}
 
+	// An account number the other member asked for is no request to pay.
+	asked := pairOf(t, e)
+	say(asked, asked.AccountB, "gửi stk đi mình ck lại tiền xe cho", "")
+	say(asked, asked.AccountA, "0071000999777 vcb nha", "")
+	if got, _ := warned(asked, asked.AccountB); got != nil {
+		t.Fatalf("a number asked for: %v", got)
+	}
+	say(asked, asked.AccountA, "mà bạn chuyển cọc trước 200k mình mới giữ được", "")
+	if got, _ := warned(asked, asked.AccountB); !slices.Contains(got, "prepayment_request") {
+		t.Fatalf("a deposit after it: %v", got)
+	}
+
 	// Two more accounts send the same number, one as a QR code alone.
 	second, third := pairOf(t, e), pairOf(t, e)
 	say(second, second.AccountA, "", "media/qr.jpg")

@@ -66,6 +66,9 @@ type Mark struct {
 type Finding struct {
 	Codes    []Code
 	Contacts []Contact
+	// Wanted holds when the message gives an account number the other
+	// member asked for, so it asks for no money by itself.
+	Wanted bool
 }
 
 // Said is one message as the rules read it.
@@ -87,7 +90,7 @@ func (f *Finding) add(c Code) {
 // Without is f without the contacts drop holds for, and without a code that
 // only they showed.
 func (f *Finding) Without(drop func(Contact) bool) Finding {
-	out := Finding{Contacts: slices.DeleteFunc(slices.Clone(f.Contacts), drop)}
+	out := Finding{Wanted: f.Wanted, Contacts: slices.DeleteFunc(slices.Clone(f.Contacts), drop)}
 	for _, c := range f.Codes {
 		kind, shown := map[Code]MarkKind{CodeBank: MarkBank, CodeLink: MarkLink}[c]
 		if !shown || slices.ContainsFunc(out.Contacts, func(o Contact) bool { return o.Kind == kind }) {
@@ -148,7 +151,9 @@ func (r Rules) Read(m Said) Finding {
 			if told {
 				continue // someone else's number
 			}
-			if !wanted {
+			if wanted {
+				f.Wanted = true
+			} else {
 				f.add(CodeBank)
 			}
 			f.contact(MarkBank, n.digits)
