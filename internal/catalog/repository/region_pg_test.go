@@ -25,12 +25,15 @@ func TestRegions(t *testing.T) {
 	if err != nil || len(communes) < 100 || communes[0].ProvinceCode != "01" || communes[0].Lat == 0 {
 		t.Fatalf("%d communes of Hà Nội, %v", len(communes), err)
 	}
-	found, err := s.FindPlaces(ctx, []string{"Hà Nội", "hà nội", "Hà Nội", "Không có nơi này"})
+	found, err := s.FindPlaces(ctx, []string{"Hà Nội", "hà nội", "Hà Nội", "Không có nơi này", "Phú Thọ"})
 	if hn := found["Hà Nội"]; err != nil || len(hn) != 1 || hn[0].Lat < 20 || hn[0].Lat > 22 {
 		t.Errorf("Hà Nội: %v %v", found, err)
 	}
-	if len(found["hà nội"]) != 1 || len(found) != 2 {
+	if len(found["hà nội"]) != 1 || len(found) != 3 {
 		t.Errorf("by name as asked, case aside, an unknown place left out: %v", found)
+	}
+	if len(found["Phú Thọ"]) != 1 {
+		t.Errorf("the province, not its communes of that name: %v", found["Phú Thọ"])
 	}
 }
 

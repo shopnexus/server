@@ -44,6 +44,7 @@ import (
 	dealdomain "github.com/shopnexus/server/internal/deal/domain"
 	dealsvc "github.com/shopnexus/server/internal/deal/service"
 	"github.com/shopnexus/server/internal/discovery"
+	"github.com/shopnexus/server/internal/discovery/reader"
 	"github.com/shopnexus/server/internal/erasure"
 	"github.com/shopnexus/server/internal/feedback"
 	"github.com/shopnexus/server/internal/media"
@@ -510,12 +511,16 @@ func mountModules(router *httpx.Router, doc *openapi3.T, pool *pgxpool.Pool, in 
 		packages[i] = boostdomain.PackageOf(p.Days, p.Price)
 	}
 	boostm := boost.Mount(d, boost.Settings{Packages: packages, Moderator: consolem.Moderator}, paymentm.Service, catalogm.Service, accounts)
+	queries, readErr := reader.New()
+	if readErr != nil {
+		return nil, nil, nil, fmt.Errorf("query reader: %w", readErr)
+	}
 	discoverym := discovery.Mount(d, discovery.Settings{
-		Model:       bifrost.Chat{Caller: caller("server-search", 0), Effort: cfg.LLM.Effort},
+		Reader:      queries,
 		Text:        embedder("server-embed-search"),
 		Image:       photos,
 		TextVersion: cfg.Embed.TextVersion, ImageVersion: cfg.Embed.ImageVersion,
-		TextMin: cfg.Embed.TextMinSimilarity, PhotoMin: cfg.Embed.PhotoMinSimilarity, LookMin: cfg.Embed.LookMinSimilarity,
+		TextMin: cfg.Embed.TextMinSimilarity, PhotoMin: cfg.Embed.PhotoMinSimilarity,
 	}, catalogm.Service, mediam.Service, accounts)
 	assistm := assist.Mount(d, assist.Settings{
 		AI:      aiClient,

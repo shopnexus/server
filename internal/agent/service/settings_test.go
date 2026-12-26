@@ -28,7 +28,6 @@ import (
 var (
 	settingsNow = time.Date(2026, 11, 18, 9, 0, 0, 0, time.UTC)
 	scamCheck   = uuid.MustParse("0193e000-0000-7000-8000-00000000a102")
-	search      = uuid.MustParse("0193e000-0000-7000-8000-00000000a104")
 	embedText   = uuid.MustParse("0193e000-0000-7000-8000-00000000a105")
 	haiku       = domain.ModelRef{Provider: "upstream", Model: "claude-haiku-5-5"}
 	sonnet      = domain.ModelRef{Provider: "upstream", Model: "claude-sonnet-5-5"}
@@ -186,7 +185,7 @@ func TestReconcile(t *testing.T) {
 	}
 	teams := f.Teams()
 	for slug, budget := range map[string]float64{
-		"console-agent": 100, "scam-check": 30, "listing-read": 30, "search": 30, "embed-text": 30,
+		"console-agent": 100, "scam-check": 30, "listing-read": 30, "embed-text": 30,
 	} {
 		if tm, ok := teams[slug]; !ok || len(tm.Budgets) != 1 || tm.Budgets[0].MaxLimit != budget || !tm.CalendarAligned {
 			t.Errorf("team %s = %+v", slug, tm)
@@ -408,8 +407,8 @@ func TestModelsAndPrices(t *testing.T) {
 	if q := find(qwen); q.Price != nil || q.CatalogPrice == nil || q.CatalogPrice.Input != 1e-8 || !slices.Equal(q.Tags, []string{"Embedding"}) {
 		t.Errorf("a tagged model %+v", q)
 	}
-	if g := find(gemini); g.Price == nil || g.Price.Input != 7.5e-7 || g.CatalogPrice == nil || len(g.Agents) != 1 || g.Agents[0].ID != search {
-		t.Errorf("search's model %+v", g)
+	if g := find(gemini); g.Price == nil || g.Price.Input != 7.5e-7 || g.CatalogPrice == nil {
+		t.Errorf("a priced model %+v", g)
 	}
 	if h := find(haiku); h.CatalogPrice != nil || len(h.Agents) != 2 {
 		t.Errorf("haiku %+v", h)
@@ -519,7 +518,7 @@ func TestSpendAndUsage(t *testing.T) {
 	for i := range 60 {
 		f.Log(day.AddDate(0, 0, i).Add(13*time.Hour), "scam-check", 0.5, 1)
 	}
-	f.Log(day.Add(23*time.Hour+59*time.Minute), "search", 1, 2)
+	f.Log(day.Add(23*time.Hour+59*time.Minute), "listing-read", 1, 2)
 	f.Log(day.Add(time.Hour), "someone", 2, 1)
 	f.Log(settingsNow.Add(-time.Hour), "scam-check", 0.25, 7)
 	spend, err := s.Spend(ctx, admin, "2026-09-01", "2026-10-30")
@@ -527,7 +526,7 @@ func TestSpendAndUsage(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(spend.Days) != 60 || spend.LagS != 60 || spend.Days[0].Date != "2026-09-01" || spend.Days[0].TotalUSD != 3.5 ||
-		spend.Days[0].ByAgent["scam-check"] != 0.5 || spend.Days[0].ByAgent["search"] != 1 || len(spend.Days[0].ByAgent) != 2 ||
+		spend.Days[0].ByAgent["scam-check"] != 0.5 || spend.Days[0].ByAgent["listing-read"] != 1 || len(spend.Days[0].ByAgent) != 2 ||
 		spend.Days[59].ByAgent["scam-check"] != 0.5 || spend.Days[40].TotalUSD != 0.5 {
 		t.Errorf("spend %+v", spend.Days[:2])
 	}

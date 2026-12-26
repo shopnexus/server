@@ -86,21 +86,19 @@ search:
     x-uc: [UC-DSC-01, UC-DSC-02, UC-DSC-05, UC-DSC-06]
     summary: Search active listings; without q, browse them.
     description: |
-      Three ways to search, all under the person's filters and sorts. With q
-      from a signed-in caller a model reads the query; BM25 on its words, its
-      Vietnamese rewrite against listing text vectors and its English
-      description against listing photos are fused by weighted RRF. A guest's
-      q searches its raw words through BM25 alone, on the listing text with
-      diacritics folded away and one edit allowed in long words; a caller's
-      q past 200 model reads that UTC day adds their text vector. Neither
-      has chips. A guest's
+      Three ways to search, all under the person's filters and sorts. The
+      server reads q, signed in or not: its price, place, condition and likely
+      category move listings up or down, never out, and show as chips; typos,
+      missing diacritics and English item names are corrected. BM25 searches
+      the words, with diacritics folded away and one edit allowed in long
+      words. For a signed-in caller the corrected words' text vector joins
+      them by weighted RRF. A guest's
       address makes 2 searches with q a second, in bursts of 30; past them
       429. With photo, the photo against listing photos
       alone. With like, the listing's title, text vector and photos. Without
       any, the call browses, newest first by default, and category alone is the
       category page. sort=nearby is the "Gần bạn" feed, which Home's first page
-      comes from. A model that fails leaves the lists it feeds out; q then
-      searches its raw words, with no chips. A signed-in caller's first page
+      comes from. An embedding that fails leaves its list out. A signed-in caller's first page
       with q is kept in the search history, and a signed-in caller never sees
       the listings they hid nor those of an account on either side of their
       blocks. With watch, a watch of the caller's runs its query and filters.
@@ -169,7 +167,7 @@ search:
           enum: [relevance, newest, nearest, nearby, price_asc, price_desc]
       - name: "off"
         in: query
-        description: Chip IDs to leave out; the cached understanding is reused.
+        description: Chip IDs to leave out.
         style: form
         explode: true
         schema:
@@ -475,8 +473,8 @@ searchWatches:
     description: |
       One watch per query, folded as the search history folds it. A GPS
       point is turned into its nearest commune and not kept. A sweep every 30
-      minutes counts the new listings holding every word of the query or of a
-      phrase the model read from it, under the filters, and tells the caller
+      minutes counts the new listings holding every word of the query as typed or of
+      its corrected words, under the filters, and tells the caller
       while the watch is not muted.
     tags: [discovery]
     security:

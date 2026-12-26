@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 	"uuid"
@@ -17,6 +18,7 @@ import (
 	catalogdomain "github.com/shopnexus/server/internal/catalog/domain"
 	catalogsvc "github.com/shopnexus/server/internal/catalog/service"
 	"github.com/shopnexus/server/internal/discovery/domain"
+	"github.com/shopnexus/server/internal/discovery/reader"
 	"github.com/shopnexus/server/internal/discovery/repository"
 	"github.com/shopnexus/server/internal/discovery/service"
 	"github.com/shopnexus/server/internal/media/mediatest"
@@ -34,13 +36,15 @@ type env struct {
 	catalog     *catalogsvc.Catalog
 	media       *mediasvc.Media
 	discovery   *service.Discovery
-	model       *fakeModel
 	text, image *embedtest.Model
 	accounts    *accountsvc.Account
 	sweeps      *sweeps
-	// me is a signed-in viewer, whose queries the model reads.
+	// me is a signed-in viewer, whose queries are embedded.
 	me uuid.UUID
 }
+
+// newReader loads the reader once for every test.
+var newReader = sync.OnceValues(reader.New)
 
 // newEnv builds discovery on a database; each option changes its
 // dependencies, to put a faulty store in.
@@ -48,18 +52,21 @@ func newEnv(t *testing.T, opts ...func(*service.Deps)) env {
 	t.Helper()
 	db := pgtest.New(t)
 	in, p := restatetest.Ingress(t), restatetest.Prefix()
-	model := &fakeModel{answers: map[string]string{}}
+	queries, err := newReader()
+	if err != nil {
+		t.Fatal(err)
+	}
 	m := mediatest.Service(db, objectstoretest.New(t), in, p)
 	restatetest.Start(t, m.Durable()...)
 	acc, sw := accounttest.Service(db), &sweeps{}
 	c := catalogtest.Service(db, acc, m, in, p)
 	text, image := embedtest.New(catalogdomain.TextDims), embedtest.New(catalogdomain.PhotoDims)
 	deps := service.Deps{
-		Saves: repository.NewSaves(db), Views: repository.NewViews(db), Understandings: repository.NewUnderstandings(db), History: repository.NewHistory(db),
+		Saves: repository.NewSaves(db), Views: repository.NewViews(db), History: repository.NewHistory(db),
 		Hidden: repository.NewHidden(db), Accounts: acc,
 		Watches: repository.NewWatches(db), Sweeps: sw, ArrivalLag: 0, SweepBatch: domain.SweepBatch,
-		QueryVectors: repository.NewQueryVectors(db), PhotoVectors: repository.NewPhotoVectors(db), ModelUses: repository.NewModelUses(db),
-		Catalog: c, Media: m, LLM: model, Text: text, Image: image, TextVersion: "text-test", ImageVersion: "image-test",
+		QueryVectors: repository.NewQueryVectors(db), PhotoVectors: repository.NewPhotoVectors(db),
+		Catalog: c, Media: m, Reader: queries, Text: text, Image: image, TextVersion: "text-test", ImageVersion: "image-test",
 		TextMin: 0.5, PhotoMin: 0.5,
 		ModelTimeout: 200 * time.Millisecond, Log: slog.New(slog.DiscardHandler), Now: time.Now,
 	}
@@ -67,7 +74,7 @@ func newEnv(t *testing.T, opts ...func(*service.Deps)) env {
 		o(&deps)
 	}
 	d := service.New(deps)
-	return env{db: db, catalog: c, media: m, discovery: d, model: model, text: text, image: image, accounts: acc, sweeps: sw, me: accounttest.New(t, db)}
+	return env{db: db, catalog: c, media: m, discovery: d, text: text, image: image, accounts: acc, sweeps: sw, me: accounttest.New(t, db)}
 }
 
 // UC-DSC-03.

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 	"uuid"
@@ -12,7 +11,6 @@ import (
 	catalogdomain "github.com/shopnexus/server/internal/catalog/domain"
 	"github.com/shopnexus/server/internal/discovery/domain"
 	"github.com/shopnexus/server/internal/discovery/repository"
-	"github.com/shopnexus/server/internal/platform/locale"
 )
 
 // WatchInput is a search the person follows, as POST /v1/search/watches
@@ -74,7 +72,7 @@ type WatchFacts struct {
 }
 
 // Watch is UC-DSC-06, steps 1 and 2: it resolves the place to a commune, reads the
-// query's phrases through the model, schedules the sweep of a new ID and
+// query's phrases, schedules the sweep of a new ID and
 // stores the watch.
 func (d *Discovery) Watch(ctx context.Context, account uuid.UUID, in WatchInput) (WatchView, bool, error) {
 	q := strings.TrimSpace(in.Query)
@@ -104,20 +102,9 @@ func (d *Discovery) Watch(ctx context.Context, account uuid.UUID, in WatchInput)
 		return WatchView{}, false, domain.ErrPositionRequired
 	}
 	now := d.d.Now()
-	categories, err := d.d.Catalog.Categories(ctx, locale.Vietnamese)
-	if err != nil {
-		return WatchView{}, false, fmt.Errorf("read categories: %w", err)
-	}
-	u, _ := d.understand(ctx, account, q, categories, now)
-	names := make(map[string]string, len(categories))
-	for _, c := range categories {
-		names[c.Code] = c.DisplayName
-	}
 	var phrases []string
-	for _, p := range domain.Compile(u, q, domain.Vocabulary{Categories: names}, nil, now, nil).Phrases {
-		if p.Weight > 0 && !slices.Contains(phrases, p.Text) {
-			phrases = append(phrases, p.Text)
-		}
+	for _, p := range d.d.Reader.Read(q).Phrases() {
+		phrases = append(phrases, p.Text)
 	}
 	id := uuid.NewV7()
 	if err = d.d.Sweeps.Schedule(ctx, id); err != nil {

@@ -2,13 +2,11 @@ package service
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 	"uuid"
 
@@ -20,7 +18,6 @@ import (
 	"github.com/shopnexus/server/internal/platform/locale"
 	"github.com/shopnexus/server/internal/platform/page"
 	"github.com/shopnexus/server/internal/provider/embed"
-	"github.com/shopnexus/server/internal/provider/llm"
 )
 
 const (
@@ -70,24 +67,18 @@ type SearchView struct {
 	Items      []SearchItem  `json:"items"`
 	NextCursor string        `json:"next_cursor,omitempty"`
 	Chips      []domain.Chip `json:"chips,omitempty"`
-	// PreviewChips are a guest's first page's chips the model read for the
-	// query when someone signed in searched it; the search did not apply them.
-	PreviewChips []domain.Chip `json:"preview_chips,omitempty"`
 	// WatchID is the viewer's watch of the query, nil for none.
 	WatchID *uuid.UUID `json:"watch_id,omitempty"`
 }
 
 // Search is UC-DSC-01 (q and photo), UC-DSC-02 (browsing, filters and like),
-// UC-DSC-06, step 5 (a watch) and UC-DSC-05 (the nearby feed). It reads the query
-// through the model, from the cache when it read the same query within
-// domain.CacheTTL, and searches catalog with the person's filters and the
-// boosts the model's answer resolves to. With vectors it fuses BM25, the
-// query's text vector and its visual description by RRF; photo searches by a
-// photo of the viewer's alone, and like by a listing. SortNearby browses by
-// distance and age. A guest's q, and a q the model errs on or outlasts the
-// timeout for, searches its raw words without the lists the model feeds, and
-// the cursor keeps the next pages on them; a guest's q embeds nothing
-// either; raw words sink the device accessories q does not name. A
+// UC-DSC-06, step 5 (a watch) and UC-DSC-05 (the nearby feed). The reader
+// says what q asks for, for guests too, and that moves listings up or down
+// beside the person's own filters. A signed-in viewer's q also searches by
+// meaning: BM25, its text vector and the reading are fused by RRF, and
+// without the vector the words and the reading answer alone, as they do for
+// a guest. photo searches by a photo of the viewer's alone, and like by a
+// listing. SortNearby browses by distance and age. A
 // signed-in viewer's first page with q is kept in the history; a failed
 // write is logged and the search still answers. A search of one
 // seller's listings keeps no history and names no watch.
@@ -143,7 +134,7 @@ func (d *Discovery) Search(ctx context.Context, viewer *uuid.UUID, in SearchInpu
 			return SearchView{}, catalogdomain.ErrInvalidProvince
 		}
 	}
-	offset, limit, raw, err := window(in.Cursor, in.Limit)
+	offset, limit, err := window(in.Cursor, in.Limit)
 	if err != nil {
 		return SearchView{}, err
 	}
@@ -253,23 +244,6 @@ func (d *Discovery) Search(ctx context.Context, viewer *uuid.UUID, in SearchInpu
 		if catErr != nil {
 			return SearchView{}, fmt.Errorf("read categories: %w", catErr)
 		}
-		// A guest searches the raw words; the model reads signed-in people's
-		// queries. A page after one that searched the raw words searches them
-		// too, so an answer cached in between does not reorder the pages. A
-		// guest's first page shows, unapplied, the chips of a cached answer.
-		var u, preview domain.Understanding
-		understood, previewed := false, false
-		switch {
-		// 2.
-		case viewer != nil && !raw:
-			u, understood = d.understand(ctx, *viewer, words, categories, now)
-		// A4
-		case viewer == nil && in.Cursor == "" && !like:
-			preview, previewed = d.cached(ctx, words, now)
-		default:
-		}
-		// A1: no answer searches the raw words, on the next pages too.
-		raw = !understood
 		names = make(map[string]string, len(categories))
 		for _, c := range categories {
 			names[c.Code] = c.DisplayName
@@ -285,24 +259,27 @@ func (d *Discovery) Search(ctx context.Context, viewer *uuid.UUID, in SearchInpu
 				vocab.Labels[c.Code] = c.DisplayName
 			}
 		}
-		if placeNames := append(domain.PlaceNames(u), domain.PlaceNames(preview)...); len(placeNames) > 0 {
+		// 2, 5. The same words always read the same, so off turns chips off
+		// on every page alike.
+		read := d.d.Reader.Read(words).Without(in.Off)
+		if read.Place != "" {
 			var placeErr error
-			if vocab.Places, placeErr = d.d.Catalog.FindPlaces(ctx, placeNames); placeErr != nil {
-				d.d.Log.WarnContext(ctx, "resolve the places", "err", placeErr)
+			if vocab.Places, placeErr = d.d.Catalog.FindPlaces(ctx, []string{read.Place}); placeErr != nil {
+				d.d.Log.WarnContext(ctx, "resolve the place", "err", placeErr)
 			}
 		}
-		// 5. Off turns chips off on the same reading.
-		c := domain.Compile(u, words, vocab, origin, now, in.Off)
-		if previewed {
-			view.PreviewChips = domain.Compile(preview, words, vocab, origin, now, nil).Chips
+		// 3. A guest's search embeds nothing: a vector costs money, and
+		// guests search without a limit per person.
+		if !like && viewer != nil && d.d.Text != nil {
+			// A hung model costs the search this much, and its list is left out.
+			ectx, cancel := context.WithTimeout(ctx, d.d.ModelTimeout)
+			search.Vectors.Text = d.queryVector(ectx, d.d.Text, d.d.TextVersion, read.Text)
+			cancel()
 		}
-		// The raw words, a guest's or what the model did not read, are often
-		// typed without diacritics; the model's rewrite has them.
-		if !understood {
-			for i := range c.Phrases {
-				c.Phrases[i].Folded = true
-			}
+		if search.Vectors.Text != nil {
+			search.Weights = read.Fuse()
 		}
+		c := domain.Compile(read, vocab, origin, now, search.Vectors.Text != nil)
 		search.Phrases = append(search.Phrases, c.Phrases...)
 		search.Boosts = append(search.Boosts, c.Boosts...)
 		if far {
@@ -311,47 +288,12 @@ func (d *Discovery) Search(ctx context.Context, viewer *uuid.UUID, in SearchInpu
 		if radius > 0 {
 			search.Boosts = append(search.Boosts, domain.RadiusBoosts(c, *origin)...)
 		}
-		// Raw words have no model to demote accessories, whose titles name
-		// every device they fit; the rule depends on q and the filters alone,
-		// so every page orders alike.
-		if !understood && !like {
-			search.Boosts = append(search.Boosts, domain.AccessoryDemotes(words, filters)...)
-		}
 		view.Chips = c.Chips
 		if far {
 			chip := asked.Chip()
 			view.Chips = append(slices.DeleteFunc(view.Chips, func(o domain.Chip) bool { return o.ID == chip.ID }), chip)
 		}
-		// A guest's words search through BM25 alone: their vector, typed
-		// without diacritics, brought listings that share no word.
-		// 3.
-		if !like && viewer != nil {
-			// The text vector reads the rewrite, or the raw words when the
-			// model did not answer; the photo list needs the English
-			// description, which only the model gives.
-			text := words
-			if understood && strings.TrimSpace(u.Rewritten) != "" {
-				text = u.Rewritten
-			}
-			// Both embeds run at once under the model timeout, so a hung
-			// alias costs the search that much and its list is left out.
-			ectx, cancel := context.WithTimeout(ctx, d.d.ModelTimeout)
-			var wg sync.WaitGroup
-			if d.d.Text != nil {
-				wg.Go(func() { search.Vectors.Text = d.queryVector(ectx, d.d.Text, d.d.TextVersion, text) })
-			}
-			if d.d.Image != nil && understood && strings.TrimSpace(u.Visual) != "" {
-				// A text sits far from any photo; the look has its own floor.
-				search.Vectors.PhotoMin = d.d.LookMin
-				wg.Go(func() { search.Vectors.Photo = d.queryVector(ectx, d.d.Image, d.d.ImageVersion, u.Visual) })
-			}
-			wg.Wait()
-			cancel()
-			if search.Vectors.Text != nil || search.Vectors.Photo != nil {
-				search.Weights = domain.FuseQuery
-			}
-		}
-		d.d.Log.InfoContext(ctx, "search terms", "search_id", view.SearchID, "query", q, "asked", c.Asked, "ran", c.Ran, "lists", search.Weights)
+		d.d.Log.InfoContext(ctx, "search terms", "search_id", view.SearchID, "query", q, "read", read, "lists", search.Weights)
 	}
 
 	// 3. A2: an empty page keeps its chips.
@@ -359,7 +301,7 @@ func (d *Discovery) Search(ctx context.Context, viewer *uuid.UUID, in SearchInpu
 	if err != nil {
 		return SearchView{}, fmt.Errorf("search listings: %w", err)
 	}
-	cards, view.NextCursor = cut(cards, offset, limit, raw)
+	cards, view.NextCursor = cut(cards, offset, limit)
 	if view.Items, err = d.withSaved(ctx, viewer, cards); err != nil {
 		return SearchView{}, err
 	}
@@ -400,72 +342,6 @@ func (d *Discovery) Search(ctx context.Context, viewer *uuid.UUID, in SearchInpu
 		}
 	}
 	return view, nil
-}
-
-// understand is the model's reading of account's q, from the cache when the
-// same query was read within domain.CacheTTL, and whether the model
-// answered. A call counts against the account's domain.ModelCallsPerDay; past
-// it, or with the count unreadable, the model is not asked. The call runs
-// apart from ctx, so a caller gone still caches the answer, and the searches
-// of one query share it. A model that errs or outlasts the timeout gives the
-// zero reading. Search and Watch call it.
-func (d *Discovery) understand(
-	ctx context.Context, account uuid.UUID, q string, categories []catalogdomain.Category, now time.Time,
-) (domain.Understanding, bool) {
-	if u, found := d.cached(ctx, q, now); found {
-		return u, true
-	}
-	key := domain.QueryKey(q)
-	taken, err := d.d.ModelUses.Take(ctx, account, now, domain.ModelCallsPerDay)
-	if err != nil {
-		d.d.Log.WarnContext(ctx, "count the model call", "err", err)
-	}
-	if !taken {
-		d.d.Log.InfoContext(ctx, "searched without the model", "reason", "the day's model calls are used or uncounted")
-		return domain.Understanding{}, false
-	}
-	read := d.reads.DoChan(key, func() (any, error) {
-		mctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), d.d.ModelTimeout)
-		defer cancel()
-		var answer domain.Understanding
-		err := d.d.LLM.Complete(mctx, llm.Request{
-			System: domain.SystemPrompt(categories, now), User: q, SchemaName: "search_understanding", Schema: domain.Schema(),
-		}, &answer)
-		if err != nil {
-			d.modelFailed(mctx, "the model did not read the query", err)
-			return nil, fmt.Errorf("read the query: %w", err)
-		}
-		b, err := json.Marshal(answer)
-		if err == nil {
-			err = d.d.Understandings.Put(mctx, key, domain.PromptVersion, b, now, now.Add(-domain.CacheTTL))
-		}
-		if err != nil {
-			d.d.Log.WarnContext(mctx, "cache the understanding", "err", err)
-		}
-		return answer, nil
-	})
-	select {
-	case r := <-read:
-		if r.Err != nil {
-			return domain.Understanding{}, false
-		}
-		answer, ok := r.Val.(domain.Understanding)
-		return answer, ok
-	case <-ctx.Done():
-		return domain.Understanding{}, false
-	}
-}
-
-// cached is the model's answer for q stored within domain.CacheTTL, and
-// whether there is one. Search and understand call it.
-func (d *Discovery) cached(ctx context.Context, q string, now time.Time) (domain.Understanding, bool) {
-	var u domain.Understanding
-	answer, found, err := d.d.Understandings.Get(ctx, domain.QueryKey(q), domain.PromptVersion, now.Add(-domain.CacheTTL))
-	if err != nil {
-		d.d.Log.WarnContext(ctx, "read the cached understanding", "err", err)
-		return u, false
-	}
-	return u, found && json.Unmarshal(answer, &u) == nil
 }
 
 // category sets f's root or subcategory from a code: a subcategory has a
@@ -509,7 +385,7 @@ const budgetWarnEvery = time.Minute
 // modelFailed logs a model call that failed; a spent budget (402) once per
 // budgetWarnEvery, since every search meets it until it resets.
 func (d *Discovery) modelFailed(ctx context.Context, msg string, err error, args ...any) {
-	if errors.Is(err, llm.ErrBudgetSpent) || errors.Is(err, embed.ErrBudgetSpent) {
+	if errors.Is(err, embed.ErrBudgetSpent) {
 		now := d.d.Now().Unix()
 		last := d.budgetWarned.Load()
 		if now-last < int64(budgetWarnEvery/time.Second) || !d.budgetWarned.CompareAndSwap(last, now) {
@@ -544,42 +420,32 @@ func (d *Discovery) SweepVectors(ctx context.Context) (int64, error) {
 	return n, nil
 }
 
-// rawMark ends a cursor whose search ran on the raw words.
-const rawMark = "r"
-
-// window reads a cursor, the offset of the next page and whether the pages
-// before searched the raw words, and clips the limit so a search stops at
-// catalogdomain.MaxResults.
-func window(cursor string, limit int) (offset, size int, raw bool, err error) {
+// window reads a cursor, the offset of the next page, and clips the limit so
+// a search stops at catalogdomain.MaxResults.
+func window(cursor string, limit int) (offset, size int, err error) {
 	if cursor != "" {
-		cursor, raw = strings.CutSuffix(cursor, rawMark)
 		offset, err = strconv.Atoi(cursor)
 		if err != nil || offset < 0 || offset >= catalogdomain.MaxResults {
-			return 0, 0, false, domain.ErrInvalidCursor
+			return 0, 0, domain.ErrInvalidCursor
 		}
 	}
 	size = limit
 	if size <= 0 {
 		size = page.DefaultLimit
 	}
-	return offset, min(size, catalogdomain.MaxResults-offset), raw, nil
+	return offset, min(size, catalogdomain.MaxResults-offset), nil
 }
 
 // cut drops the extra card a page read to learn whether another follows,
-// and gives the next page's cursor, marked when the page searched the raw
-// words.
-func cut(cards []catalogsvc.SearchCard, offset, limit int, raw bool) (kept []catalogsvc.SearchCard, next string) {
+// and gives the next page's cursor.
+func cut(cards []catalogsvc.SearchCard, offset, limit int) (kept []catalogsvc.SearchCard, next string) {
 	if len(cards) <= limit {
 		return cards, ""
 	}
 	if offset+limit >= catalogdomain.MaxResults {
 		return cards[:limit], ""
 	}
-	next = strconv.Itoa(offset + limit)
-	if raw {
-		next += rawMark
-	}
-	return cards[:limit], next
+	return cards[:limit], strconv.Itoa(offset + limit)
 }
 
 // withSaved marks the cards the viewer saved, in one read.

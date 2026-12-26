@@ -195,8 +195,8 @@ type Regions interface {
 	// FindPlaces returns, for each of names, the points of the provinces
 	// and communes whose display name, with or without its type ("Thành
 	// phố", "Tỉnh", "Phường", "Xã", "Đặc khu"), is that name, ignoring case.
-	// A province's point is the mean of its communes'. A name that matches
-	// nothing is left out.
+	// A province's point is the mean of its communes', and its name leaves out
+	// the communes named after it. A name that matches nothing is left out.
 	FindPlaces(ctx context.Context, names []string) (map[string][]domain.Point, error)
 	// Nearest returns the commune whose point is closest to p.
 	Nearest(ctx context.Context, p domain.Point) (Place, error)

@@ -1,11 +1,9 @@
 // Package repository stores module discovery's saved listings and the
-// caches of what the model understood of a query and of the vectors a
-// search embedded, in Postgres. Each method is its own transaction.
+// cache of the vectors a search embedded, in Postgres. Each method is its own transaction.
 package repository
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"time"
 	"uuid"
@@ -81,17 +79,6 @@ type Views interface {
 	Recent(ctx context.Context, viewer uuid.UUID, from time.Time, limit int) ([]domain.ViewMark, error)
 }
 
-// ModelUses counts the search model's calls for each signed-in person on a
-// UTC day.
-type ModelUses interface {
-	// Take counts one call of account's on now's UTC day and reports true,
-	// or reports false when the account made limit calls that day or is
-	// deleted.
-	Take(ctx context.Context, account uuid.UUID, now time.Time, limit int) (bool, error)
-	// Clear deletes the account's count.
-	Clear(ctx context.Context, account uuid.UUID) error
-}
-
 // Hidden keeps the listings a person hid from their searches.
 type Hidden interface {
 	// Hide hides listing from account's searches as the newest hide, again
@@ -142,16 +129,6 @@ type Save struct {
 	Account    uuid.UUID
 }
 
-// Understandings caches the model's answers by normalized query and prompt
-// version. It records no account.
-type Understandings interface {
-	// Get returns the answer stored for key and version at or after since.
-	Get(ctx context.Context, key string, version int, since time.Time) (json.RawMessage, bool, error)
-	// Put stores answer for key and version at at, replacing any, and
-	// deletes the answers stored before expired, in one transaction.
-	Put(ctx context.Context, key string, version int, answer json.RawMessage, at, expired time.Time) error
-}
-
 // QueryVectors caches the vectors of texts a search embedded, by the
 // model's version and the normalized text. It records no account.
 type QueryVectors interface {
@@ -172,8 +149,8 @@ type PhotoVectors interface {
 	Put(ctx context.Context, upload uuid.UUID, model string, v []float32, expires, now time.Time) error
 }
 
-// Watch is a person's followed search: the query, the phrases the model
-// read from it, the filters and a commune. Zero values are no filter.
+// Watch is a person's followed search: the query, the phrases read
+// from it, the filters and a commune. Zero values are no filter.
 type Watch struct {
 	ID          uuid.UUID
 	Account     uuid.UUID

@@ -73,8 +73,5 @@ func (d *Discovery) AccountDeleted(ctx context.Context, account uuid.UUID) error
 	if err := d.d.Views.Clear(ctx, account); err != nil {
 		return fmt.Errorf("clear views: %w", err)
 	}
-	if err := d.d.ModelUses.Clear(ctx, account); err != nil {
-		return fmt.Errorf("clear model uses: %w", err)
-	}
 	return nil
 }

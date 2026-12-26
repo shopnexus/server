@@ -18,8 +18,4 @@ func TestSearchIndex(t *testing.T) {
 JOIN pg_am am ON am.oid = c.relam WHERE c.relname = 'listings_bm25'`).Scan(&am); err != nil || (am != "paradedb" && am != "bm25") {
 		t.Fatalf("index: %q %v", am, err)
 	}
-	var n int
-	if err := db.QueryRow(ctx, `SELECT count(*) FROM discovery.search_understandings`).Scan(&n); err != nil {
-		t.Fatal(err)
-	}
 }

@@ -88,7 +88,6 @@ func required() map[string]string {
 		"GATEWAY_URL":                  "http://bifrost.example.test:8080",
 		"GATEWAY_ADMIN_USERNAME":       "admin",
 		"GATEWAY_ADMIN_PASSWORD":       "admin-pass",
-		"LLM_REASONING_EFFORT":         "minimal",
 		"EMBED_TEXT_MODEL":             "embed-text",
 		"EMBED_TEXT_VERSION":           "bge-m3@5617a9f6",
 		"EMBED_IMAGE_VERSION":          "siglip2-so400m-patch16-384-fp32@29f74e67",
@@ -96,7 +95,6 @@ func required() map[string]string {
 		"EMBED_SLOTS":                  "2",
 		"EMBED_TEXT_MIN_SIMILARITY":    "0.45",
 		"EMBED_PHOTO_MIN_SIMILARITY":   "0.6",
-		"EMBED_LOOK_MIN_SIMILARITY":    "0.08",
 		"AI_STT_MODELS":                "gipformer-1.5=/models/gipformer-1.5",
 		"AI_VAD_MODEL":                 "/models/silero_vad.onnx",
 		"AI_NUM_THREADS":               "4",
@@ -207,12 +205,11 @@ func TestLoadAllSet(t *testing.T) {
 			UploadOrigins: []string{"https://example.test"},
 		},
 		Gateway: GatewayConfig{URL: "http://bifrost.example.test:8080", AdminUsername: "admin", AdminPassword: "admin-pass"},
-		LLM:     LLMConfig{Effort: "minimal"},
 		Embed: EmbedConfig{
 			TextModel:   "embed-text",
 			TextVersion: "bge-m3@5617a9f6", ImageVersion: "siglip2-so400m-patch16-384-fp32@29f74e67",
 			Timeout: 10 * time.Second, Slots: 2,
-			TextMinSimilarity: 0.45, PhotoMinSimilarity: 0.6, LookMinSimilarity: 0.08,
+			TextMinSimilarity: 0.45, PhotoMinSimilarity: 0.6,
 		},
 		AI: AIConfig{
 			STTModel: "gipformer-1.5", STTDir: "/models/gipformer-1.5", VADModel: "/models/silero_vad.onnx",
@@ -576,7 +573,7 @@ func TestLoadEmbedKindsOff(t *testing.T) {
 	env := required()
 	for _, k := range []string{
 		"EMBED_TEXT_MODEL", "EMBED_TEXT_VERSION", "EMBED_TEXT_MIN_SIMILARITY",
-		"AI_EMBED_MODELS", "EMBED_IMAGE_VERSION", "EMBED_PHOTO_MIN_SIMILARITY", "EMBED_LOOK_MIN_SIMILARITY",
+		"AI_EMBED_MODELS", "EMBED_IMAGE_VERSION", "EMBED_PHOTO_MIN_SIMILARITY",
 	} {
 		env[k] = ""
 	}

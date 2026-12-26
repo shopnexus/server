@@ -127,7 +127,9 @@ GROUP BY a.place_name, p.code
 UNION ALL
 SELECT c.lat, c.lng, a.place_name FROM asked a
 JOIN region.communes c ON lower(c.display_name) = lower(a.place_name)
-   OR lower(regexp_replace(c.display_name, '^(Phường|Xã|Đặc khu) ', '')) = lower(a.place_name)`,
+   OR lower(regexp_replace(c.display_name, '^(Phường|Xã|Đặc khu) ', '')) = lower(a.place_name)
+WHERE NOT EXISTS (SELECT FROM region.provinces p
+    WHERE lower(regexp_replace(p.display_name, '^(Thành phố|Tỉnh) ', '')) = lower(a.place_name))`,
 		pgx.StrictNamedArgs{"names": names})
 	if err != nil {
 		return nil, fmt.Errorf("find places: %w", err)

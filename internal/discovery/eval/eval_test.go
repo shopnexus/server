@@ -25,6 +25,7 @@ import (
 	catalogsvc "github.com/shopnexus/server/internal/catalog/service"
 	discoverydomain "github.com/shopnexus/server/internal/discovery/domain"
 	"github.com/shopnexus/server/internal/discovery/eval"
+	"github.com/shopnexus/server/internal/discovery/reader"
 	"github.com/shopnexus/server/internal/discovery/repository"
 	"github.com/shopnexus/server/internal/discovery/service"
 	"github.com/shopnexus/server/internal/media/mediatest"
@@ -92,16 +93,20 @@ func TestSearchEval(t *testing.T) { //nolint:paralleltest // one run, against sh
 		d.TextVersion, d.ImageVersion, d.EmbedSlots, d.Log = cfg.Embed.TextVersion, cfg.Embed.ImageVersion, cfg.Embed.Slots, log
 	})
 	restatetest.Start(t, slices.Concat(m.Durable(), c.Durable(), aim.Services)...)
+	queryReader, err := reader.New()
+	if err != nil {
+		t.Fatal(err)
+	}
 	d := service.New(service.Deps{
-		Saves: repository.NewSaves(db), Understandings: repository.NewUnderstandings(db),
+		Saves:   repository.NewSaves(db),
 		History: repository.NewHistory(db), Hidden: repository.NewHidden(db), Watches: repository.NewWatches(db), Accounts: accounttest.Service(db),
-		QueryVectors: repository.NewQueryVectors(db), PhotoVectors: repository.NewPhotoVectors(db), ModelUses: repository.NewModelUses(db),
+		QueryVectors: repository.NewQueryVectors(db), PhotoVectors: repository.NewPhotoVectors(db),
 		Catalog: c, Media: m,
-		LLM:         bifrost.Chat{Caller: caller("server-search", 0), Effort: cfg.LLM.Effort},
+		Reader:      queryReader,
 		Text:        text("server-embed-search"),
 		Image:       photos,
 		TextVersion: cfg.Embed.TextVersion, ImageVersion: cfg.Embed.ImageVersion,
-		TextMin: cfg.Embed.TextMinSimilarity, PhotoMin: cfg.Embed.PhotoMinSimilarity, LookMin: cfg.Embed.LookMinSimilarity,
+		TextMin: cfg.Embed.TextMinSimilarity, PhotoMin: cfg.Embed.PhotoMinSimilarity,
 		ModelTimeout: discoverydomain.ModelTimeout, Log: log, Now: time.Now,
 	})
 
@@ -143,7 +148,7 @@ func TestSearchEval(t *testing.T) { //nolint:paralleltest // one run, against sh
 		var who *uuid.UUID
 		switch q.Kind {
 		case "q":
-			// The model reads a signed-in viewer's query only.
+			// Only a signed-in viewer's query searches by meaning.
 			input.Query, who = q.Q, &viewer
 		case "photo":
 			input.Photo, who = mediatest.Upload(t, m, viewer, "image/jpeg", read(t, q.Photo)), &viewer

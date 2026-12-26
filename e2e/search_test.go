@@ -32,9 +32,6 @@ type searchView struct {
 		ID    string `json:"id"`
 		Label string `json:"label"`
 	} `json:"chips"`
-	PreviewChips []struct {
-		Label string `json:"label"`
-	} `json:"preview_chips"`
 }
 
 // band is a price range of the test's own, so its search sees only its
@@ -67,17 +64,16 @@ func TestSearch(t *testing.T) {
 	const q = "xe dap di lam duoi 3tr"
 	query := url.Values{"q": {q}, "near_commune": {"00004"}, "price_min": {strconv.FormatInt(lo, 10)}, "price_max": {strconv.FormatInt(hi, 10)}}
 
-	// A guest's query skips the model.
-	calls := model.asked()
-	if _, v := search(t, query); len(v.Items) != 2 || len(v.Chips) != 0 || model.asked() != calls {
-		t.Fatalf("guest: %d calls, %+v", model.asked()-calls, v)
+	// A guest's query is read as anyone's.
+	if _, v := search(t, query); len(v.Items) != 2 || v.Items[0].ID != bike.ID || len(v.Chips) != 2 {
+		t.Fatalf("guest: %+v", v)
 	}
 	buyer, _ := newAccount(t)
 	me := bearer(buyer.AccessToken)
 	res, v := search(t, query, me)
 	if res.Status != http.StatusOK || len(v.Items) != 2 || v.Items[0].ID != bike.ID || v.Items[1].ID != lamp.ID ||
-		len(v.Chips) == 0 {
-		t.Fatalf("read by the model: %d %s", res.Status, res.Body)
+		len(v.Chips) != 2 {
+		t.Fatalf("signed in: %d %s", res.Status, res.Body)
 	}
 	for _, it := range v.Items {
 		if it.DistanceKm == nil || *it.DistanceKm < 0 || it.SellerID != seller.Account.ID {
@@ -90,30 +86,21 @@ func TestSearch(t *testing.T) {
 	if strings.Contains(string(res.Body), `"lat"`) || strings.Contains(string(res.Body), `"lng"`) {
 		t.Fatalf("a point leaked: %s", res.Body)
 	}
-	// Now that the answer is cached, a guest's first page previews its chips unapplied.
-	if _, g := search(t, query); len(g.Chips) != 0 || len(g.PreviewChips) == 0 {
-		t.Fatalf("guest preview: %+v", g)
-	}
-	calls = model.asked()
-	if _, v = search(t, query, me); model.asked() != calls || len(v.Chips) == 0 {
-		t.Fatalf("the same query called the model again: %d → %d", calls, model.asked())
-	}
-	// The chips follow the request's language; the phrase stays as the
-	// model wrote it.
+	// The chips follow the request's language.
 	res, v = search(t, query, me, [2]string{"Accept-Language", "en"})
 	labels := make([]string, 0, len(v.Chips))
 	for _, c := range v.Chips {
 		labels = append(labels, c.Label)
 	}
-	if model.asked() != calls || !slices.Equal(labels, []string{"xe đạp đi làm", "Bicycles", "Under 3M ₫"}) ||
+	if !slices.Equal(labels, []string{"Bicycles", "Under 3M ₫"}) ||
 		res.Header.Get("Vary") != "Accept-Language" {
 		t.Fatalf("English chips %q, Vary %q", labels, res.Header.Get("Vary"))
 	}
 	off := url.Values{}
 	maps.Copy(off, query)
 	off.Add("off", "category-0")
-	if _, v = search(t, off, me); model.asked() != calls || len(v.Items) != 2 {
-		t.Fatalf("off: %d %+v", model.asked(), v)
+	if _, v = search(t, off, me); len(v.Items) != 2 {
+		t.Fatalf("off: %+v", v)
 	}
 	for _, c := range v.Chips {
 		if c.ID == "category-0" {

@@ -88,7 +88,6 @@ type Config struct {
 	Console     ConsoleConfig
 	ObjectStore ObjectStoreConfig
 	Gateway     GatewayConfig
-	LLM         LLMConfig
 	Embed       EmbedConfig
 	Assist      AssistConfig
 	AI          AIConfig //exhaustruct:optional
@@ -207,13 +206,6 @@ type GatewayConfig struct {
 	AdminPassword string // GATEWAY_ADMIN_PASSWORD
 }
 
-// LLMConfig is how the search agent's model reads search queries; its
-// model is the agent's, through the gateway.
-type LLMConfig struct {
-	// LLM_REASONING_EFFORT: none, minimal, low, medium or high; empty is the model's default
-	Effort string
-}
-
 // EmbedConfig says how search uses both kinds of vector. Text goes to the
 // embed-text agent's model through the gateway; photos go to module ai
 // (AIConfig). Each kind can be off: an empty TextModel, or an empty
@@ -228,11 +220,9 @@ type EmbedConfig struct {
 	Timeout      time.Duration // EMBED_TIMEOUT: one embedding call
 	Slots        int           // EMBED_SLOTS: embeddings ListingEmbed runs at once in this process
 	// TextMinSimilarity and PhotoMinSimilarity are the cosine a listing needs
-	// to join a vector list. LookMinSimilarity is the photo list's floor when
-	// the query is the look the search model wrote, a text.
+	// to join a vector list.
 	TextMinSimilarity  float64 // EMBED_TEXT_MIN_SIMILARITY, in (0, 1)
 	PhotoMinSimilarity float64 // EMBED_PHOTO_MIN_SIMILARITY, in (0, 1)
-	LookMinSimilarity  float64 // EMBED_LOOK_MIN_SIMILARITY, in (0, 1)
 }
 
 // TextOn says whether text vectors are on; AIConfig.EmbedOn says it of
@@ -699,14 +689,12 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		Gateway: GatewayConfig{
 			URL: need("GATEWAY_URL"), AdminUsername: need("GATEWAY_ADMIN_USERNAME"), AdminPassword: need("GATEWAY_ADMIN_PASSWORD"),
 		},
-		LLM: LLMConfig{Effort: oneOf("LLM_REASONING_EFFORT", "", "none", "minimal", "low", "medium", "high")},
 		Embed: EmbedConfig{
 			TextModel:   textModel,
 			TextVersion: forKind(textModel, "EMBED_TEXT_VERSION"), ImageVersion: forKind(imageModel, "EMBED_IMAGE_VERSION"),
 			Timeout: duration("EMBED_TIMEOUT"), Slots: positive("EMBED_SLOTS"),
 			TextMinSimilarity:  fractionForKind(textModel, "EMBED_TEXT_MIN_SIMILARITY"),
 			PhotoMinSimilarity: fractionForKind(imageModel, "EMBED_PHOTO_MIN_SIMILARITY"),
-			LookMinSimilarity:  fractionForKind(imageModel, "EMBED_LOOK_MIN_SIMILARITY"),
 		},
 		Assist: AssistConfig{
 			LLMEffort:        oneOf("ASSIST_LLM_REASONING_EFFORT", "", "none", "minimal", "low", "medium", "high"),

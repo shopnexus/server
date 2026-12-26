@@ -2,11 +2,9 @@ package service_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 	"uuid"
@@ -22,48 +20,7 @@ import (
 	"github.com/shopnexus/server/internal/platform/authn"
 	"github.com/shopnexus/server/internal/provider/embed"
 	"github.com/shopnexus/server/internal/provider/embed/embedtest"
-	"github.com/shopnexus/server/internal/provider/llm"
 )
-
-// fakeModel answers from a map by the query, counts its calls, and errs,
-// stalls or answers after delay on request.
-type fakeModel struct {
-	mu      sync.Mutex
-	answers map[string]string
-	calls   int
-	fail    bool
-	stall   bool
-	delay   time.Duration
-}
-
-func (m *fakeModel) Complete(ctx context.Context, r llm.Request, out any) error {
-	m.mu.Lock()
-	m.calls++
-	answer, fail, stall, delay := m.answers[r.User], m.fail, m.stall, m.delay
-	m.mu.Unlock()
-	select {
-	case <-time.After(delay):
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-	if stall {
-		<-ctx.Done()
-		return ctx.Err()
-	}
-	if fail {
-		return errors.New("model down")
-	}
-	if answer == "" {
-		answer = `{"boosts":[],"demotes":[]}`
-	}
-	return json.Unmarshal([]byte(answer), out)
-}
-
-func (m *fakeModel) count() int {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.calls
-}
 
 var baDinh = catalogdomain.Point{Lat: 21.03, Lng: 105.82}
 
@@ -77,76 +34,51 @@ func (e env) put(t *testing.T, title, category string, p catalogdomain.Point) uu
 }
 
 // UC-DSC-01.
-func TestSearchUnderstands(t *testing.T) {
+func TestSearchReadsTheQuery(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	lamp := e.put(t, "Đèn xe đạp", "sports.other", baDinh)
 	bike := e.put(t, "Xe đạp Asama", "vehicles.bicycle", baDinh)
-	e.model.answers["xe dap"] = `{"boosts":[{"attr":"phrase","values":["xe đạp"]},` +
-		`{"attr":"category","values":["vehicles.bicycle"]}],"demotes":[]}`
-	v, err := e.discovery.Search(ctx, &e.me, service.SearchInput{Query: "xe dap"})
-	// The phrase and the category read "xe đạp" alike, so one chip stands for both.
-	if err != nil || len(v.Items) != 2 || v.Items[0].ID != bike || v.Items[1].ID != lamp ||
-		len(v.Chips) != 1 || v.Chips[0].ID != "phrase-0" {
-		t.Fatalf("%+v %v", v, err)
-	}
-	if _, err = e.discovery.Search(ctx, &e.me, service.SearchInput{Query: "  Xe  DAP "}); err != nil || e.model.count() != 1 {
-		t.Fatalf("the same query again calls the model: %d %v", e.model.count(), err)
-	}
-	v, err = e.discovery.Search(ctx, &e.me, service.SearchInput{Query: "xe dap", Off: []string{"phrase-0"}})
-	if err != nil || e.model.count() != 1 || len(v.Chips) != 0 {
-		t.Fatalf("off: %d %+v %v", e.model.count(), v.Chips, err)
-	}
-	e.model.answers["xe dap ha noi"] = `{"boosts":[{"attr":"place","values":[" Hà Nội ","Atlantis"]}],"demotes":[]}`
-	v, err = e.discovery.Search(ctx, &e.me, service.SearchInput{Query: "xe dap ha noi"})
-	if err != nil || len(v.Chips) != 1 || v.Chips[0].ID != "place-0" || v.Chips[0].Label != "Hà Nội" {
-		t.Fatalf("place: %+v %v", v.Chips, err)
+	// Signed in or not, the same words read the same.
+	for _, viewer := range []*uuid.UUID{nil, &e.me} {
+		v, err := e.discovery.Search(ctx, viewer, service.SearchInput{Query: "xe dap"})
+		if err != nil || len(v.Items) != 2 || v.Items[0].ID != bike || v.Items[1].ID != lamp ||
+			len(v.Chips) != 1 || v.Chips[0].ID != "category-0" || v.Chips[0].Label != "Xe đạp" {
+			t.Fatalf("%+v %v", v, err)
+		}
+		if v, err = e.discovery.Search(ctx, viewer, service.SearchInput{Query: "xe dap", Off: []string{"category-0"}}); err != nil || len(v.Chips) != 0 {
+			t.Fatalf("off: %+v %v", v.Chips, err)
+		}
+		if v, err = e.discovery.Search(ctx, viewer, service.SearchInput{Query: "xe dap ha noi", Off: []string{"category-0"}}); err != nil ||
+			len(v.Chips) != 1 || v.Chips[0].ID != "place-0" || v.Chips[0].Label != "Hà Nội" {
+			t.Fatalf("place: %+v %v", v.Chips, err)
+		}
 	}
 }
 
-// A guest's query skips the model and the embedding: the raw words search
-// through BM25, with no chips, and the cursor keeps the next pages on them.
+// A guest's query embeds nothing, and its pages follow one another.
 // UC-DSC-01 A4.
-func TestSearchGuestSkipsTheModel(t *testing.T) {
+func TestSearchGuestEmbedsNothing(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	e.put(t, "Xe đạp Asama", "vehicles.bicycle", baDinh)
 	e.put(t, "Xe đạp Giant", "vehicles.bicycle", baDinh)
-	e.model.answers["xe dap"] = `{"boosts":[{"attr":"category","values":["vehicles.bicycle"]}],"demotes":[]}`
-	e.text.Set("xe dap", embedtest.Axis(catalogdomain.TextDims, 0))
 	v, err := e.discovery.Search(ctx, nil, service.SearchInput{Query: "xe dap", Limit: 1})
-	if err != nil || len(v.Items) != 1 || len(v.Chips) != 0 || v.NextCursor != "1r" || e.model.count() != 0 || e.text.Calls() != 0 {
-		t.Fatalf("guest: %+v %d %d %v", v, e.model.count(), e.text.Calls(), err)
+	if err != nil || len(v.Items) != 1 || len(v.Chips) != 1 || v.NextCursor != "1" || e.text.Calls() != 0 {
+		t.Fatalf("page 1: %+v %d %v", v, e.text.Calls(), err)
 	}
-	if v, err = e.discovery.Search(ctx, &e.me, service.SearchInput{Query: "xe dap", Limit: 1}); err != nil || len(v.Chips) != 1 || e.model.count() != 1 {
-		t.Fatalf("signed in: %+v %d %v", v, e.model.count(), err)
-	}
-	if v, err = e.discovery.Search(ctx, nil, service.SearchInput{Query: "xe dap", Limit: 1}); err != nil || len(v.Chips) != 0 ||
-		len(v.PreviewChips) != 1 || v.PreviewChips[0].Label != "Xe đạp" || e.model.count() != 1 {
-		t.Fatalf("a guest gets the cached chips unapplied: %+v %v", v, err)
-	}
-	if v, err = e.discovery.Search(ctx, nil, service.SearchInput{Query: "xe dap", Limit: 1, Cursor: v.NextCursor}); err != nil || len(v.PreviewChips) != 0 {
-		t.Fatalf("only the first page previews: %+v %v", v, err)
-	}
-	if v, err = e.discovery.Search(ctx, nil, service.SearchInput{Query: "xe dap moi"}); err != nil || len(v.PreviewChips) != 0 {
-		t.Fatalf("a query nobody signed in searched: %+v %v", v, err)
-	}
-	// A guest's words match the titles with diacritics folded away; a query
-	// the model read matches them as written.
-	if v, err = e.discovery.Search(ctx, nil, service.SearchInput{Query: "dap"}); err != nil || len(v.Items) != 2 {
-		t.Fatalf("guest, folded: %+v %v", v, err)
-	}
-	if v, err = e.discovery.Search(ctx, &e.me, service.SearchInput{Query: "dap"}); err != nil || len(v.Items) != 0 {
-		t.Fatalf("signed in, as written: %+v %v", v, err)
+	first := v.Items[0].ID
+	if v, err = e.discovery.Search(ctx, nil, service.SearchInput{Query: "xe dap", Limit: 1, Cursor: v.NextCursor}); err != nil ||
+		len(v.Items) != 1 || v.Items[0].ID == first || v.NextCursor != "" {
+		t.Fatalf("page 2: %+v %v", v, err)
 	}
 }
 
-// A guest's raw words sink the accessories of a device unless they name
-// one, and every page keeps that order.
-// UC-DSC-01 A1.
-func TestSearchRawSinksAccessories(t *testing.T) {
+// A device's accessories sink unless the query names one, and every page
+// keeps that order.
+func TestSearchSinksAccessories(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
@@ -169,13 +101,13 @@ func TestSearchRawSinksAccessories(t *testing.T) {
 	}
 	// Without the demote the case's title wins.
 	bare, err := e.catalog.Search(ctx, catalogdomain.Search{
-		Phrases: []catalogdomain.Phrase{{Text: "iphone 12", Weight: domain.RawWeight, Folded: true}}, Sort: catalogdomain.SortRelevance, Limit: 10,
+		Phrases: []catalogdomain.Phrase{{Text: "iphone 12", Weight: 1, Folded: true}}, Sort: catalogdomain.SortRelevance, Limit: 10,
 	})
 	if err != nil || len(bare) != 2 || bare[0].ID != cover {
 		t.Fatalf("the case should outrank the phone on words alone: %+v %v", bare, err)
 	}
 	v, err := e.discovery.Search(ctx, nil, service.SearchInput{Query: "iphone 12", Limit: 1})
-	if err != nil || !slices.Equal(order(v), []uuid.UUID{phone}) || v.NextCursor != "1r" {
+	if err != nil || !slices.Equal(order(v), []uuid.UUID{phone}) || v.NextCursor != "1" {
 		t.Fatalf("page 1: %+v %v", v, err)
 	}
 	if v, err = e.discovery.Search(ctx, nil, service.SearchInput{Query: "iphone 12", Limit: 1, Cursor: v.NextCursor}); err != nil ||
@@ -188,109 +120,6 @@ func TestSearchRawSinksAccessories(t *testing.T) {
 	}
 	if v, err = e.discovery.Search(ctx, nil, service.SearchInput{Query: "chong soc"}); err != nil || !slices.Equal(order(v), []uuid.UUID{cover}) {
 		t.Fatalf("a query only the case matches: %+v %v", v, err)
-	}
-}
-
-// Past the day's model calls a signed-in search runs on the raw words; a
-// cached answer still serves.
-// UC-DSC-01 A1 · BR-DSC-03.
-func TestSearchStopsAtTheDaysModelCalls(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t)
-	ctx := context.Background()
-	e.put(t, "Xe đạp Asama", "vehicles.bicycle", baDinh)
-	e.model.answers["xe dap"] = `{"boosts":[{"attr":"category","values":["vehicles.bicycle"]}],"demotes":[]}`
-	if _, err := e.discovery.Search(ctx, &e.me, service.SearchInput{Query: "xe dap"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.db.Exec(ctx, `UPDATE discovery.search_model_uses SET calls = $1 WHERE account_id = $2`, domain.ModelCallsPerDay, e.me); err != nil {
-		t.Fatal(err)
-	}
-	v, err := e.discovery.Search(ctx, &e.me, service.SearchInput{Query: "xe dap cu"})
-	if err != nil || len(v.Chips) != 0 || e.model.count() != 1 {
-		t.Fatalf("past the cap: %+v %d %v", v, e.model.count(), err)
-	}
-	if v, err = e.discovery.Search(ctx, &e.me, service.SearchInput{Query: "xe dap"}); err != nil || len(v.Chips) != 1 {
-		t.Fatalf("a cached answer past the cap: %+v %v", v, err)
-	}
-}
-
-// UC-DSC-01 A1.
-func TestSearchWithoutTheModel(t *testing.T) {
-	t.Parallel()
-	for name, set := range map[string]func(*fakeModel){
-		"down":  func(m *fakeModel) { m.fail = true },
-		"stall": func(m *fakeModel) { m.stall = true },
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			e := newEnv(t)
-			set(e.model)
-			e.put(t, "Xe đạp Asama", "vehicles.bicycle", baDinh)
-			v, err := e.discovery.Search(context.Background(), &e.me, service.SearchInput{Query: "xe đạp"})
-			if err != nil || len(v.Items) != 1 || len(v.Chips) != 0 {
-				t.Fatalf("%+v %v", v, err)
-			}
-		})
-	}
-}
-
-// Searches of one query at once share one model call and all get its
-// answer.
-func TestSearchSharesTheModelCall(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t)
-	ctx := context.Background()
-	e.put(t, "Xe đạp Asama", "vehicles.bicycle", baDinh)
-	e.model.answers["xe dap"] = `{"boosts":[{"attr":"category","values":["vehicles.bicycle"]}],"demotes":[]}`
-	e.model.delay = 100 * time.Millisecond
-	var wg sync.WaitGroup
-	views := make([]service.SearchView, 3)
-	for i := range views {
-		wg.Go(func() {
-			v, err := e.discovery.Search(ctx, &e.me, service.SearchInput{Query: "xe dap"})
-			if err != nil {
-				t.Error(err)
-			}
-			views[i] = v
-		})
-	}
-	wg.Wait()
-	for _, v := range views {
-		if len(v.Chips) != 1 {
-			t.Fatalf("a search without the answer: %+v", v)
-		}
-	}
-	if e.model.count() != 1 {
-		t.Fatalf("three searches of one query called the model %d times", e.model.count())
-	}
-}
-
-// The pages of a search the model did not answer stay on the raw words
-// after the model comes back.
-// UC-DSC-01 A1.
-func TestSearchPinsTheRawWords(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t)
-	ctx := context.Background()
-	e.put(t, "Xe đạp Asama", "vehicles.bicycle", baDinh)
-	e.put(t, "Xe đạp Giant", "vehicles.bicycle", baDinh)
-	e.model.answers["xe dap"] = `{"boosts":[{"attr":"category","values":["vehicles.bicycle"]}],"demotes":[]}`
-	e.model.fail = true
-	v, err := e.discovery.Search(ctx, &e.me, service.SearchInput{Query: "xe dap", Limit: 1})
-	if err != nil || len(v.Chips) != 0 || v.NextCursor != "1r" {
-		t.Fatalf("page 1 without the model: %+v %v", v, err)
-	}
-	e.model.mu.Lock()
-	e.model.fail = false
-	e.model.mu.Unlock()
-	calls := e.model.count()
-	page, err := e.discovery.Search(ctx, &e.me, service.SearchInput{Query: "xe dap", Limit: 1, Cursor: v.NextCursor})
-	if err != nil || len(page.Items) != 1 || len(page.Chips) != 0 || e.model.count() != calls {
-		t.Fatalf("page 2 asked the model: %+v %d %v", page, e.model.count(), err)
-	}
-	if v, err = e.discovery.Search(ctx, &e.me, service.SearchInput{Query: "xe dap", Limit: 1}); err != nil || len(v.Chips) != 1 || v.NextCursor != "1" {
-		t.Fatalf("a new search: %+v %v", v, err)
 	}
 }
 
@@ -488,11 +317,11 @@ func TestSearchDistanceInWords(t *testing.T) {
 	near := catalogdomain.Near{Lat: baDinh.Lat, Lng: baDinh.Lng}
 	for _, viewer := range []*uuid.UUID{nil, &me} {
 		v, err := e.discovery.Search(context.Background(), viewer, service.SearchInput{Query: "máy tính dưới 2km", Near: near})
-		if err != nil || len(v.Items) != 1 || v.Items[0].ID != closeBy || len(v.Chips) != 1 || v.Chips[0].Label != "≤ 2 km" {
+		if err != nil || len(v.Items) != 1 || v.Items[0].ID != closeBy || !slices.ContainsFunc(v.Chips, func(c domain.Chip) bool { return c.ID == "near_me-0" && c.Label == "≤ 2 km" }) {
 			t.Fatalf("within: %+v %v", v, err)
 		}
 		v, err = e.discovery.Search(context.Background(), viewer, service.SearchInput{Query: "máy tính dưới 2km", Near: near, Off: []string{"near_me-0"}})
-		if err != nil || len(v.Items) != 2 || len(v.Chips) != 0 {
+		if err != nil || len(v.Items) != 2 || slices.ContainsFunc(v.Chips, func(c domain.Chip) bool { return c.ID == "near_me-0" }) {
 			t.Fatalf("chip off: %+v %v", v, err)
 		}
 		v, err = e.discovery.Search(context.Background(), viewer, service.SearchInput{Query: "máy tính trên 10km", Near: near})
@@ -530,15 +359,10 @@ func TestSearchFindsByMeaning(t *testing.T) {
 	pot := e.put(t, "Nồi cơm điện", "home.kitchen", baDinh)
 	e.vec(t, kid, embedtest.Axis(catalogdomain.TextDims, 0), nil)
 	e.vec(t, pot, embedtest.Axis(catalogdomain.TextDims, 1), nil)
-	e.model.answers["xe dap tre em"] = `{"rewritten":"xe đạp trẻ em","visual":"",` +
-		`"boosts":[{"attr":"phrase","values":["xe đạp trẻ em"]}],"demotes":[]}`
 	e.text.Set("xe đạp trẻ em", embedtest.Axis(catalogdomain.TextDims, 0))
 	v, err := e.discovery.Search(ctx, &e.me, service.SearchInput{Query: "xe dap tre em"})
 	if err != nil || len(v.Items) != 1 || v.Items[0].ID != kid {
 		t.Fatalf("no shared word, found by its text vector: %+v %v", v, err)
-	}
-	if e.image.Calls() != 0 {
-		t.Fatal("an empty visual embeds nothing")
 	}
 	if _, err = e.discovery.Search(ctx, &e.me, service.SearchInput{Query: "xe dap tre em", Cursor: "1"}); err != nil || e.text.Calls() != 1 {
 		t.Fatalf("page 2 embeds again: %d %v", e.text.Calls(), err)
@@ -559,36 +383,30 @@ func TestSearchWithoutEmbeddingsFallsBackToWords(t *testing.T) {
 	e := newEnv(t)
 	bike := e.put(t, "Xe đạp Asama", "vehicles.bicycle", baDinh)
 	e.text.SetFail(errors.New("down"))
-	e.image.SetFail(errors.New("down"))
-	e.model.answers["xe dap"] = `{"rewritten":"xe đạp","visual":"a bicycle",` +
-		`"boosts":[{"attr":"phrase","values":["xe đạp"]}],"demotes":[]}`
 	v, err := e.discovery.Search(context.Background(), &e.me, service.SearchInput{Query: "xe dap"})
 	if err != nil || len(v.Items) != 1 || v.Items[0].ID != bike {
 		t.Fatalf("%+v %v", v, err)
 	}
 }
 
-func TestSearchModelDownEmbedsTheRawQuery(t *testing.T) {
+func TestSearchEmbedsTheCorrectedWords(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	e.model.fail = true
-	if _, err := e.discovery.Search(context.Background(), &e.me, service.SearchInput{Query: "ip13 pm"}); err != nil {
+	if _, err := e.discovery.Search(context.Background(), &e.me, service.SearchInput{Query: "ip13 pm duoi 10tr"}); err != nil {
 		t.Fatal(err)
 	}
-	if in := e.text.Inputs(); len(in) != 1 || in[0] != "ip13 pm" || e.image.Calls() != 0 {
+	if in := e.text.Inputs(); len(in) != 1 || in[0] != "iPhone 13 Pro Max" || e.image.Calls() != 0 {
 		t.Fatalf("text %v, image %d", in, e.image.Calls())
 	}
 }
 
 // A hung embedding model costs a search the model timeout, not the HTTP
-// client's: both query embeds run at once under it, and BM25 answers.
+// client's, and BM25 answers.
 func TestSearchHungEmbeddingsFallBackQuickly(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	e.put(t, "Ghế gỗ sồi", "furniture.other", baDinh)
-	e.model.answers["ghế gỗ"] = `{"rewritten":"ghế gỗ","visual":"a wooden chair","boosts":[],"demotes":[]}`
 	e.text.SetSlow(time.Minute)
-	e.image.SetSlow(time.Minute)
 	start := time.Now()
 	v, err := e.discovery.Search(context.Background(), &e.me, service.SearchInput{Query: "ghế gỗ"})
 	if err != nil || len(v.Items) != 1 {
@@ -682,8 +500,8 @@ func TestSearchLike(t *testing.T) {
 	}
 }
 
-// With the image model off, a photo search is unavailable and q runs without
-// the visual list; with the text model off, q runs without the text list.
+// With the image model off, a photo search is unavailable and q still
+// runs; with the text model off, q runs without the text list.
 // UC-DSC-01 E4.
 func TestSearchWithAnEmbedderOff(t *testing.T) {
 	t.Parallel()
@@ -695,7 +513,6 @@ func TestSearchWithAnEmbedderOff(t *testing.T) {
 		t.Fatalf("photo search with images off: %v", err)
 	}
 	bike := e.put(t, "Xe đạp Asama", "vehicles.bicycle", baDinh)
-	e.model.answers["xe dap"] = `{"rewritten":"xe đạp","visual":"a bicycle","boosts":[],"demotes":[]}`
 	v, err := e.discovery.Search(ctx, &e.me, service.SearchInput{Query: "xe dap"})
 	if err != nil || len(v.Items) == 0 || v.Items[0].ID != bike {
 		t.Fatalf("q with images off: %+v, %v", v, err)
@@ -706,7 +523,6 @@ func TestSearchWithAnEmbedderOff(t *testing.T) {
 
 	e = newEnv(t, func(d *service.Deps) { d.Text = nil })
 	bike = e.put(t, "Xe đạp Asama", "vehicles.bicycle", baDinh)
-	e.model.answers["xe dap"] = `{"rewritten":"xe đạp","boosts":[],"demotes":[]}`
 	if v, err = e.discovery.Search(ctx, &e.me, service.SearchInput{Query: "xe dap"}); err != nil || len(v.Items) == 0 || v.Items[0].ID != bike {
 		t.Fatalf("q with text off: %+v, %v", v, err)
 	}

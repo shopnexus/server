@@ -145,7 +145,7 @@ Chip:
   type: object
   additionalProperties: false
   required: [id, kind, label]
-  description: A signal the model read from the query; off=<id> leaves it out.
+  description: Something the server read in the query; off=<id> leaves it out.
   properties:
     id:
       type: string
@@ -156,7 +156,7 @@ Chip:
       type: string
       description: |
         In the request's language, as "Dưới 3 triệu" or "Under 3M ₫". A
-        phrase or a place reads as the model wrote it, in Vietnamese.
+        phrase (the corrected words) and a place are in Vietnamese.
 SearchView:
   type: object
   additionalProperties: false
@@ -175,15 +175,6 @@ SearchView:
       description: Present when more listings follow, up to the 500th.
     chips:
       type: array
-      items:
-        $ref: "#/Chip"
-    preview_chips:
-      type: array
-      description: >-
-        Signed out, on a first page with q: the chips the model read for the
-        same query when a signed-in person searched it, from the cache. The
-        search did not apply them; signing in does. Absent when nobody signed
-        in searched the query.
       items:
         $ref: "#/Chip"
     watch_id:

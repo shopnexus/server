@@ -16,19 +16,17 @@ import (
 	"github.com/shopnexus/server/internal/platform/events"
 	"github.com/shopnexus/server/internal/platform/module"
 	"github.com/shopnexus/server/internal/provider/embed"
-	"github.com/shopnexus/server/internal/provider/llm"
 )
 
 // Settings is what discovery's Mount takes beyond module.Deps.
 type Settings struct {
-	// Model reads search queries.
-	Model llm.Client
+	// Reader reads search queries.
+	Reader service.Reader
 	// Text and Image embed with the search key, under the versions; the
-	// floors are the cosine a listing needs to join a vector list, LookMin
-	// the photo list's when a search's look is the query.
-	Text, Image                embed.Model
-	TextVersion, ImageVersion  string
-	TextMin, PhotoMin, LookMin float64
+	// floors are the cosine a listing needs to join a vector list.
+	Text, Image               embed.Model
+	TextVersion, ImageVersion string
+	TextMin, PhotoMin         float64
 }
 
 // Mount registers the discovery endpoints, subscribes the account watch to
@@ -40,13 +38,13 @@ func Mount(
 	d module.Deps, s Settings, catalog catalogsvc.Service, media mediasvc.Service, accounts accountsvc.Service,
 ) module.Mounted[service.Service] {
 	svc := service.New(service.Deps{
-		Saves: repository.NewSaves(d.Pool), Views: repository.NewViews(d.Pool), Understandings: repository.NewUnderstandings(d.Pool), History: repository.NewHistory(d.Pool),
+		Saves: repository.NewSaves(d.Pool), Views: repository.NewViews(d.Pool), History: repository.NewHistory(d.Pool),
 		Hidden: repository.NewHidden(d.Pool), Accounts: accounts,
 		Watches: repository.NewWatches(d.Pool), Sweeps: service.NewSweeper(d.Ingress, d.ServicePrefix),
 		ArrivalLag: domain.ArrivalLag, SweepBatch: domain.SweepBatch,
-		QueryVectors: repository.NewQueryVectors(d.Pool), PhotoVectors: repository.NewPhotoVectors(d.Pool), ModelUses: repository.NewModelUses(d.Pool),
-		Catalog: catalog, Media: media, LLM: s.Model, Text: s.Text, Image: s.Image,
-		TextVersion: s.TextVersion, ImageVersion: s.ImageVersion, TextMin: s.TextMin, PhotoMin: s.PhotoMin, LookMin: s.LookMin,
+		QueryVectors: repository.NewQueryVectors(d.Pool), PhotoVectors: repository.NewPhotoVectors(d.Pool),
+		Catalog: catalog, Media: media, Reader: s.Reader, Text: s.Text, Image: s.Image,
+		TextVersion: s.TextVersion, ImageVersion: s.ImageVersion, TextMin: s.TextMin, PhotoMin: s.PhotoMin,
 		ModelTimeout: domain.ModelTimeout, Log: d.Log, Now: d.Now,
 	})
 	handler.New(svc, d.Log).Register(d.Router, d.Protect, d.Identify)

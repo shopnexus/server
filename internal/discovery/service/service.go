@@ -9,16 +9,14 @@ import (
 	"time"
 	"uuid"
 
-	"golang.org/x/sync/singleflight"
-
 	accountsvc "github.com/shopnexus/server/internal/account/service"
 	catalogdomain "github.com/shopnexus/server/internal/catalog/domain"
 	catalogsvc "github.com/shopnexus/server/internal/catalog/service"
+	"github.com/shopnexus/server/internal/discovery/domain"
 	"github.com/shopnexus/server/internal/discovery/repository"
 	mediasvc "github.com/shopnexus/server/internal/media/service"
 	"github.com/shopnexus/server/internal/platform/page"
 	"github.com/shopnexus/server/internal/provider/embed"
-	"github.com/shopnexus/server/internal/provider/llm"
 )
 
 // Service is module discovery's contract.
@@ -137,22 +135,23 @@ type Service interface {
 	// UTC midnight such as domain.ViewWeek gives. Every ID has an entry.
 	ListingStats(ctx context.Context, ids []uuid.UUID, since time.Time) (map[uuid.UUID]ListingStats, error)
 	// AccountDeleted deletes what discovery keeps of a deleted account: its
-	// saves, history, hides, watches, which listings it opened and its count
-	// of model calls. The worker calls it on account.deleted.
+	// saves, history, hides, watches and which listings it opened. The worker calls it on account.deleted.
 	AccountDeleted(ctx context.Context, account uuid.UUID) error
 	// SweepVectors deletes the cached text vectors that fell out of use and
 	// returns how many; worker.SearchVectorSweep calls it once a day.
 	SweepVectors(ctx context.Context) (int64, error)
 }
 
+// Reader finds what a query asks for; reader.Reader is the one in use.
+type Reader interface{ Read(q string) domain.Reading }
+
 // Deps is what New builds Discovery from.
 type Deps struct {
-	Saves          repository.Saves
-	Views          repository.Views
-	Understandings repository.Understandings
-	History        repository.History
-	Hidden         repository.Hidden
-	Watches        repository.Watches
+	Saves   repository.Saves
+	Views   repository.Views
+	History repository.History
+	Hidden  repository.Hidden
+	Watches repository.Watches
 	// Sweeps starts a new watch's sweeps.
 	Sweeps Sweeper
 	// ArrivalLag and SweepBatch are domain.ArrivalLag and domain.SweepBatch
@@ -162,19 +161,17 @@ type Deps struct {
 	Catalog    catalogsvc.Service
 	// Accounts gives the blocks a search leaves out.
 	Accounts accountsvc.Service
-	LLM      llm.Client
+	// Reader reads the queries.
+	Reader Reader
 	// Media reads a search photo; Text and Image embed with the search key,
 	// under TextVersion and ImageVersion. TextMin and PhotoMin are the
-	// floors of the vector lists; LookMin is the photo list's when the
-	// query is the look the model wrote, a text.
-	Media                      mediasvc.Service
-	QueryVectors               repository.QueryVectors
-	PhotoVectors               repository.PhotoVectors
-	Text, Image                embed.Model
-	TextVersion, ImageVersion  string
-	TextMin, PhotoMin, LookMin float64
-	// ModelUses counts the model's calls per person and day.
-	ModelUses repository.ModelUses
+	// floors of the vector lists.
+	Media                     mediasvc.Service
+	QueryVectors              repository.QueryVectors
+	PhotoVectors              repository.PhotoVectors
+	Text, Image               embed.Model
+	TextVersion, ImageVersion string
+	TextMin, PhotoMin         float64
 	// ModelTimeout is domain.ModelTimeout in production; tests shorten it.
 	ModelTimeout time.Duration
 	Log          *slog.Logger
@@ -184,8 +181,6 @@ type Deps struct {
 // Discovery implements Service in this process.
 type Discovery struct {
 	d Deps
-	// reads joins the searches that wait for the same query's model call.
-	reads singleflight.Group
 	// vectorDay is the last day this process started a vector sweep.
 	vectorDay atomic.Value
 	// budgetWarned is when a spent model budget was last logged, in Unix

@@ -45,7 +45,6 @@ var (
 	}()
 	issuer     *firebasetest.Issuer // signs the phone tokens; the server's key URLs point at it
 	google     *googletest.Issuer   // signs Google ID tokens; the server's key URL points at it
-	model      = newModel()         // the model that reads search queries
 	embedder   = newEmbed()         // the alias embed-text, and module ai's photo vectors
 	assistStub = newAssist()        // module ai's frames and speech, and the video-read model
 	scamStub   = newScam()          // the scam-check model
@@ -151,10 +150,9 @@ func setup(closers *[]func()) error {
 			DashboardHosts: map[string]string{"grafana": "grafana.e2e.test", "restate": "restate.e2e.test"},
 		},
 		Gateway: config.GatewayConfig{URL: gateway.URL(), AdminUsername: bifrosttest.Username, AdminPassword: bifrosttest.Password},
-		LLM:     config.LLMConfig{Effort: ""},
 		Embed: config.EmbedConfig{
 			TextModel: "embed-text", TextVersion: "text-test", ImageVersion: "image-test", Timeout: time.Second, Slots: 1,
-			TextMinSimilarity: 0.5, PhotoMinSimilarity: 0.5, LookMinSimilarity: 0.05,
+			TextMinSimilarity: 0.5, PhotoMinSimilarity: 0.5,
 		},
 		Assist: config.AssistConfig{
 			LLMEffort: "", CallTimeout: 5 * time.Second,
